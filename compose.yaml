@@ -1,0 +1,43 @@
+name: blustone-platformv
+services:
+  keygen:
+    build:
+      context: .
+      args: {COMMAND: devkey}
+    image: blustone-platformv-keygen:local
+    profiles: [tools]
+    user: "0:0"
+    command: [-out, /keys/accounts.key]
+    volumes: [./.secrets:/keys]
+  accounts:
+    build: .
+    image: blustone-platformv:local
+    environment:
+      LISTEN_ADDR: :8090
+      SQLITE_PATH: /data/accounts.db
+      STORAGE_KEY_FILE: /run/secrets/accounts_key
+      SERVERS_FILE: /config/servers.json
+      OTP_TTL: ${OTP_TTL:-720h}
+      TLS_CERT_FILE: /run/secrets/accounts_cert
+      TLS_KEY_FILE: /run/secrets/accounts_tls_key
+      TLS_CLIENT_CA_FILE: /run/secrets/adapters_ca
+    secrets: [accounts_key, accounts_cert, accounts_tls_key, adapters_ca]
+    volumes:
+      - accounts-data:/data
+      - ./config/servers.json:/config/servers.json:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    logging: {driver: local, options: {max-size: 10m, max-file: "3"}}
+secrets:
+  accounts_key:
+    file: ./.secrets/accounts.key
+  accounts_cert:
+    file: ./.secrets/pki/accounts.crt
+  accounts_tls_key:
+    file: ./.secrets/pki/accounts.key
+  adapters_ca:
+    file: ./.secrets/pki/ca.crt
+volumes:
+  accounts-data:

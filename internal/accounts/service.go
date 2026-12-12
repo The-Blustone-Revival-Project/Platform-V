@@ -1,0 +1,174 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+// Package accounts owns guest identity and credential rules. It knows nothing
+// about transport encryption, replay caches, HTTP hosting or a game database.
+package accounts
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"time"
+)
+
+var (
+	ErrConflict    = errors.New("identity reservation conflict")
+	ErrNotFound    = errors.New("account unavailable")
+	ErrCredentials = errors.New("invalid account credentials")
+)
+
+// OTPLifetime is an absolute lifetime, not extended by validation or activity.
+const OTPLifetime = 30 * 24 * time.Hour
+
+type Account struct {
+	PVID      uint32
+	AppCode   string
+	Nickname  string
+	CreatedAt time.Time
+}
+
+// Record is private repository state, never a public response. Custom adapters
+// must protect OTP at rest and make Insert reserve the ID atomically forever.
+type Record struct {
+	Account      Account
+	VSHash       [32]byte  `json:"-"`
+	OTP          string    `json:"-"`
+	OTPExpiresAt time.Time `json:"-"`
+}
+type Repository interface {
+	Insert(context.Context, Record) error
+	Lookup(context.Context, uint32) (Record, error)
+	// RotateOTP atomically replaces the account's one active OTP, conditional
+	// on the supplied login verifier still being current. Last commit wins.
+	RotateOTP(context.Context, Record) error
+	Ping(context.Context) error
+}
+type Service struct {
+	Repo Repository
+	Now  func() time.Time
+	// OTPTTL defaults to OTPLifetime when zero. Issued expiries are persisted.
+	OTPTTL time.Duration
+}
+type Login struct {
+	Account Account
+	VSToken string
+	OTP     string
+}
+
+func (s Service) now() time.Time {
+	if s.Now != nil {
+		return s.Now().UTC().Truncate(time.Second)
+	}
+	return time.Now().UTC().Truncate(time.Second)
+}
+
+func (s Service) otpExpiry(now time.Time) (time.Time, error) {
+	ttl := s.OTPTTL
+	if ttl == 0 {
+		ttl = OTPLifetime
+	}
+	if ttl < time.Second || ttl%time.Second != 0 {
+		return time.Time{}, errors.New("OTP lifetime must be positive whole seconds")
+	}
+	return now.Add(ttl), nil
+}
+
+func secret() (string, error) {
+	var raw [32]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(raw[:]), nil
+}
+
+// Register always creates a new identity. Device IDs do not restore an account;
+// transport's explicit RegisterGuest replay guard owns same-context retries.
+func (s Service) Register(ctx context.Context, app string) (Login, error) {
+	for attempt := 0; attempt < 16; attempt++ {
+		var raw [4]byte
+		if _, err := rand.Read(raw[:]); err != nil {
+			return Login{}, err
+		}
+		id := binary.BigEndian.Uint32(raw[:])
+		if id == 0 {
+			continue
+		}
+		vs, err := secret()
+		if err != nil {
+			return Login{}, err
+		}
+		otp, err := secret()
+		if err != nil {
+			return Login{}, err
+		}
+		now := s.now()
+		expires, err := s.otpExpiry(now)
+		if err != nil {
+			return Login{}, err
+		}
+		account := Account{PVID: id, AppCode: app, Nickname: fmt.Sprintf("Guest%d", id), CreatedAt: now.Truncate(time.Second)}
+		err = s.Repo.Insert(ctx, Record{Account: account, VSHash: sha256.Sum256([]byte(vs)), OTP: otp, OTPExpiresAt: expires})
+		if errors.Is(err, ErrConflict) {
+			continue
+		}
+		if err != nil {
+			return Login{}, err
+		}
+		return Login{account, vs, otp}, nil
+	}
+	return Login{}, errors.New("unable to reserve a unique identity")
+}
+
+// Authenticate echoes the submitted vs_token after validation. Rotating it on
+// every login conflicts with the client's comparison against its saved token.
+// Every successful login replaces the account's OTP and invalidates the old
+// one across games/servers. Failed logins leave the active OTP unchanged.
+func (s Service) Authenticate(ctx context.Context, app string, id uint32, token string) (Login, error) {
+	record, err := s.Repo.Lookup(ctx, id)
+	if errors.Is(err, ErrNotFound) {
+		return Login{}, ErrCredentials
+	}
+	if err != nil {
+		return Login{}, err
+	}
+	hash := sha256.Sum256([]byte(token))
+	if record.Account.AppCode != app || subtle.ConstantTimeCompare(hash[:], record.VSHash[:]) != 1 {
+		return Login{}, ErrCredentials
+	}
+	otp, err := secret()
+	if err != nil {
+		return Login{}, err
+	}
+	expires, err := s.otpExpiry(s.now())
+	if err != nil {
+		return Login{}, err
+	}
+	record.OTP, record.OTPExpiresAt = otp, expires
+	if err = s.Repo.RotateOTP(ctx, record); err != nil {
+		return Login{}, err
+	}
+	return Login{record.Account, token, otp}, nil
+}
+
+// ValidateOTP supplies the account authority's game-credential rule without
+// exposing an extra public HTTP endpoint in this initial two-handler release.
+func (s Service) ValidateOTP(ctx context.Context, app string, id uint32, otp string) error {
+	record, err := s.Repo.Lookup(ctx, id)
+	if errors.Is(err, ErrNotFound) {
+		return ErrCredentials
+	}
+	if err != nil {
+		return err
+	}
+	want := sha256.Sum256([]byte(record.OTP))
+	got := sha256.Sum256([]byte(otp))
+	if record.Account.AppCode != app || !s.now().Before(record.OTPExpiresAt) || subtle.ConstantTimeCompare(want[:], got[:]) != 1 {
+		return ErrCredentials
+	}
+	return nil
+}

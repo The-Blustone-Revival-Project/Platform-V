@@ -1,0 +1,43 @@
+# Connecting transport
+
+Keep discovery, account storage and transport sessions separate. Infrastructure sends public traffic to transport; transport forwards the two account forms to this backend after authentication and decryption, then encrypts and signs the logical response.
+
+Merge this fragment into the adapter routes configuration, preserving the other backends and routes:
+
+```json
+{
+  "backends": {
+    "accounts": "https://accounts:8090"
+  },
+  "backend_tls": {
+    "accounts": {
+      "ca_file": "/run/secrets/accounts_ca",
+      "cert_file": "/run/secrets/accounts_adapter_cert",
+      "key_file": "/run/secrets/accounts_adapter_key"
+    }
+  },
+  "routes": [
+    {
+      "path": "/v2/account/RegisterGuest",
+      "backend": "accounts",
+      "protected": true,
+      "response": "envelope",
+      "replay_guard": true
+    },
+    {
+      "path": "/v2/account/Login",
+      "backend": "accounts",
+      "protected": true,
+      "response": "envelope"
+    }
+  ]
+}
+```
+
+Use `envelope` because this backend already returns `result_code` and `ret_data`. Both routes remain protected on the public wire. Guest replay protection is explicit; ordinary login remains unguarded. Multiple adapters must use the same session service and equivalent route destinations so they share registration replay state.
+
+Use durable SQLite response caching in transport when completed registration responses must survive session-service restarts. Memory response caching intentionally loses cached credentials on restart and triggers authenticated recovery rather than redispatch. Even durable replay storage and account storage are separate transactions: a backend commit followed by a lost response remains uncertain. Transport must prevent another backend registration under that uncertain request; restarting into a new context can leave an unreachable guest account, which is an accepted limitation of this initial design.
+
+Use HTTPS and the adapter-side per-backend client certificate settings even on the private container network. The account service's three `TLS_*` variables are wired in Compose. Both services require hybrid P-384 + ML-KEM-1024 TLS 1.3 key establishment. Certificates and storage keys belong in deployment secrets. Mount only the leaf keys and trust bundles each service needs, not the development CA private key.
+
+`/launcher/GetBaseInfo` still needs a distinct discovery implementation or an infrastructure-provided static response appropriate to the installed resources. The temporary client acceptance fixture is not a production discovery service. Account responses select the game server from `srv_id`; they do not implement `/lobby/Enter` or any gameplay.

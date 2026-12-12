@@ -1,0 +1,9 @@
+.tools/
+.secrets/
+.data/
+reports/
+*.db
+*.db-*
+*.log
+*.key
+coverage.out

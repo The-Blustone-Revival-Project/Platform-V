@@ -1,0 +1,13 @@
+# Cryptographic policy
+
+Internal account connections require TLS 1.3 and the Go standard library's `SecP384r1MLKEM1024` group. This combines conventional P-384 ECDH with ML-KEM-1024 post-quantum key establishment. The corresponding transport policy also applies to adapter/session-service connections, named HTTPS backends, and shared HTTPS backend clients. Classical-only and TLS 1.2 connections fail; there is no classical fallback. Peers need a supporting TLS implementation, including the updated Go transport build. Go's standard TLS 1.3 cipher-suite negotiation remains in use.
+
+This is hybrid post-quantum **key establishment**, not fully post-quantum authentication. X.509 certificate signatures remain conventional, and an attacker capable of forging them could impersonate a service. The policy does not claim protection against that future authentication threat. Public legacy client transport is unchanged. Plain HTTP demo backends have no TLS protection; real account deployment uses HTTPS and mTLS by default. Plaintext account serving requires an explicit isolated-lab opt-in.
+
+Credential storage retains AES-256-GCM with a randomly generated 256-bit symmetric master key, fresh nonces and account-bound associated data. Random `vs_token` values retain SHA-256 verifiers. There is no RSA/ECDH key wrapping in this storage design to replace. Adding ML-KEM beside a locally stored decryption key would not protect against theft of both the key and database. Storage key separation, host access controls and protected backups remain essential. The TLS policy change itself requires no database migration or credential rotation. The subsequent OTP lifecycle change adds expiry storage and rotates OTP on login; see account-lifecycle.md.
+
+The December 5 joint statement confirms cryptographic discoveries, supports migration and says NIST post-quantum standards are unaffected. It does not identify a practical break of this AES-256-GCM storage scheme. Anthropic's separate published AES result concerns a reduced-round research variant, not the full AES used here.
+
+References: [OpenAI/Anthropic joint statement](https://openai.com/index/joint-statement-recent-advances-cryptography/), [Anthropic's published research summary](https://www.anthropic.com/research/discovering-cryptographic-weaknesses), [Go TLS configuration](https://pkg.go.dev/crypto/tls#Config), [NIST ML-KEM standard](https://csrc.nist.gov/pubs/fips/203/final).
+
+Handshake tests verify the negotiated hybrid group and authenticated peer, and reject conventional-only or unauthenticated connections. Transport additionally tests rejection of TLS 1.2. These tests exercise live handshakes rather than only inspecting configuration values.

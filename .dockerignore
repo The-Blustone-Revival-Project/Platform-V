@@ -1,0 +1,9 @@
+.git
+.tools
+.secrets
+.data
+reports
+*.db
+*.db-*
+*.key
+*.log

@@ -1,0 +1,8 @@
+# Attach the PV backend to transport's private integration network.
+services:
+  accounts:
+    networks: [default, platformv]
+networks:
+  platformv:
+    external: true
+    name: blustone-platformv-internal

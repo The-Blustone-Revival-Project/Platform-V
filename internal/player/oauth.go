@@ -1,0 +1,362 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package player
+
+import (
+	"blustone-platformv/internal/accounts"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"html/template"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type DiscordUser struct {
+	ID         string `json:"id"`
+	Avatar     string `json:"avatar"`
+	Username   string `json:"username"`
+	GlobalName string `json:"global_name"`
+}
+
+// Discord abstracts the remote provider so callback semantics can be exercised
+// without real accounts, credentials or a dependency on Discord availability.
+type Discord interface {
+	Authorization(state, challenge string) string
+	Exchange(context.Context, string, string) (DiscordUser, error)
+}
+type DiscordClient struct {
+	ID, Secret, Redirect string
+	Client               *http.Client
+}
+
+func (d DiscordClient) Authorization(state, challenge string) string {
+	return "https://discord.com/oauth2/authorize?" + url.Values{"client_id": {d.ID}, "redirect_uri": {d.Redirect}, "response_type": {"code"}, "scope": {"identify"}, "state": {state}, "code_challenge": {challenge}, "code_challenge_method": {"S256"}}.Encode()
+}
+func (d DiscordClient) Exchange(ctx context.Context, code, verifier string) (DiscordUser, error) {
+	var user DiscordUser
+	form := url.Values{"client_id": {d.ID}, "client_secret": {d.Secret}, "grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {d.Redirect}, "code_verifier": {verifier}}
+	req, e := http.NewRequestWithContext(ctx, "POST", "https://discord.com/api/oauth2/token", strings.NewReader(form.Encode()))
+	if e != nil {
+		return user, e
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r, e := d.Client.Do(req)
+	if e != nil {
+		return user, e
+	}
+	defer r.Body.Close()
+	if r.StatusCode != 200 {
+		return user, errors.New("Discord exchange failed")
+	}
+	var response struct {
+		Access string `json:"access_token"`
+	}
+	if e = json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&response); e != nil || response.Access == "" {
+		return user, errors.New("invalid Discord response")
+	}
+	req, e = http.NewRequestWithContext(ctx, "GET", "https://discord.com/api/users/@me", nil)
+	if e != nil {
+		return user, e
+	}
+	req.Header.Set("Authorization", "Bearer "+response.Access)
+	r2, e := d.Client.Do(req)
+	if e != nil {
+		return user, e
+	}
+	defer r2.Body.Close()
+	if r2.StatusCode != 200 {
+		return user, errors.New("Discord identity failed")
+	}
+	e = json.NewDecoder(io.LimitReader(r2.Body, 64<<10)).Decode(&user)
+	if !validActor(user.ID) {
+		return user, errors.New("invalid Discord identity")
+	}
+	return user, e
+}
+
+type Public struct {
+	Service     *Service
+	Discord     Discord
+	PhotoClient *http.Client
+}
+
+var completion = template.Must(template.New("complete").Parse(`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Blustone sign in</title><h1>{{.Title}}</h1><p>{{.Message}}</p>{{if .Payload}}<button id="return">Return to game</button><script nonce="{{.Nonce}}">document.getElementById('return').onclick=function(){var b=window.VSWebViewBridge;if(b){b.SetData({{.Payload}});b.CloseView();}else{document.getElementById('return').textContent='Complete. Return to Blustone.';}};</script>{{end}}`))
+
+func page(w http.ResponseWriter, title, message string, payload any) {
+	nonce, _ := token()
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+nonce+"'; frame-ancestors 'none'; base-uri 'none'")
+	var data template.JS
+	if payload != nil {
+		b, _ := json.Marshal(payload)
+		data = template.JS(b)
+	}
+	_ = completion.Execute(w, map[string]any{"Title": title, "Message": message, "Payload": data, "Nonce": nonce})
+}
+func (p Public) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/profiles/") {
+		p.Service.ServePhoto(w, r)
+		return
+	}
+	if r.Method != "GET" {
+		http.Error(w, "Method not allowed", 405)
+		return
+	}
+	switch r.URL.Path {
+	case "/support":
+		page(w, "Account support", "For account export/deletion or lost access, contact "+p.Service.SupportContact+". Do not send account passwords, vs_token or OTP in messages.", nil)
+		return
+	case "/oauth/discord/start", "/web/account":
+		p.start(w, r)
+	case "/oauth/discord/callback":
+		p.callback(w, r)
+	default:
+		http.NotFound(w, r)
+	}
+}
+func (p Public) start(w http.ResponseWriter, r *http.Request) {
+	state, e := token()
+	if e != nil {
+		http.Error(w, "Unavailable", 503)
+		return
+	}
+	browser, e := token()
+	if e != nil {
+		http.Error(w, "Unavailable", 503)
+		return
+	}
+	verifier, e := token()
+	if e != nil {
+		http.Error(w, "Unavailable", 503)
+		return
+	}
+	a := Attempt{Expires: p.Service.now().Add(10 * time.Minute), Browser: digest(browser), Verifier: verifier}
+	link := r.URL.Query().Get("web_token")
+	e = p.Service.change(r.Context(), func(st *State, _ *sql.Tx) error {
+		for k, pending := range st.Attempts {
+			if !p.Service.now().Before(pending.Expires) {
+				delete(st.Attempts, k)
+			}
+		}
+		if len(st.Attempts) >= 1000 {
+			return errors.New("too many pending logins")
+		}
+		if link != "" {
+			ticket, ok := st.Attempts["link:"+digest(link)]
+			if !ok || !p.Service.now().Before(ticket.Expires) {
+				return errors.New("invalid link ticket")
+			}
+			a.LinkPVID = ticket.LinkPVID
+			a.LinkEpoch = ticket.LinkEpoch
+			delete(st.Attempts, "link:"+digest(link))
+		}
+		st.Attempts[digest(state)] = a
+		return nil
+	})
+	if e != nil {
+		page(w, "Sign in unavailable", "The linking request expired. Reopen account settings in the game.", nil)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{Name: "pv_oauth_" + digest(state)[:16], Value: browser, Path: "/oauth/discord/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode, MaxAge: 600})
+	http.Redirect(w, r, p.Discord.Authorization(state, digest(verifier)), http.StatusFound)
+}
+func (p Public) callback(w http.ResponseWriter, r *http.Request) {
+	state := r.URL.Query().Get("state")
+	cookie, e := r.Cookie("pv_oauth_" + digest(state)[:16])
+	if e != nil {
+		page(w, "Sign in failed", "The browser login context is missing. Start again from the game.", nil)
+		return
+	}
+	var a Attempt
+	e = p.Service.change(r.Context(), func(st *State, _ *sql.Tx) error {
+		var ok bool
+		a, ok = st.Attempts[digest(state)]
+		if !ok || !p.Service.now().Before(a.Expires) || a.Browser != digest(cookie.Value) {
+			return errors.New("invalid state")
+		}
+		delete(st.Attempts, digest(state))
+		return nil
+	})
+	if e != nil {
+		page(w, "Sign in failed", "This sign-in request expired or was already used.", nil)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{Name: cookie.Name, Value: "", Path: "/oauth/discord/", Secure: true, HttpOnly: true, MaxAge: -1, SameSite: http.SameSiteLaxMode})
+	if r.URL.Query().Get("error") != "" {
+		page(w, "Sign in cancelled", "No account was linked.", map[string]any{"result_code": 1, "action_type": 0, "ret_data": map[string]any{}})
+		return
+	}
+	code := r.URL.Query().Get("code")
+	if code == "" || len(code) > 4096 {
+		page(w, "Sign in failed", "Missing authorization code.", nil)
+		return
+	}
+	user, e := p.Discord.Exchange(r.Context(), code, a.Verifier)
+	if e != nil {
+		page(w, "Sign in failed", "Discord authorization could not be verified. Please try again.", nil)
+		return
+	}
+	identity, e := p.Service.Complete(r.Context(), a, user)
+	if e != nil {
+		page(w, "Sign in unavailable", "The account is frozen, pending deletion, already linked elsewhere, or this linking attempt is no longer valid.", nil)
+		return
+	}
+	// Image failure never prevents account access; an explicit Natara refresh can retry.
+	if p.PhotoClient != nil && identity.Initial && user.Avatar != "" {
+		_ = p.Service.RefreshPhoto(r.Context(), user.ID, user.Avatar, p.PhotoClient)
+	}
+	page(w, "Discord sign in complete", "Return to the game to finish signing in.", map[string]any{"result_code": 1, "action_type": 1, "ret_data": map[string]any{"sns_type": 0, "pvid": identity.PVID, "vs_token": identity.Token, "email": "", "sns_id": user.ID, "sns_email": ""}})
+}
+
+// Complete creates/links atomically, with an exclusive Discord identity and a
+// current credential epoch for guest linking. A Discord ID alone never adopts
+// an existing PVID; a short-lived ticket must prove current game credentials.
+func (s *Service) Complete(ctx context.Context, a Attempt, user DiscordUser) (Identity, error) {
+	var result Identity
+	if !validActor(user.ID) {
+		return result, errors.New("invalid identity")
+	}
+	e := s.change(ctx, func(st *State, tx *sql.Tx) error {
+		for _, request := range st.Requests {
+			if request.Owner == user.ID && request.Kind == "deletion" && request.PVStatus == "pending" {
+				return errors.New("account deletion pending")
+			}
+		}
+		v, exists := st.Links[user.ID]
+		if a.LinkPVID != 0 {
+			if exists && v.PVID != a.LinkPVID {
+				return errors.New("already linked")
+			}
+			for discord, other := range st.Links {
+				if other.PVID == a.LinkPVID && discord != user.ID {
+					return errors.New("already linked")
+				}
+			}
+			var epoch int64
+			if e := tx.QueryRowContext(ctx, "SELECT credential_epoch FROM accounts WHERE pvid=?", a.LinkPVID).Scan(&epoch); e != nil || epoch != a.LinkEpoch {
+				return errors.New("stale link")
+			}
+			v.PVID = a.LinkPVID
+		} else if !exists {
+			for i := 0; i < 16; i++ {
+				var b [4]byte
+				if _, e := rand.Read(b[:]); e != nil {
+					return e
+				}
+				id := binary.BigEndian.Uint32(b[:])
+				if id == 0 {
+					continue
+				}
+				reservation, e := tx.ExecContext(ctx, "INSERT OR IGNORE INTO reserved_pvids VALUES(?)", id)
+				if e != nil {
+					return e
+				}
+				n, e := reservation.RowsAffected()
+				if e != nil {
+					return e
+				}
+				if n != 1 {
+					continue
+				}
+				// Reserved-but-deleted IDs must never be reused; only a new reservation may proceed.
+				v.PVID = id
+				break
+			}
+			if v.PVID == 0 {
+				return errors.New("id allocation failed")
+			}
+			raw := make([]byte, 32)
+			if _, e := rand.Read(raw); e != nil {
+				return e
+			}
+			credential := base64.StdEncoding.EncodeToString(raw)
+			h := sha256.Sum256([]byte(credential))
+			blob, e := s.Store.EncryptEmptyOTP(s.AccountsApp(), v.PVID)
+			if e != nil {
+				return e
+			}
+			if _, e = tx.ExecContext(ctx, "INSERT INTO accounts(pvid,app_code,nickname,created_at,vs_hash,otp_cipher,otp_expires_at) VALUES(?,?,?,?,?,?,0)", v.PVID, s.AccountsApp(), "Player"+strconv.FormatUint(uint64(v.PVID), 10), s.now().Unix(), h[:], blob); e != nil {
+				return e
+			}
+			if _, e = tx.ExecContext(ctx, "INSERT INTO account_coverage VALUES(?,?)", v.PVID, s.now().Unix()); e != nil {
+				return e
+			}
+			v.StoredToken = credential
+		}
+		var frozen bool
+		var resume sql.NullInt64
+		if e := tx.QueryRowContext(ctx, "SELECT frozen,resume_at FROM accounts WHERE pvid=?", v.PVID).Scan(&frozen, &resume); e != nil {
+			return e
+		}
+		if frozen && (!resume.Valid || s.now().Unix() < resume.Int64) {
+			return accounts.ErrFrozen
+		}
+		if v.StoredToken == "" {
+			raw := make([]byte, 32)
+			if _, e := rand.Read(raw); e != nil {
+				return e
+			}
+			v.StoredToken = base64.StdEncoding.EncodeToString(raw)
+			h := sha256.Sum256([]byte(v.StoredToken))
+			if e := s.Store.SetCredentials(ctx, tx, v.PVID, h[:]); e != nil {
+				return e
+			}
+		}
+		initial := v.LinkedAt.IsZero()
+		if initial {
+			v.LinkedAt = s.now()
+		}
+		if name := user.GlobalName; validDisplayName(name) {
+			v.DiscordName = name
+		} else if validDisplayName(user.Username) {
+			v.DiscordName = user.Username
+		}
+		v.DiscordID = user.ID
+		if initial {
+			v.AvatarHash = user.Avatar
+		}
+		st.Links[user.ID] = v
+		result = v
+		result.Initial = initial
+		result.Token = v.StoredToken
+		result.StoredToken = ""
+		return nil
+	})
+	return result, e
+}
+func (s *Service) AccountsApp() string {
+	if s.AppCode != "" {
+		return s.AppCode
+	}
+	return "_SR"
+}
+
+// WebToken implements the existing authenticated get_token logical backend.
+// The resulting bearer is single-use, scoped only to proving guest ownership
+// for linking, and cannot be exchanged as a game credential.
+func (s *Service) WebToken(ctx context.Context, id uint32, otp string) (string, error) {
+	t, e := token()
+	if e != nil {
+		return "", e
+	}
+	e = s.change(ctx, func(st *State, tx *sql.Tx) error {
+		epoch, e := s.Store.VerifyOTPTx(ctx, tx, s.AccountsApp(), id, otp, s.now())
+		if e != nil {
+			return e
+		}
+		st.Attempts["link:"+digest(t)] = Attempt{LinkPVID: id, LinkEpoch: epoch, Expires: s.now().Add(10 * time.Minute)}
+		return nil
+	})
+	return t, e
+}

@@ -1,0 +1,33 @@
+# Optional player accounts. Infrastructure must terminate HTTPS for the public
+# web/image listener; never publish the Natara or decoded account ports publicly.
+# docker compose -f compose.yaml -f compose.natara.yaml -f compose.players.yaml up -d --build
+services:
+  accounts:
+    environment:
+      PLAYER_FEATURES: "true"
+      NOTIFICATION_TTL: ${NOTIFICATION_TTL:-5m}
+      NOTIFICATION_LEASE: ${NOTIFICATION_LEASE:-30s}
+      NOTIFICATION_REMINDER_LEAD: ${NOTIFICATION_REMINDER_LEAD:-2h}
+      PUBLIC_LISTEN_ADDR: :8092
+      PLAYER_PUBLIC_URL: ${PLAYER_PUBLIC_URL:?Set the HTTPS account-service origin}
+      SUPPORT_CONTACT: ${SUPPORT_CONTACT:?Set a mailto or HTTPS support contact}
+      DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID:?Set the Discord application ID}
+      DISCORD_CLIENT_SECRET_FILE: /run/secrets/discord_client_secret
+      PROFILE_DIR: /data/profiles
+      PLAYER_REQUEST_RETENTION: ${PLAYER_REQUEST_RETENTION:-720h}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_TLS_MODE: ${SMTP_TLS_MODE:-starttls}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD_FILE: /run/secrets/smtp_password
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_REPLY_TO: ${SMTP_REPLY_TO:-}
+      SMTP_MAX_ATTEMPTS: ${SMTP_MAX_ATTEMPTS:-8}
+    secrets: [discord_client_secret, smtp_password]
+    expose: ["8092"]
+secrets:
+  discord_client_secret:
+    file: ./.secrets/discord-client-secret
+  smtp_password:
+    # An empty file is permitted when SMTP_HOST is unset (mail disabled).
+    file: ./.secrets/smtp-password

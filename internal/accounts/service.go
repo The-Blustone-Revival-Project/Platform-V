@@ -20,6 +20,7 @@ var (
 	ErrConflict    = errors.New("identity reservation conflict")
 	ErrNotFound    = errors.New("account unavailable")
 	ErrCredentials = errors.New("invalid account credentials")
+	ErrFrozen      = errors.New("account frozen")
 )
 
 // OTPLifetime is an absolute lifetime, not extended by validation or activity.
@@ -36,9 +37,12 @@ type Account struct {
 // must protect OTP at rest and make Insert reserve the ID atomically forever.
 type Record struct {
 	Account      Account
-	VSHash       [32]byte  `json:"-"`
-	OTP          string    `json:"-"`
-	OTPExpiresAt time.Time `json:"-"`
+	VSHash       [32]byte   `json:"-"`
+	OTP          string     `json:"-"`
+	OTPExpiresAt time.Time  `json:"-"`
+	Epoch        int64      `json:"-"`
+	Frozen       bool       `json:"-"`
+	ResumeAt     *time.Time `json:"-"`
 }
 type Repository interface {
 	Insert(context.Context, Record) error
@@ -140,6 +144,9 @@ func (s Service) Authenticate(ctx context.Context, app string, id uint32, token 
 	if record.Account.AppCode != app || subtle.ConstantTimeCompare(hash[:], record.VSHash[:]) != 1 {
 		return Login{}, ErrCredentials
 	}
+	if record.Frozen && (record.ResumeAt == nil || s.now().Before(*record.ResumeAt)) {
+		return Login{}, ErrFrozen
+	}
 	otp, err := secret()
 	if err != nil {
 		return Login{}, err
@@ -155,6 +162,20 @@ func (s Service) Authenticate(ctx context.Context, app string, id uint32, token 
 	return Login{record.Account, token, otp}, nil
 }
 
+// VerifyCredential checks account ownership without issuing or rotating OTP.
+// It is used only for authenticated denial notices, never to authorize gameplay.
+func (s Service) VerifyCredential(ctx context.Context, app string, id uint32, token string) (Account, error) {
+	record, e := s.Repo.Lookup(ctx, id)
+	if e != nil {
+		return Account{}, e
+	}
+	hash := sha256.Sum256([]byte(token))
+	if record.Account.AppCode != app || subtle.ConstantTimeCompare(hash[:], record.VSHash[:]) != 1 {
+		return Account{}, ErrCredentials
+	}
+	return record.Account, nil
+}
+
 // ValidateOTP supplies the account authority's game-credential rule without
 // exposing an extra public HTTP endpoint in this initial two-handler release.
 func (s Service) ValidateOTP(ctx context.Context, app string, id uint32, otp string) error {
@@ -165,6 +186,9 @@ func (s Service) ValidateOTP(ctx context.Context, app string, id uint32, otp str
 	if err != nil {
 		return err
 	}
+	if record.Frozen && (record.ResumeAt == nil || s.now().Before(*record.ResumeAt)) {
+		return ErrFrozen
+	}
 	want := sha256.Sum256([]byte(record.OTP))
 	got := sha256.Sum256([]byte(otp))
 	if record.Account.AppCode != app || !s.now().Before(record.OTPExpiresAt) || subtle.ConstantTimeCompare(want[:], got[:]) != 1 {
@@ -172,3 +196,12 @@ func (s Service) ValidateOTP(ctx context.Context, app string, id uint32, otp str
 	}
 	return nil
 }
+
+// ServerSelection carries only the validated registry ID, never a device identity.
+// Repositories persist this in the same transaction as a successful login.
+type selectionKey struct{}
+
+func WithServerSelection(ctx context.Context, id int32) context.Context {
+	return context.WithValue(ctx, selectionKey{}, id)
+}
+func SelectedServer(ctx context.Context) int32 { v, _ := ctx.Value(selectionKey{}).(int32); return v }

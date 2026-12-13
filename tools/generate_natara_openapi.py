@@ -1,0 +1,124 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""Generate the versioned Natara OpenAPI contract; no external dependencies."""
+import json
+from pathlib import Path
+root = Path(__file__).resolve().parents[1]
+ref = lambda name: {'$ref': '#/components/schemas/'+name}
+obj = lambda props, required=(): {'type':'object','properties':props,'required':list(required),'additionalProperties':False}
+arr = lambda item: {'type':'array','items':item}
+nullable = lambda schema: {'anyOf':[schema,{'type':'null'}]}
+string={'type':'string'}
+boolean={'type':'boolean'}
+integer={'type':'integer','minimum':1}
+id_schema={'type':'integer','minimum':1,'maximum':2147483647}
+lang={'type':'string','enum':['en','ko','ja','zh','zh-hant']}
+snowflake={'type':'string','pattern':'^[1-9][0-9]*$','description':'Canonical uint64 Discord snowflake; never convert to a JavaScript number.'}
+time={'type':'string','format':'date-time'}
+https={'type':'string','format':'uri','maxLength':2048,'description':'HTTPS URL without userinfo, query or fragment.'}
+fields={'languages':{**arr(lang),'minItems':1,'maxItems':5,'uniqueItems':True},'localizations':{'type':'object','additionalProperties':ref('LocalizedText'),'maxProperties':5},'public_url':https,'resource_version':{'type':'string','pattern':'^[1-9][0-9]*$','description':'Nonzero uint64 decimal string; bound to its published resource location.'},'resource_download_url':https,'health_check_url':https,'owner_email':{'type':'string','format':'email','description':'Private operational request-handling contact.'}}
+schemas={
+ 'LocalizedText':obj({'name':{'type':'string','maxLength':120},'description':{'type':'string','maxLength':1000}},['name','description']),
+ 'ServerFields':obj(fields,fields),
+ 'ServerPatch':{**obj(fields),'minProperties':1},
+ 'Health':obj({'status':{'type':'string','enum':['unknown','healthy','unhealthy']},'consecutive_failures':{'type':'integer','minimum':0},'consecutive_successes':{'type':'integer','minimum':0},'checked_at':nullable(time)},['status','consecutive_failures','consecutive_successes','checked_at']),
+ 'Server':obj({**fields,'id':id_schema,'owner_discord_id':snowflake,'maintenance_starts_at':nullable(time),'crowded':boolean,'new':boolean,'new_expires_at':nullable(time),'health':ref('Health'),'created_at':time,'updated_at':time,'disabled':boolean,'erased':boolean,'contact_history':arr(obj({'discord_user_id':snowflake,'email':string,'at':time},['discord_user_id','email','at']))},[*fields,'id','owner_discord_id','maintenance_starts_at','crowded','new','new_expires_at','health','created_at','updated_at','disabled']),
+ 'ServerView':obj({'server':ref('Server'),'client_state':{'type':'integer','enum':[1,2,3,5]},'manual_maintenance_active':{**boolean,'readOnly':True}},['server','client_state','manual_maintenance_active']),
+ 'RoleChange':obj({'role':{'type':'string','enum':['pv_owner','server_owner','none']}},['role']),
+ 'OwnerChange':obj({'discord_user_id':snowflake},['discord_user_id']),
+ 'Toggle':obj({'enabled':boolean},['enabled']),
+ 'Maintenance':{'oneOf':[obj({'starts_at':nullable(time)},['starts_at']),obj({'enabled':boolean},['enabled'])],'description':'A full RFC3339 date/time schedules indefinite maintenance; null clears. enabled=true starts now; false clears. Specify exactly one selector.'},
+ 'NewGrant':obj({'enabled':boolean,'expiration_mode':{'type':'string','enum':['none','default','at'],'default':'none'},'expires_at':nullable(time)},['enabled']),
+ 'HealthPolicy':obj({'interval_seconds':{'type':'integer','minimum':1,'maximum':86400,'default':30},'timeout_seconds':{'type':'integer','minimum':1,'maximum':300,'default':5},'failure_threshold':{'type':'integer','minimum':1,'maximum':100,'default':2},'recovery_threshold':{'type':'integer','minimum':1,'maximum':100,'default':2}},['interval_seconds','timeout_seconds','failure_threshold','recovery_threshold']),
+ 'Settings':obj({'language_order':{**arr(lang),'uniqueItems':True},'server_order':{'type':'object','additionalProperties':{**arr(id_schema),'uniqueItems':True}},'preferred_servers':{'type':'object','additionalProperties':id_schema},'fallback_server_id':nullable(id_schema),'default_new_ttl_seconds':nullable({'type':'integer','minimum':1,'maximum':315360000}),'health':ref('HealthPolicy')},['language_order','server_order','preferred_servers','fallback_server_id','default_new_ttl_seconds','health']),
+ 'Me':obj({'discord_user_id':snowflake,'role':{'type':'string','enum':['none','server_owner','pv_owner']},'can_register_servers':boolean,'can_manage_platform':boolean},['discord_user_id','role','can_register_servers','can_manage_platform']),
+ 'Disabled':obj({'id':id_schema,'disabled':{'const':True}},['id','disabled']),
+ 'Principal':obj({'discord_user_id':snowflake,'role':{'type':'string','enum':['none','server_owner','pv_owner']}},['discord_user_id','role']),
+ 'Catalog':obj({'app_srv_list':arr(obj({'srv_id':id_schema,'state':{'type':'integer','enum':[1,2,3,5]}},['srv_id','state'])),'app_srv_name_list':arr(obj({'srv_id':id_schema,'lang':lang,'name':string,'desc':string},['srv_id','lang','name','desc'])),'client_option':arr(obj({'key':{'const':'recommend_server'},'val':id_schema},['key','val'])),'recommended_server_id':nullable(id_schema)},['app_srv_list','app_srv_name_list','client_option','recommended_server_id']),
+ 'Error':obj({'error':obj({'code':string,'message':string},['code','message'])},['error'])
+}
+actor={'name':'X-Discord-User-ID','in':'header','required':True,'schema':snowflake,'description':'Actor asserted by trusted Natara from the authenticated Discord interaction.'}
+match={'name':'If-Match','in':'header','required':True,'schema':{'type':'string','pattern':'^"[1-9][0-9]*"$'},'description':'Quoted configuration revision from a preceding read.'}
+key={'name':'Idempotency-Key','in':'header','required':True,'schema':{'type':'string','pattern':'^[A-Za-z0-9_-]{1,128}$'},'description':'Stable per-mutation operation ID; preserve exact JSON bytes on retries. Receipts retained seven days.'}
+paths={}
+def operation(method,path,summary,response,request=None,pv=False,catalog=False):
+ params=[] if catalog else [actor]
+ if '{id}' in path: params.append({'name':'id','in':'path','required':True,'schema':id_schema})
+ if '{discord_id}' in path:params.append({'name':'discord_id','in':'path','required':True,'schema':snowflake})
+ if catalog:params.append({'name':'language','in':'query','schema':string,'description':'Native client language; unknown/missing uses configured group order and fallback preference.'})
+ if method!='get':params += [match,key]
+ envelope=obj({'data':response,'revision':integer},['data','revision'])
+ replies={'200':{'description':'Success; data and configuration revision. A mutation replay returns its original snapshot.','headers':{'ETag':{'schema':string,'description':'Quoted configuration revision.'},'Idempotency-Replayed':{'schema':{'type':'string','enum':['true']},'description':'Present on a cached mutation reply.'}},'content':{'application/json':{'schema':envelope}}}}
+ for code,desc in [(400,'Invalid JSON/header'),(403,'Service/actor forbidden'),(404,'Not found'),(409,'Policy or idempotency conflict'),(412,'Revision conflict'),(413,'Request too large'),(415,'Use JSON'),(422,'Validation failed'),(428,'If-Match required'),(503,'Temporarily unavailable')]:
+  if method=='get' and code in [412,413,415,428]:continue
+  replies[str(code)]={'description':desc,'content':{'application/json':{'schema':ref('Error')}}}
+ item={'summary':summary,'operationId':method+'_'+path.strip('/').replace('/','_').replace('{','').replace('}',''),'description':('PV Owner only. ' if pv else '')+('Requires manage or catalog certificate scope; actor not required.' if catalog else 'Requires manage certificate scope and an authorized Discord actor. Mutations require revision and durable operation ID.'),'security':[{'mutualTLS':[]}],'parameters':params,'responses':replies}
+ if request is not None:item['requestBody']={'required':True,'content':{'application/json':{'schema':request}}}
+ paths.setdefault('/internal/natara/v1'+path,{})[method]=item
+operation('get','/me','Read actor permissions',ref('Me'))
+operation('get','/principals','List elevated identities',{'type':'object','additionalProperties':{'type':'string','enum':['pv_owner','server_owner']}},pv=True)
+operation('put','/principals/{discord_id}','Elevate or demote an identity',ref('Principal'),ref('RoleChange'),pv=True)
+operation('get','/servers','List accessible server records, including disabled',arr(ref('ServerView')))
+operation('post','/servers','Register a server owned by the actor',ref('ServerView'),ref('ServerFields'))
+operation('get','/servers/{id}','Read an owned server',ref('ServerView'))
+operation('patch','/servers/{id}','Update owner-editable fields',ref('ServerView'),ref('ServerPatch'))
+operation('delete','/servers/{id}','Disable an owned server',ref('Disabled'),obj({}))
+operation('put','/servers/{id}/disabled','Disable or re-enable an owned server',{'oneOf':[ref('Disabled'),ref('ServerView')]},obj({'disabled':boolean},['disabled']))
+operation('put','/servers/{id}/owner','Reassign ownership',ref('ServerView'),ref('OwnerChange'),pv=True)
+operation('put','/servers/{id}/maintenance','Schedule, start or clear manual maintenance',ref('ServerView'),ref('Maintenance'))
+operation('put','/servers/{id}/crowded','Set popularity designation',ref('ServerView'),ref('Toggle'),pv=True)
+operation('put','/servers/{id}/new','Grant, renew or clear New',ref('ServerView'),ref('NewGrant'),pv=True)
+operation('get','/settings','Read platform settings',ref('Settings'),pv=True)
+operation('put','/settings','Replace platform settings',ref('Settings'),ref('Settings'),pv=True)
+operation('get','/catalog','Project ordered client server list',ref('Catalog'),catalog=True)
+# Player APIs share service authentication but have their own transaction receipts,
+# not the registry's global If-Match revision.
+pvid={'type':'integer','minimum':1,'maximum':4294967295}
+external=obj({'server_id':id_schema,'status':{'enum':['pending','submitted','failed','reported_completed','unconfirmed']}},['server_id','status'])
+request_summary=obj({'id':string,'pvid':pvid,'kind':{'enum':['export','deletion']},'created_at':time,'pv_status':{'enum':['pending','completed','deleted']},'external':arr(external)},['id','pvid','kind','created_at','pv_status','external'])
+schemas['PlayerRequest']=request_summary
+schemas['PlayerSummary']=obj({'pvid':pvid,'discord_user_id':snowflake,'profile_url':string,'frozen':boolean,'resume_at':nullable(time),'support_contact':string,'display_name':string,'discord_display_name':string,'display_name_override':nullable(string)},['pvid','discord_user_id','profile_url','frozen','resume_at','support_contact'])
+def player_op(method,path,summary,response,request=None,admin=False,receipt=True):
+ params=[actor]
+ for name,schema in [('pvid',pvid),('request_id',string),('server_id',id_schema)]:
+  if '{'+name+'}' in path:params.append({'name':name,'in':'path','required':True,'schema':schema})
+ if method!='get' and receipt:params.append(key)
+ item={'summary':summary,'description':('Administrative authorization required. ' if admin else 'Own linked Discord identity, or own retained requests after deletion. ')+'No registry If-Match header. See player-services.md.','security':[{'mutualTLS':[]}],'parameters':params,'responses':{'200':{'description':'Success; original command receipt may contain an earlier progress snapshot.','content':{'application/json':{'schema':obj({'data':response},['data'])}}}}}
+ for code in [400,403,404,409,413,415,422,503]:item['responses'][str(code)]={'description':'Request refused or unavailable; see player-services.md.'}
+ if request is not None:item['requestBody']={'required':True,'content':{'application/json':{'schema':request}}}
+ paths.setdefault('/internal/natara/v1/players/'+path,{})[method]=item
+player_op('get','me','Read linked player summary',ref('PlayerSummary'))
+player_op('put','me/display-name','Set a display-name override or reset to Discord',obj({'display_name':string},['display_name']),obj({'display_name':nullable({'type':'string','minLength':1,'maxLength':64,'description':'Nonblank Unicode without control characters. Null resets to last observed Discord name.'})},['display_name']))
+player_op('post','me/revoke','Sign out all devices',obj({'revoked':boolean},['revoked']),obj({}))
+player_op('post','me/requests','Request PV export or deletion',ref('PlayerRequest'),{'oneOf':[obj({'kind':{'const':'export'}},['kind']),obj({'kind':{'const':'deletion'},'confirm_pvid':pvid},['kind','confirm_pvid'])]})
+player_op('get','me/requests','List owned retained requests',arr(ref('PlayerRequest')))
+player_op('get','me/requests/{request_id}','Read owned request progress',ref('PlayerRequest'))
+player_op('get','me/requests/{request_id}/export','Retrieve owned PV export',{'type':'object','description':'PV identity/profile/history and base64 PNG; excludes credentials.'})
+player_op('put','me/photo','Explicitly refresh or clear Discord photo',obj({'profile_url':string},['profile_url']),obj({'avatar_hash':{'type':'string','description':'Fresh global Discord avatar hash, or explicit empty string for default.'}},['avatar_hash']),receipt=False)
+player_op('put','{pvid}/freeze','Freeze or unfreeze account, preserving vs_token',obj({'pvid':pvid,'frozen':boolean,'resume_at':nullable(time)},['pvid','frozen','resume_at']),obj({'frozen':boolean,'resume_at':nullable(time)},['frozen']),admin=True)
+player_op('put','requests/{request_id}/servers/{server_id}','Record server-owner assertion',obj({'server_id':id_schema,'status':string},['server_id','status']),obj({'status':{'enum':['reported_completed','unconfirmed']}},['status']),admin=True)
+
+paths['/internal/accounts/v1/validate']={'post':{'summary':'Validate PVID/OTP and return player display metadata','description':'Private mTLS identity with validate scope only; manage/catalog scope alone grants no access. No Discord actor header. Do not cache successes across revocation.','security':[{'mutualTLS':[]}],'requestBody':{'required':True,'content':{'application/json':{'schema':obj({'pvid':pvid,'otp':{'type':'string','minLength':1,'maxLength':255}},['pvid','otp'])}}},'responses':{'200':{'description':'Current credential accepted; includes effective display name and PV photo URL.','content':{'application/json':{'schema':obj({'valid':{'const':True},'pvid':pvid,'display_name':string,'profile_url':string},['valid','pvid','display_name','profile_url'])}}},'401':{'description':'Wrong, expired, revoked, frozen or deleted credential.','content':{'application/json':{'schema':obj({'valid':{'const':False}},['valid'])}}},'403':{'description':'Certificate lacks validate scope.'},'400':{'description':'Invalid request JSON.'},'503':{'description':'Authority unavailable; fail closed.'}}}}
+
+
+# Worker queue uses its own certificate scope, without a Discord actor header.
+schemas['NotificationPreferences']=obj({'account_notices':boolean,'entry_notices':boolean,'maintenance_reminders':boolean,'server_ids':{**arr(id_schema),'maxItems':100,'uniqueItems':True}})
+schemas['NotificationDelivery']=obj({'delivery':{'const':'dm'},'id':string,'recipient_discord_id':snowflake,'pvid':pvid,'kind':{'enum':['account_suspended','maintenance_entry_denied','maintenance_reminder']},'server_id':id_schema,'server_name':string,'maintenance_starts_at':time,'resume_at':time,'created_at':time,'expires_at':time,'lease_until':time,'lease_token':string},['delivery','id','recipient_discord_id','pvid','kind','created_at','expires_at','lease_until','lease_token'])
+schemas['Health']['properties']['incident']={'type':'integer','minimum':0,'description':'Stable health-outage counter for incident deduplication.'}
+player_op('get','me/notifications','Read notification consent',ref('NotificationPreferences'))
+player_op('put','me/notifications','Replace notification consent; all omitted flags are false',ref('NotificationPreferences'),ref('NotificationPreferences'))
+for suffix,body,response in [
+ ('claim',obj({'limit':{'type':'integer','minimum':0,'maximum':100,'default':20}}),obj({'data':arr(ref('NotificationDelivery'))},['data'])),
+ ('ack',obj({'id':string,'lease_token':string,'outcome':{'enum':['delivered','undeliverable','retry']},'retry_after_seconds':{'type':'integer','minimum':0,'maximum':86400}},['id','lease_token','outcome']),obj({'acknowledged':boolean},['acknowledged']))]:
+ paths['/internal/natara/v1/notifications/'+suffix]={'post':{'summary':'Lease notifications' if suffix=='claim' else 'Acknowledge notification lease','description':'Requires notifications mTLS scope; manage/catalog alone are insufficient. No actor or idempotency header. Default delivery TTL five minutes. Consumers must check expires_at and lease_until before sending.','security':[{'mutualTLS':[]}],'requestBody':{'required':True,'content':{'application/json':{'schema':body}}},'responses':{'200':{'description':'Success','content':{'application/json':{'schema':response}}},'400':{'description':'Malformed request'},'403':{'description':'Certificate scope required'},'404':{'description':'Unknown event'},'409':{'description':'Lease conflict'},'410':{'description':'Notification expired'},'503':{'description':'Authority unavailable'}}}}
+
+doc={'openapi':'3.1.0','info':{'title':'Platform-V Internal Management and Account Validation','version':'1.0.0','description':'Private mTLS control API. Not the legacy PV public API. See natara-api.md for role, retry, health, TLS and bot integration requirements.'},'servers':[{'url':'https://accounts:8091'}],'paths':paths,'components':{'securitySchemes':{'mutualTLS':{'type':'mutualTLS','description':'TLS 1.3 hybrid P-384 + ML-KEM-1024. Exact certificate URI SAN scopes are enforced in addition to chain trust.'}},'schemas':schemas}}
+# Catch dangling local references before writing the contract.
+def check(value):
+ if isinstance(value,dict):
+  if '$ref' in value:assert value['$ref'].split('/')[-1] in schemas,value['$ref']
+  for v in value.values():check(v)
+ elif isinstance(value,list):
+  for v in value:check(v)
+check(doc)
+(root/'docs/natara-openapi.json').write_text(json.dumps(doc,indent=2)+'\n',encoding='utf-8')
+print(f'Generated {len(paths)} paths, {sum(map(len,paths.values()))} operations; all schema references resolve.')

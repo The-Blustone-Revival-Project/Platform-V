@@ -1,19 +1,28 @@
 # Platform-V Account Service
 
-Go implementation of guest registration and account login for the Blustone revival. Transport terminates the public PV encryption protocol and forwards decoded forms to this private backend. Service discovery remains a separate service.
+Go implementation of guest/Discord accounts and internal Natara player/server management for the Blustone revival. Transport terminates the public PV encryption protocol and forwards decoded forms to this private backend. Platform-V also implements pre-session service discovery, with the public hop forwarded by transport.
 
 Implemented routes:
 
 | Route | Behavior |
 | --- | --- |
+| `POST /launcher/GetBaseInfo` | Echoes the installed resource version and publishes the current server catalog/platform entry points. |
 | `POST /v2/account/RegisterGuest` | Creates a new guest and returns account credentials and the selected game server URL. |
 | `POST /v2/account/Login` | Validates PVID and `vs_token`, then returns the existing credentials and selected game server URL. |
 | `GET /healthz` | Process liveness. |
 | `GET /readyz` | SQLite availability. |
 
-Game login, SNS binding, nickname management, profile uploads, account deletion, and discovery are outside this initial implementation. Fields for these future features have explicit empty or zero defaults in the account response.
+Gameplay login/backends, generic SNS binding, nickname management, direct photo uploads remain outside this service. The optional player iteration adds Discord login/linking, copied Discord photos, freeze/revocation, PV export/deletion and outbound external-request notifications. Other unpopulated native account fields retain explicit empty or zero defaults.
 
-Discord is the next planned login provider. Natara will provide account management through Discord DMs, including revocation, deletion and data export. These capabilities are not implemented yet; see [provider and credential lifecycle decisions](docs/account-lifecycle.md).
+Discord and Natara player-account functions are implemented behind the optional `compose.players.yaml` configuration; see [player services and deployment](docs/player-services.md) and [credential lifecycle](docs/account-lifecycle.md). Real Discord/provider and native My Info acceptance remain outstanding. The **server registry management API is also implemented**: [Natara integration guide](docs/natara-api.md), [OpenAPI contract](docs/natara-openapi.json).
+
+[Player self-service planning](docs/player-self-service-plan.md) records account freezes, Discord-created linked accounts, PV-only data-request guarantees and the proposed outbound-mail boundary, including operator choice of an email service or a free personal Gmail account. Concrete SMTP/Gmail settings and implemented behavior are in the player-services guide.
+
+The approved [server registry and Natara management decisions](docs/server-registry-decisions.md) cover ownership, multilingual ordering, preferred servers, health checks and display status. Enable `compose.natara.yaml` alongside the base Compose file to use the durable registry and its separate mTLS listener. Without that opt-in, the account service retains startup-file routing. Do not expose the management listener through public transport.
+
+When enabled, elevated Server Owners register/manage their own worlds; PV Owners control role elevation, reassignment, promotions and language policy. Manual maintenance uses a nullable start date/time: it can start immediately or be scheduled, and continues until cleared. Health checks automatically impose maintenance after configurable failures and never clear the manual start. New is never automatic on registration. The client catalog honors configured language grouping/order, deduplicates multilingual worlds, and keeps recommendation independent of display status.
+
+See [service discovery and transport deployment](docs/discovery.md) for GetBaseInfo, its per-request resource-version echo, live maintenance configuration, registry integration and the private Docker network overlays.
 
 ## Run with Docker
 
@@ -47,7 +56,7 @@ The key generator refuses to replace an existing key. Preserve `.secrets/account
 
 PVIDs are random nonzero unsigned 32-bit values, reserved transactionally with a unique constraint and bounded collision retries. Reservations survive later account deletion so IDs cannot be reassigned. Device identifiers are neither persisted nor used to recover accounts: a new registration can create a new guest on the same device.
 
-`vs_token` and `otp` are independently generated from 32 cryptographically random bytes, encoded as 44-character padded standard Base64. Ordinary login preserves `vs_token` but issues a new OTP, immediately replacing the previous OTP for that PVID. OTP has an absolute configurable lifetime, defaulting to 30 days; activity does not extend it. `vs_token` is stored as a SHA-256 verifier; OTP is encrypted using AES-GCM and the account storage key, with its expiry authenticated alongside the account identity. OTP validation is available to future internal integrations through the account service interface; no account-validation HTTP route is exposed yet. Game services must enforce this authority's current OTP to reject superseded credentials during gameplay.
+`vs_token` and `otp` are independently generated from 32 cryptographically random bytes, encoded as 44-character padded standard Base64. Ordinary login preserves `vs_token` but issues a new OTP, immediately replacing the previous OTP for that PVID. OTP has an absolute configurable lifetime, defaulting to 30 days; activity does not extend it. `vs_token` is stored as a SHA-256 verifier; OTP is encrypted using AES-GCM and the account storage key, with its expiry authenticated alongside the account identity. Linked accounts additionally retain an AES-GCM-encrypted copy of vs_token so a verified Discord login can supply the stable client credential; unlinked guests retain only its verifier. Linked identity/request/outbox data is encrypted using the same external storage-key boundary. OTP validation is available to future internal integrations through the account service interface; the private mTLS `/internal/accounts/v1/validate` endpoint returns verified identity metadata to explicitly authorized game services. Game services must enforce this authority's current OTP to reject superseded credentials during gameplay.
 
 Guest registration's retry behavior belongs to transport. Enable `replay_guard` explicitly for that route. Within transport's replay retention policy, the same verified request in the same transport context returns its cached account credentials. A new transport context allows another registration. Uncertain or expired cached outcomes follow transport's authenticated recovery behavior; this backend does not silently create an account on behalf of transport recovery.
 
@@ -56,6 +65,7 @@ Guest registration's retry behavior belongs to transport. Enable `replay_guard` 
 | Environment variable | Default / purpose |
 | --- | --- |
 | `LISTEN_ADDR` | `:8090` |
+| `DISCOVERY_FILE` | Optional discovery settings path; base Compose sets `/config/discovery.json`. Reloaded per request. |
 | `SQLITE_PATH` | `/data/accounts.db` |
 | `STORAGE_KEY_FILE` | Required; file containing exactly 32 raw bytes. |
 | `SERVERS_FILE` | `config/servers.json`; read once at startup. |
@@ -78,13 +88,27 @@ With Go installed:
 ```sh
 go test ./...
 go vet ./...
+python tools/generate_natara_openapi.py
 go run ./cmd/devkey -out .secrets/accounts.key
 ```
 
 Set the environment variables above before running `go run ./cmd/platformv`. Tests cover credential encoding, persistence, wrong-key startup, credential failures, concurrent creation, retained ID reservations and log redaction.
 
-Source layout: `internal/accounts` owns account rules, `internal/storage` supplies SQLite, `internal/httpapi` maps native-compatible forms and responses, and `cmd/platformv` configures and runs the service. The implementation uses the documented account contract; no decompiled source or client binaries are distributed here.
+Source layout: `internal/accounts` owns account rules, `internal/storage` supplies account SQLite storage, `internal/httpapi` maps native-compatible account forms and responses, `internal/discovery` publishes the launcher catalog, `internal/registry` owns the administrative API/durable registry/health worker, `internal/player` owns Discord OAuth, linked lifecycle, photos, Natara self-service and the SMTP outbox, and `cmd/platformv` configures the listeners. `cmd/natara-client` is a TLS-capable reference bot client. The implementation uses the documented account contract; no decompiled source or client binaries are distributed here.
 
-See [initial validation and its boundaries](docs/validation.md) for the native client and transport test results. Initial optional account defaults include country `US`, zero purchase counters, and empty profile/email/web credentials; these are restoration defaults rather than populated account features.
+See [initial validation and its boundaries](docs/validation.md) for the native client and transport test results. Initial optional account defaults include country `US`, zero purchase counters, and empty email/web credentials and empty profile URLs when no copied image exists; these are restoration defaults rather than populated account features.
 
 Licensed under [GPL-3.0-only](LICENSE).
+
+[Client web-login simulation](docs/web-login-simulation.md) records the successful hosted-login handoff and the remaining real Discord integration checks.
+
+[Discord application setup](docs/discord-app-setup.md) describes operator registration for PV OAuth login.
+
+[Player services and deployment](docs/player-services.md) covers the implemented optional Discord/Natara account iteration, Gmail or SMTP-provider setup, freeze policy, profile images and request progress. Real provider/client acceptance boundaries are listed there.
+
+Player exports include owned server records. Deletion anonymizes those records while retaining IDs; logs follow retention policy. Game validation supplies the Natara-configurable Discord display name and PV photo URL. Partner notification previews: [export](docs/email-examples/export.html), [deletion](docs/email-examples/deletion.html).
+
+[Game-server validation integration](docs/game-server-validation.md) explains PVID/OTP requests, per-game mTLS provisioning, certificate rotation, failure handling and the reference client.
+
+
+[Natara notifications](docs/natara-notifications.md) implements the durable, encrypted pull outbox, explicit player consent, suspension/maintenance events, scheduled reminders, worker leases and acknowledgements. Pending notices expire after five minutes by default (`NOTIFICATION_TTL`). Discord delivery remains the separate Natara bot’s responsibility.

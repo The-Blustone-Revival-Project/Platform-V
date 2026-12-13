@@ -1,0 +1,12 @@
+{
+  "pv_url": "https://accounts.example.invalid",
+  "country_code": "US",
+  "maintenance": false,
+  "url_list": [
+    {"url_key":"_SR","address":"https://accounts.example.invalid","param_format":""},
+    {"url_key":"Main","address":"https://accounts.example.invalid","param_format":""},
+    {"url_key":"auth","address":"https://accounts.example.invalid","param_format":""},
+    {"url_key":"maintenance","address":"https://status.example.invalid/maintenance","param_format":""},
+    {"url_key":"email_login","address":"https://accounts.example.invalid/oauth/discord/start","param_format":"?app_code=%s&market=%d&lang=%s"}
+  ]
+}

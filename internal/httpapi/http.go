@@ -6,6 +6,7 @@ package httpapi
 
 import (
 	"blustone-platformv/internal/accounts"
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -18,9 +19,12 @@ import (
 )
 
 type Server struct {
-	ID              int32  `json:"id"`
-	PublicURL       string `json:"public_url"`
-	ResourceVersion uint64 `json:"resource_version"`
+	ID                  int32  `json:"id"`
+	Name                string `json:"name,omitempty"`
+	Description         string `json:"description,omitempty"`
+	PublicURL           string `json:"public_url"`
+	ResourceVersion     uint64 `json:"resource_version"`
+	ResourceDownloadURL string `json:"resource_download_url,omitempty"`
 }
 type Config struct {
 	AppCode           string   `json:"app_code"`
@@ -47,20 +51,42 @@ type Handler struct {
 	Service accounts.Service
 	Config  Config
 	Log     *slog.Logger
+	// When enabled, the durable registry replaces startup-file server routing.
+	ServerLookup func(context.Context, int32) (Server, bool, error)
+	ProfileURL   func(context.Context, uint32) (string, error)
+	LoginDenied  func(context.Context, int32, uint32, string) error
+	WebOrigin    string
+	SNSList      func(context.Context, uint32) (map[string]string, error)
 }
 
-func (h Handler) server(id int32) (Server, bool) {
+func (h Handler) server(ctx context.Context, id int32) (Server, bool, error) {
+	if h.ServerLookup != nil {
+		return h.ServerLookup(ctx, id)
+	}
 	for _, s := range h.Config.Servers {
 		if s.ID == id {
-			return s, true
+			return s, true, nil
 		}
 	}
-	return Server{}, false
+	return Server{}, false, nil
 }
 func reply(w http.ResponseWriter, code int, data any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(map[string]any{"result_code": code, "ret_data": data})
+}
+
+// invalidClientOTP cannot be issued by secret(), whose output is standard Base64.
+// A nonempty value replaces stale client state if a callback parses denial data.
+const invalidClientOTP = "PV-FROZEN-NO-OTP"
+
+func accountFailureData(pvid uint64) map[string]any {
+	if pvid == 0 {
+		// Registration has no account yet. Do not fabricate an identity: code 3
+		// is classified before the recovered registration callback parses data.
+		return map[string]any{}
+	}
+	return map[string]any{"pvid": pvid, "otp": invalidClientOTP, "server_url": "", "url_list": []any{}}
 }
 
 func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -87,6 +113,11 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	route = r.URL.Path
+	var pvid uint64
+	fail := func(resultCode int) {
+		code = resultCode
+		reply(w, code, accountFailureData(pvid))
+	}
 	if r.Method != "POST" {
 		w.Header().Set("Allow", "POST")
 		w.WriteHeader(405)
@@ -94,12 +125,12 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	mediaType, _, mediaErr := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if r.URL.RawQuery != "" || mediaErr != nil || mediaType != "application/x-www-form-urlencoded" {
-		reply(w, 2, nil)
+		fail(2)
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	if r.ParseForm() != nil {
-		reply(w, 2, nil)
+		fail(2)
 		return
 	}
 	// Scalar fields must stay scalar. Never reinterpret duplicated credentials,
@@ -110,48 +141,78 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// credential and identifier fields must still reject embedded NULs.
 		nativeFalse := field == "is_over_write" && len(v) == 1 && v[0] == "\x00"
 		if len(v) != 1 || (strings.ContainsRune(v[0], 0) && !nativeFalse) {
-			reply(w, 2, nil)
+			fail(2)
 			return
 		}
 	}
 	if r.PostForm.Get("app_code") != h.Config.AppCode || r.PostForm.Get("app_ver") == "" || r.PostForm.Get("platform") != "1" {
-		reply(w, 2, nil)
+		fail(2)
 		return
+	}
+	// Only echo an unambiguous uint32 identity submitted for login. No lookup,
+	// credential issuance, or account creation occurs before server admission.
+	if route == "/v2/account/Login" {
+		var parseErr error
+		pvid, parseErr = strconv.ParseUint(r.PostForm.Get("pvid"), 10, 32)
+		token := r.PostForm.Get("vs_token")
+		if parseErr != nil || pvid == 0 || len(token) == 0 || len(token) >= 255 {
+			pvid = 0
+			fail(2)
+			return
+		}
 	}
 	id, err := strconv.ParseInt(r.PostForm.Get("srv_id"), 10, 32)
 	if err != nil {
-		reply(w, 2, nil)
+		fail(2)
 		return
 	}
-	server, ok := h.server(int32(id))
+	server, ok, lookupErr := h.server(r.Context(), int32(id))
+	if lookupErr != nil {
+		code = 14
+		fail(code)
+		h.Log.Error("registry_lookup_failure")
+		return
+	}
 	if !ok {
-		reply(w, 2006, nil)
-		code = 2006
+		if h.LoginDenied != nil && pvid != 0 {
+			if e := h.LoginDenied(r.Context(), int32(id), uint32(pvid), r.PostForm.Get("vs_token")); e != nil {
+				h.Log.Error("notification_enqueue_failed")
+			}
+		}
+		fail(3)
 		return
 	}
+	ctx := accounts.WithServerSelection(r.Context(), int32(id))
 	var result accounts.Login
-	var pvid uint64
 	if route == "/v2/account/RegisterGuest" {
-		result, err = h.Service.Register(r.Context(), h.Config.AppCode)
+		result, err = h.Service.Register(ctx, h.Config.AppCode)
 	} else {
-		pvid, err = strconv.ParseUint(r.PostForm.Get("pvid"), 10, 32)
 		token := r.PostForm.Get("vs_token")
-		if err != nil || pvid == 0 || len(token) == 0 || len(token) >= 255 {
-			reply(w, 2, nil)
-			return
-		}
-		result, err = h.Service.Authenticate(r.Context(), h.Config.AppCode, uint32(pvid), token)
+		result, err = h.Service.Authenticate(ctx, h.Config.AppCode, uint32(pvid), token)
+	}
+	if errors.Is(err, accounts.ErrFrozen) {
+		fail(3)
+		return
 	}
 	if errors.Is(err, accounts.ErrCredentials) {
-		code = 2005
-		reply(w, code, map[string]any{"pvid": pvid, "otp": "", "server_url": ""})
+		fail(3)
 		return
 	}
 	if err != nil {
 		code = 14
-		reply(w, code, nil)
+		fail(code)
 		h.Log.Error("account_storage_failure", "route", route)
 		return
+	}
+	pvid = uint64(result.Account.PVID)
+	profile := ""
+	if h.ProfileURL != nil {
+		profile, err = h.ProfileURL(r.Context(), result.Account.PVID)
+		if err != nil {
+			code = 14
+			fail(code)
+			return
+		}
 	}
 	code = 1
 	confirmed := 0
@@ -161,11 +222,27 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// These are the fields consumed by the native account parser. Empty optional
 	// values are deliberate; this service does not invent a game inventory.
 	data := map[string]any{"pvid": result.Account.PVID, "vs_token": result.VSToken, "otp": result.OTP,
-		"nick_name": result.Account.Nickname, "nickname_confirm": confirmed, "email": "", "profile_url": "", "profile_status": "",
+		"nick_name": result.Account.Nickname, "nickname_confirm": confirmed, "email": "", "profile_url": profile, "profile_status": "",
 		"iap_quantity": 0, "action_benefit_quantity": 0, "iap_buy_cnt": []any{}, "begin_utc": result.Account.CreatedAt.Unix(),
 		"new_res_ver": server.ResourceVersion, "country_code": "US", "srv_id": server.ID, "server_url": server.PublicURL,
 		"login_day_count": 0, "web_token": "", "iv": "", "sns_list": map[string]string{"7": strconv.FormatUint(uint64(result.Account.PVID), 10)},
 		"url_list": []any{}}
+	if server.ResourceDownloadURL != "" {
+		data["url_list"] = []any{map[string]string{"url_key": "cdn", "address": server.ResourceDownloadURL, "param_format": ""}}
+	}
+	if h.WebOrigin != "" {
+		urls := data["url_list"].([]any)
+		urls = append(urls, map[string]string{"url_key": "email_login", "address": h.WebOrigin + "/oauth/discord/start", "param_format": "?app_code=%s&market=%d&lang=%s"}, map[string]string{"url_key": "my_info", "address": h.WebOrigin + "/web/account", "param_format": "?web_token=%s&sns=%s&lang=%s"})
+		data["url_list"] = urls
+	}
+	if h.SNSList != nil {
+		sns, e := h.SNSList(r.Context(), result.Account.PVID)
+		if e != nil {
+			fail(14)
+			return
+		}
+		data["sns_list"] = sns
+	}
 	reply(w, code, data)
 }
 func safeRequestID(value string) string {

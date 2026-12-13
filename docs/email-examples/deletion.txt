@@ -1,0 +1,24 @@
+PLATFORM-V | PARTNER DATA REQUEST
+Player data deletion request
+
+A verified account owner has requested deletion of their identifiable account data.
+
+PVID: 123456789
+Game server ID: 4
+Request reference: example-request-20261213
+
+REQUESTED ACTION
+Erase identifiable data associated with this PVID, including identifiable fields in player-owned server records where applicable. Preserve numeric IDs and required reference rows so relationships remain intact. Disable anonymized server records rather than reusing their IDs.
+
+Server logs remain subject to your applicable retention policy. This request
+does not instruct you to discard retained logs.
+
+COORDINATE COMPLETION
+Reply to support@example.invalid, or report the outcome through Natara if available.
+Include the request reference. Report missing records or verification issues
+rather than assuming completion.
+
+Do not send OTPs, passwords, access tokens or data archives in ordinary email.
+Arrange an authenticated transfer for exported data.
+
+Platform-V account services

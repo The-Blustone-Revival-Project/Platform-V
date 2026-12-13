@@ -17,6 +17,7 @@ services:
       SQLITE_PATH: /data/accounts.db
       STORAGE_KEY_FILE: /run/secrets/accounts_key
       SERVERS_FILE: /config/servers.json
+      DISCOVERY_FILE: /config/discovery.json
       OTP_TTL: ${OTP_TTL:-720h}
       TLS_CERT_FILE: /run/secrets/accounts_cert
       TLS_KEY_FILE: /run/secrets/accounts_tls_key
@@ -24,7 +25,7 @@ services:
     secrets: [accounts_key, accounts_cert, accounts_tls_key, adapters_ca]
     volumes:
       - accounts-data:/data
-      - ./config/servers.json:/config/servers.json:ro
+      - ./config:/config:ro
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]

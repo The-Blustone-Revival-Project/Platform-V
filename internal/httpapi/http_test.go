@@ -5,7 +5,9 @@ import (
 	"blustone-platformv/internal/accounts"
 	"blustone-platformv/internal/storage"
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http/httptest"
 	"net/url"
@@ -22,7 +24,7 @@ func TestRegistrationLoginFormsAndCredentialRedaction(t *testing.T) {
 	}
 	defer s.Close()
 	var logs bytes.Buffer
-	h := Handler{accounts.Service{Repo: s}, Config{AppCode: "_SR", Servers: []Server{{ID: 1, PublicURL: "http://game.invalid"}}}, slog.New(slog.NewJSONHandler(&logs, nil))}
+	h := Handler{Service: accounts.Service{Repo: s}, Config: Config{AppCode: "_SR", Servers: []Server{{ID: 1, PublicURL: "http://game.invalid", ResourceVersion: 77}}}, Log: slog.New(slog.NewJSONHandler(&logs, nil))}
 	post := func(path string, form url.Values) map[string]any {
 		r := httptest.NewRequest("POST", path, strings.NewReader(form.Encode()))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -40,19 +42,26 @@ func TestRegistrationLoginFormsAndCredentialRedaction(t *testing.T) {
 		t.Fatal(registered)
 	}
 	data := registered["ret_data"].(map[string]any)
+	if data["new_res_ver"] != float64(77) {
+		t.Fatal("registration lost selected world resource version")
+	}
 	id := uint32(data["pvid"].(float64))
 	vs := data["vs_token"].(string)
 	otp := data["otp"].(string)
 	form.Set("pvid", strconv.FormatUint(uint64(id), 10))
 	form.Set("vs_token", vs)
 	form.Set("is_over_write", "\x00")
+	form.Set("res_ver", "123")
 	logged := post("/v2/account/Login", form)
 	if logged["result_code"] != float64(1) || logged["ret_data"].(map[string]any)["otp"] == otp || logged["ret_data"].(map[string]any)["vs_token"] != vs {
 		t.Fatal("login did not rotate OTP while preserving login credential")
 	}
+	if logged["ret_data"].(map[string]any)["new_res_ver"] != float64(77) {
+		t.Fatal("login echoed installed version instead of selected world requirement")
+	}
 	form.Set("vs_token", "bad")
 	failed := post("/v2/account/Login", form)
-	if failed["result_code"] != float64(2005) {
+	if failed["result_code"] != float64(3) {
 		t.Fatal("wrong credential accepted")
 	}
 	form.Set("vs_token", vs)
@@ -64,5 +73,131 @@ func TestRegistrationLoginFormsAndCredentialRedaction(t *testing.T) {
 		if strings.Contains(logs.String(), secret) {
 			t.Fatal("credential/device leaked to logs")
 		}
+	}
+}
+
+// Faults are injected at repository boundaries to exercise real handler failures,
+// including registration before an identity exists and login after OTP issuance.
+type failureRepo struct {
+	accounts.Repository
+	insertErr, lookupErr error
+	frozen               bool
+	inserts, rotations   int
+}
+
+func (r *failureRepo) Insert(ctx context.Context, v accounts.Record) error {
+	r.inserts++
+	if r.insertErr != nil {
+		return r.insertErr
+	}
+	return r.Repository.Insert(ctx, v)
+}
+func (r *failureRepo) Lookup(ctx context.Context, id uint32) (accounts.Record, error) {
+	if r.lookupErr != nil {
+		return accounts.Record{}, r.lookupErr
+	}
+	v, e := r.Repository.Lookup(ctx, id)
+	v.Frozen = r.frozen
+	return v, e
+}
+func (r *failureRepo) RotateOTP(ctx context.Context, v accounts.Record) error {
+	r.rotations++
+	return r.Repository.RotateOTP(ctx, v)
+}
+func TestAccountFailureContracts(t *testing.T) {
+	for _, name := range []string{"unavailable_register", "unavailable_login", "registry_failure", "registration_storage", "login_storage", "frozen", "wrong_credential", "malformed_identity", "duplicate_credential", "profile_failure", "sns_failure"} {
+		t.Run(name, func(t *testing.T) {
+			store, e := storage.Open(filepath.Join(t.TempDir(), "accounts.db"), bytes.Repeat([]byte{4}, 32))
+			if e != nil {
+				t.Fatal(e)
+			}
+			defer store.Close()
+			ctx := context.Background()
+			svc := accounts.Service{Repo: store}
+			guest, e := svc.Register(ctx, "_SR")
+			if e != nil {
+				t.Fatal(e)
+			}
+			repo := &failureRepo{Repository: store}
+			var logs bytes.Buffer
+			h := Handler{Service: accounts.Service{Repo: repo}, Config: Config{AppCode: "_SR", Servers: []Server{{ID: 1, PublicURL: "https://game.invalid"}}}, Log: slog.New(slog.NewJSONHandler(&logs, nil))}
+			form := url.Values{"app_code": {"_SR"}, "app_ver": {"2.8.0.1"}, "platform": {"1"}, "srv_id": {"1"}, "pvid": {strconv.FormatUint(uint64(guest.Account.PVID), 10)}, "vs_token": {guest.VSToken}}
+			route := "/v2/account/Login"
+			want := 3
+			wantID := true
+			preIssuance := true
+			switch name {
+			case "unavailable_register":
+				route = "/v2/account/RegisterGuest"
+				form.Set("srv_id", "99")
+				wantID = false
+			case "unavailable_login":
+				form.Set("srv_id", "99")
+			case "registry_failure":
+				want = 14
+				h.ServerLookup = func(context.Context, int32) (Server, bool, error) { return Server{}, false, errors.New("offline") }
+			case "registration_storage":
+				route = "/v2/account/RegisterGuest"
+				want = 14
+				wantID = false
+				repo.insertErr = errors.New("offline")
+			case "login_storage":
+				want = 14
+				repo.lookupErr = errors.New("offline")
+			case "frozen":
+				repo.frozen = true
+			case "wrong_credential":
+				form.Set("vs_token", "wrong")
+			case "malformed_identity":
+				want = 2
+				wantID = false
+				form.Set("pvid", "invalid")
+			case "duplicate_credential":
+				want = 2
+				wantID = false
+				form.Add("vs_token", "second")
+			case "profile_failure":
+				want = 14
+				preIssuance = false
+				h.ProfileURL = func(context.Context, uint32) (string, error) { return "", errors.New("offline") }
+			case "sns_failure":
+				want = 14
+				preIssuance = false
+				h.SNSList = func(context.Context, uint32) (map[string]string, error) { return nil, errors.New("offline") }
+			}
+			req := httptest.NewRequest("POST", route, strings.NewReader(form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, req)
+			var out struct {
+				Code int            `json:"result_code"`
+				Data map[string]any `json:"ret_data"`
+			}
+			if e = json.Unmarshal(w.Body.Bytes(), &out); e != nil || w.Code != 200 || out.Code != want || out.Data == nil {
+				t.Fatalf("bad failure contract: status=%d code=%d dataPresent=%v err=%v", w.Code, out.Code, out.Data != nil, e)
+			}
+			if wantID {
+				if out.Data["pvid"] != float64(guest.Account.PVID) || out.Data["otp"] != invalidClientOTP || out.Data["server_url"] != "" {
+					t.Fatal("incorrect denial fields")
+				}
+			} else if _, exists := out.Data["pvid"]; exists {
+				t.Fatal("fabricated or ambiguous identity")
+			}
+			if _, exists := out.Data["vs_token"]; exists {
+				t.Fatal("credential in error payload")
+			}
+			if strings.Contains(w.Body.String(), guest.VSToken) || strings.Contains(w.Body.String(), guest.OTP) {
+				t.Fatal("issued secret leaked")
+			}
+			if preIssuance && repo.rotations != 0 {
+				t.Fatal("denied request rotated OTP")
+			}
+			if name == "unavailable_register" && repo.inserts != 0 {
+				t.Fatal("unavailable server created account")
+			}
+			if !strings.Contains(logs.String(), `"result_code":`+strconv.Itoa(want)) {
+				t.Fatal("logged result differs from wire result")
+			}
+		})
 	}
 }

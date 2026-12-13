@@ -1,0 +1,4 @@
+{
+  "spiffe://blustone.local/natara": ["manage", "catalog", "notifications"],
+  "spiffe://blustone.local/discovery": ["catalog"]
+}

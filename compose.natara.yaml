@@ -1,0 +1,19 @@
+# Enable with: docker compose -f compose.yaml -f compose.natara.yaml up -d --build
+# The additional listener remains private; attach Natara to the Docker network.
+services:
+  accounts:
+    environment:
+      NATARA_LISTEN_ADDR: :8091
+      NATARA_IDENTITIES_FILE: /config/natara-identities.json
+      NATARA_CLIENT_CA_FILE: /run/secrets/natara_ca
+      PV_OWNER_DISCORD_IDS: ${PV_OWNER_DISCORD_IDS:-}
+      REGISTRY_SQLITE_PATH: /data/registry.db
+      HEALTH_ALLOWED_HOSTS: ${HEALTH_ALLOWED_HOSTS:-}
+      HEALTH_ALLOWED_CIDRS: ${HEALTH_ALLOWED_CIDRS:-}
+    secrets:
+      - natara_ca
+    volumes:
+      - ./config/natara-identities.json:/config/natara-identities.json:ro
+secrets:
+  natara_ca:
+    file: ./.secrets/pki/ca.crt

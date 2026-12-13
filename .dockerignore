@@ -7,3 +7,6 @@ reports
 *.db-*
 *.key
 *.log
+
+.env
+.env.*

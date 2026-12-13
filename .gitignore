@@ -7,3 +7,5 @@ reports/
 *.log
 *.key
 coverage.out
+.env
+.env.*

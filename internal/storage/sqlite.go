@@ -42,7 +42,7 @@ func Open(path string, key []byte) (*SQLite, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	for _, statement := range []string{"PRAGMA journal_mode=WAL", "PRAGMA synchronous=FULL", "PRAGMA busy_timeout=5000", "PRAGMA foreign_keys=ON",
+	for _, statement := range []string{"PRAGMA journal_mode=WAL", "PRAGMA synchronous=FULL", "PRAGMA busy_timeout=5000", "PRAGMA foreign_keys=ON", "PRAGMA secure_delete=ON",
 		`CREATE TABLE IF NOT EXISTS reserved_pvids(pvid INTEGER PRIMARY KEY CHECK(pvid>0 AND pvid<=4294967295))`,
 		`CREATE TABLE IF NOT EXISTS accounts(pvid INTEGER PRIMARY KEY REFERENCES reserved_pvids(pvid),app_code TEXT NOT NULL,nickname TEXT NOT NULL,created_at INTEGER NOT NULL,vs_hash BLOB NOT NULL UNIQUE CHECK(length(vs_hash)=32),otp_cipher BLOB NOT NULL,otp_expires_at INTEGER NOT NULL DEFAULT 0)`,
 		`CREATE TABLE IF NOT EXISTS settings(name TEXT PRIMARY KEY,value BLOB NOT NULL)`} {
@@ -82,6 +82,10 @@ func Open(path string, key []byte) (*SQLite, error) {
 		return nil, errors.New("unable to open encrypted account store")
 	}
 	if err = s.ensureOTPExpiry(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err = s.ensurePlayerSchema(); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -170,19 +174,32 @@ func (s *SQLite) Insert(ctx context.Context, record accounts.Record) error {
 	if err != nil {
 		return err
 	}
+	if _, err = tx.ExecContext(ctx, "INSERT INTO account_coverage VALUES(?,?)", record.Account.PVID, record.Account.CreatedAt.Unix()); err != nil {
+		return err
+	}
+	if err = recordVisit(ctx, tx, record.Account.PVID, record.Account.CreatedAt); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 func (s *SQLite) Lookup(ctx context.Context, id uint32) (accounts.Record, error) {
 	var record accounts.Record
 	var pvid int64
 	var created, expires int64
+	var frozen bool
+	var resume sql.NullInt64
 	var hash, blob []byte
-	err := s.db.QueryRowContext(ctx, "SELECT pvid,app_code,nickname,created_at,vs_hash,otp_cipher,otp_expires_at FROM accounts WHERE pvid=?", int64(id)).Scan(&pvid, &record.Account.AppCode, &record.Account.Nickname, &created, &hash, &blob, &expires)
+	err := s.db.QueryRowContext(ctx, "SELECT pvid,app_code,nickname,created_at,vs_hash,otp_cipher,otp_expires_at,credential_epoch,frozen,resume_at FROM accounts WHERE pvid=?", int64(id)).Scan(&pvid, &record.Account.AppCode, &record.Account.Nickname, &created, &hash, &blob, &expires, &record.Epoch, &frozen, &resume)
 	if errors.Is(err, sql.ErrNoRows) {
 		return record, accounts.ErrNotFound
 	}
 	if err != nil {
 		return record, err
+	}
+	record.Frozen = frozen
+	if resume.Valid {
+		at := time.Unix(resume.Int64, 0).UTC()
+		record.ResumeAt = &at
 	}
 	record.Account.PVID = uint32(pvid)
 	record.Account.CreatedAt = time.Unix(created, 0).UTC()
@@ -202,7 +219,12 @@ func (s *SQLite) RotateOTP(ctx context.Context, record accounts.Record) error {
 	if err != nil {
 		return err
 	}
-	result, err := s.db.ExecContext(ctx, "UPDATE accounts SET otp_cipher=?,otp_expires_at=? WHERE pvid=? AND app_code=? AND vs_hash=?", blob, record.OTPExpiresAt.Unix(), int64(record.Account.PVID), record.Account.AppCode, record.VSHash[:])
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, "UPDATE accounts SET otp_cipher=?,otp_expires_at=? WHERE pvid=? AND app_code=? AND vs_hash=? AND credential_epoch=?", blob, record.OTPExpiresAt.Unix(), int64(record.Account.PVID), record.Account.AppCode, record.VSHash[:], record.Epoch)
 	if err != nil {
 		return err
 	}
@@ -213,5 +235,8 @@ func (s *SQLite) RotateOTP(ctx context.Context, record accounts.Record) error {
 	if n != 1 {
 		return accounts.ErrCredentials
 	}
-	return nil
+	if err = recordVisit(ctx, tx, record.Account.PVID, time.Now().UTC()); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

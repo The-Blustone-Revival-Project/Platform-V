@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package player
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"image"
+
+	_ "image/gif"
+	_ "image/jpeg"
+	"image/png"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+)
+
+var avatarPattern = regexp.MustCompile(`^(a_)?[a-f0-9]{32}$`)
+var photoPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43}\.png$`)
+
+// Only Discord's global-avatar CDN path can be fetched. Caller-supplied URLs,
+// redirects and credentials are not accepted. Static PNG avoids animated-image
+// dependencies in the old native image loader and strips source metadata.
+func (s *Service) RefreshPhoto(ctx context.Context, actor, hash string, client *http.Client) error {
+	if hash == "" {
+		return s.change(ctx, func(st *State, _ *sql.Tx) error {
+			v, ok := st.Links[actor]
+			if !ok {
+				return ErrNotLinked
+			}
+			v.Photo = ""
+			v.AvatarHash = ""
+			v.PhotoRevision++
+			st.Links[actor] = v
+			return nil
+		})
+	}
+	if !validActor(actor) || !avatarPattern.MatchString(hash) {
+		return errors.New("invalid_avatar")
+	}
+	identity, e := s.Linked(ctx, actor)
+	if e != nil {
+		return e
+	}
+	if identity.AvatarHash == hash && identity.Photo != "" {
+		return nil
+	}
+	req, e := http.NewRequestWithContext(ctx, "GET", "https://cdn.discordapp.com/avatars/"+actor+"/"+hash+".png?size=256", nil)
+	if e != nil {
+		return e
+	}
+	r, e := client.Do(req)
+	if e != nil {
+		return e
+	}
+	defer r.Body.Close()
+	if r.StatusCode != 200 {
+		return errors.New("avatar_unavailable")
+	}
+	f, e := os.CreateTemp(s.PhotoDir, "incoming-")
+	if e != nil {
+		return e
+	}
+	defer os.Remove(f.Name())
+	if _, e = io.Copy(f, io.LimitReader(r.Body, (4<<20)+1)); e != nil {
+		f.Close()
+		return e
+	}
+	info, e := f.Stat()
+	if e != nil || info.Size() > 4<<20 {
+		f.Close()
+		return errors.New("avatar_too_large")
+	}
+	if _, e = f.Seek(0, 0); e != nil {
+		f.Close()
+		return e
+	}
+	cfg, _, e := image.DecodeConfig(f)
+	if e != nil || cfg.Width < 1 || cfg.Height < 1 || cfg.Width > 4096 || cfg.Height > 4096 {
+		f.Close()
+		return errors.New("invalid_avatar_image")
+	}
+	_, _ = f.Seek(0, 0)
+	img, _, e := image.Decode(f)
+	f.Close()
+	if e != nil {
+		return e
+	}
+	// Discord normally returns the requested square size. Normalize bounded
+	// exceptions without adding a large image-processing dependency.
+	normalized := image.NewRGBA(image.Rect(0, 0, 256, 256))
+	bounds := img.Bounds()
+	for y := 0; y < 256; y++ {
+		for x := 0; x < 256; x++ {
+			normalized.Set(x, y, img.At(bounds.Min.X+x*bounds.Dx()/256, bounds.Min.Y+y*bounds.Dy()/256))
+		}
+	}
+	name, e := token()
+	if e != nil {
+		return e
+	}
+	name += ".png"
+	dest := filepath.Join(s.PhotoDir, name)
+	out, e := os.OpenFile(dest+".incoming", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if e != nil {
+		return e
+	}
+	e = png.Encode(out, normalized)
+	if e == nil {
+		e = out.Sync()
+	}
+	closeErr := out.Close()
+	if e == nil {
+		e = closeErr
+	}
+	if e != nil {
+		os.Remove(dest + ".incoming")
+		return e
+	}
+	e = s.change(ctx, func(st *State, _ *sql.Tx) error {
+		v, ok := st.Links[actor]
+		if !ok || v.PVID != identity.PVID || v.PhotoRevision != identity.PhotoRevision {
+			return errors.New("photo_changed_retry")
+		}
+		if e := os.Rename(dest+".incoming", dest); e != nil {
+			return e
+		}
+		v.Photo = name
+		v.PhotoRevision++
+		v.AvatarHash = hash
+		st.Links[actor] = v
+		return nil
+	})
+	if e != nil {
+		os.Remove(dest)
+		os.Remove(dest + ".incoming")
+	}
+	return e
+}
+func (s *Service) ServePhoto(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "GET" && r.Method != "HEAD" {
+		w.WriteHeader(405)
+		return
+	}
+	name := strings.TrimPrefix(r.URL.Path, "/profiles/")
+	if !photoPattern.MatchString(name) {
+		http.NotFound(w, r)
+		return
+	}
+	active := false
+	e := s.change(r.Context(), func(st *State, _ *sql.Tx) error {
+		for _, v := range st.Links {
+			if v.Photo == name {
+				active = true
+				break
+			}
+		}
+		return nil
+	})
+	if e != nil {
+		http.Error(w, "Unavailable", 503)
+		return
+	}
+	if !active {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "public,max-age=3600")
+	http.ServeFile(w, r, filepath.Join(s.PhotoDir, name))
+}
+
+// Public URLs stop serving immediately when unlinked/deleted. Files no longer
+// referenced are collected hourly; active files are never removed by age alone.
+func (s *Service) CleanPhotos(ctx context.Context) error {
+	return s.change(ctx, func(st *State, _ *sql.Tx) error {
+		active := map[string]bool{}
+		for _, v := range st.Links {
+			active[v.Photo] = true
+		}
+		entries, e := os.ReadDir(s.PhotoDir)
+		if e != nil {
+			return e
+		}
+		for _, f := range entries {
+			if !f.IsDir() && (strings.HasPrefix(f.Name(), "incoming-") || strings.HasSuffix(f.Name(), ".incoming")) {
+				info, err := f.Info()
+				if err != nil {
+					return err
+				}
+				if s.now().Sub(info.ModTime()) > time.Hour {
+					if err = os.Remove(filepath.Join(s.PhotoDir, f.Name())); err != nil {
+						return err
+					}
+				}
+				continue
+			}
+			if f.IsDir() || !photoPattern.MatchString(f.Name()) || active[f.Name()] {
+				continue
+			}
+			if e = os.Remove(filepath.Join(s.PhotoDir, f.Name())); e != nil && !os.IsNotExist(e) {
+				return e
+			}
+		}
+		return nil
+	})
+}

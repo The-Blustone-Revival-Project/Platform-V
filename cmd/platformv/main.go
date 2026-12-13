@@ -4,13 +4,16 @@ package main
 
 import (
 	"blustone-platformv/internal/accounts"
+	"blustone-platformv/internal/discovery"
 	"blustone-platformv/internal/httpapi"
+	"blustone-platformv/internal/registry"
 	"blustone-platformv/internal/storage"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -71,27 +74,129 @@ func main() {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	finished := make(chan error, 1)
-	go func() {
-		if server.TLSConfig != nil {
-			finished <- server.ListenAndServeTLS("", "")
-		} else {
-			finished <- server.ListenAndServe()
+	reg, management, closeRegistry, err := registryRuntime(log)
+	if err != nil {
+		log.Error("configuration_error", "code", "natara_registry")
+		os.Exit(1)
+	}
+	defer closeRegistry()
+	servers := []*http.Server{server}
+	var healthDone chan struct{}
+	if reg != nil {
+		h.ServerLookup = func(ctx context.Context, id int32) (httpapi.Server, bool, error) {
+			v, ok, e := reg.Resolve(ctx, id)
+			return httpapi.Server{ID: v.ID, PublicURL: v.PublicURL, ResourceVersion: v.ResourceVersion, ResourceDownloadURL: v.ResourceDownloadURL}, ok, e
 		}
-	}()
+		server.Handler = h
+		servers = append(servers, management)
+		healthDone = make(chan struct{})
+		go func() { defer close(healthDone); reg.RunHealth(ctx, log) }()
+		log.Info("natara_service_started", "listen", management.Addr)
+	}
+	players, public, mailer, attempts, err := playerRuntime(log, store, h.Service, config.AppCode, reg, management)
+	if err != nil {
+		log.Error("configuration_error", "code", "player_features")
+		os.Exit(1)
+	}
+	var playerDone chan struct{}
+	if players != nil {
+		h.LoginDenied = players.NotifyEntryDenied
+		h.ProfileURL = players.ProfileURL
+		h.WebOrigin = players.PublicURL
+		h.SNSList = players.SNSList
+		server.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/pv_account/get_token" {
+				players.TokenHandler(w, r)
+			} else {
+				h.ServeHTTP(w, r)
+			}
+		})
+		servers = append(servers, public)
+		playerDone = make(chan struct{})
+		go func() { defer close(playerDone); players.Run(ctx, mailer, attempts, log) }()
+	}
+
+	if path := os.Getenv("DISCOVERY_FILE"); path != "" {
+		if _, e := discovery.Load(path); e != nil {
+			log.Error("configuration_error", "code", "discovery")
+			os.Exit(1)
+		}
+		dh := discovery.Handler{AppCode: config.AppCode, Log: log, Config: func() (discovery.Config, error) { return discovery.Load(path) }}
+		dh.Catalog = func(ctx context.Context, lang string) (registry.Catalog, error) {
+			if reg != nil {
+				c, _, e := reg.Catalog(ctx, lang)
+				return c, e
+			}
+			c := registry.Catalog{Rows: []registry.CatalogRow{}, Names: []registry.CatalogName{}, Options: []registry.Option{}}
+			for _, v := range config.Servers {
+				name := v.Name
+				if name == "" {
+					name = fmt.Sprintf("Server %d", v.ID)
+				}
+				c.Rows = append(c.Rows, registry.CatalogRow{ID: v.ID, State: 1})
+				c.Names = append(c.Names, registry.CatalogName{ID: v.ID, Lang: lang, Name: name, Description: v.Description})
+			}
+			if len(config.Servers) > 0 {
+				id := config.Servers[0].ID
+				c.Recommended = &id
+				c.Options = append(c.Options, registry.Option{Key: "recommend_server", Value: id})
+			}
+			return c, nil
+		}
+		backend := server.Handler
+		server.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/launcher/GetBaseInfo" {
+				dh.ServeHTTP(w, r)
+			} else {
+				backend.ServeHTTP(w, r)
+			}
+		})
+		log.Info("discovery_enabled")
+	}
+	finished := make(chan error, len(servers))
+	for _, current := range servers {
+		go func(current *http.Server) {
+			if current.TLSConfig != nil {
+				finished <- current.ListenAndServeTLS("", "")
+			} else {
+				finished <- current.ListenAndServe()
+			}
+		}(current)
+	}
 	log.Info("service_started", "listen", server.Addr, "mtls", server.TLSConfig != nil)
+	failed := false
 	select {
 	case err = <-finished:
 		if !errors.Is(err, http.ErrServerClosed) {
 			log.Error("service_failed")
-			os.Exit(1)
+			failed = true
 		}
 	case <-ctx.Done():
-		shutdown, done := context.WithTimeout(context.Background(), 10*time.Second)
-		defer done()
-		_ = server.Shutdown(shutdown)
+	}
+	cancel()
+	shutdown, done := context.WithTimeout(context.Background(), 10*time.Second)
+	defer done()
+	for _, current := range servers {
+		_ = current.Shutdown(shutdown)
+	}
+	if healthDone != nil {
+		select {
+		case <-healthDone:
+		case <-shutdown.Done():
+		}
+	}
+	if playerDone != nil {
+		select {
+		case <-playerDone:
+		case <-shutdown.Done():
+		}
 	}
 	log.Info("service_stopped")
+	if failed {
+		closeRegistry()
+		_ = store.Close()
+		os.Exit(1)
+	}
 }
 
 // Backend traffic carries decoded account credentials. Require the same hybrid

@@ -56,22 +56,22 @@ The updated Docker deployment also passed real-mTLS scheduling with a Japanese U
 
 ## Player-management iteration — 2026-12-13
 
-Windows Go tests and vet passed for the optional Discord/player iteration. New cases cover browser-cookie/state binding and callback replay refusal; credential-proven guest linking and retained PVID/history; linking rejection after freeze; sign-out-all and stale login/epoch races; freeze expiry without OTP revival; explicit photo copying, versioned URLs and cleanup; own-account/certificate isolation; PV export/deletion and permanent PVID reservations; conservative legacy history; method-neutral external progress, bounded retries and retention. Registry cases cover reversible Disabled, private contact history and old `deleted:true` migration. A local TLS SMTP relay exercised actual STARTTLS, AUTH LOGIN, message submission and stable Message-ID, without sending external mail.
+Windows Go tests and vet passed for the optional Discord/player iteration. New cases cover browser-cookie/state binding and callback replay refusal; credential-proven guest linking and retained PVID/history; linking rejection after freeze; sign-out-all and stale login/epoch races; freeze expiry without OTP revival; explicit photo copying, versioned URLs and cleanup; own-account/certificate isolation; PV export/deletion and permanent PVID reservations; conservative legacy history; PV-only request scope and retention. Registry cases cover reversible Disabled, ownership history and old `deleted:true` migration.
 
 The production Docker image built and the non-root service ran with a disposable account/registry volume and local test certificates. A real Go mTLS peer confirmed the sole required hybrid group, rejected an adapter certificate on player management, registered a contact-bearing server, observed real health recovery, created a guest, received hosted-login URL records and minted an authenticated linking ticket. PV Owner freeze blocked login; unfreeze retained vs_token. Disabling blocked admission, re-enabling kept the ID, and public support/OAuth-start routes responded correctly. Restarting the container retained guest credentials and registry state. These checks used a placeholder Discord secret and did not contact Discord. Only the `pv-players-lab` project and its label-verified disposable volume were removed afterward.
 
-Private scripts/certificates/synthetic credentials are under ignored `.tools/players-probe` and related local lab files. Nothing was pushed or released. Real Discord authorization/MFA, provider SMTP acceptance (including Gmail/Azure), and the native My Info guest-linking callback remain acceptance boundaries. Game-side enforcement of current OTP and synchronization of updated photo URLs into game-owned profiles remain responsibilities of the game integration; they are not implied by passing account-service tests.
+Private scripts/certificates/synthetic credentials are under ignored `.tools/players-probe` and related local lab files. Nothing was pushed or released. Real Discord authorization/MFA, the native My Info guest-linking callback remain acceptance boundaries. Game-side enforcement of current OTP and synchronization of updated photo URLs into game-owned profiles remain responsibilities of the game integration; they are not implied by passing account-service tests.
 
-Final Linux `go test -race ./...` passed for the player iteration, including the local STARTTLS/SMTP protocol test; final Windows tests and vet also passed. The generated Natara OpenAPI contains 20 paths and 25 operations with all local schema references resolved.
+Final Linux `go test -race ./...` passed for the player iteration; final Windows tests and vet also passed. The generated Natara OpenAPI contains 20 paths and 25 operations with all local schema references resolved.
 
 
 ## Owned servers, display identity and partner notices — 2026-12-13
 
-Tests cover export of owned server rows; durable account/registry erasure, reserved IDs, immutable anonymized rows, cleared references and identifying retry replies; audit-log preservation; last-PV-owner protection; blocking recreation while deletion is Pending; source Discord names and Natara overrides; and validation responses containing only PVID, effective display name and photo URL. Wrong validation scope and frozen OTP are refused. Template tests and the existing local TLS SMTP protocol test cover the new HTML/plain-text notifications.
+Tests cover export of owned server rows; durable account/registry erasure, reserved IDs, immutable anonymized rows, cleared references and identifying retry replies; audit-log preservation; last-PV-owner protection; blocking recreation while deletion is Pending; source Discord names and Natara overrides; and validation responses containing only PVID, effective display name and photo URL. Wrong validation scope and frozen OTP are refused.
 
-A disposable Docker deployment with a dedicated locally signed game certificate confirmed the `/internal/accounts/v1/validate` route over real required hybrid mTLS: a validation-scoped identity received metadata, a management-only identity was rejected, and frozen credentials returned 401. No real Discord user or external email recipient was involved. Partner notification HTML previews were rendered locally and inspected; this does not claim Outlook/Gmail rendering acceptance. The generated internal OpenAPI now contains 22 paths and 27 operations.
+A disposable Docker deployment with a dedicated locally signed game certificate confirmed the `/internal/accounts/v1/validate` route over real required hybrid mTLS: a validation-scoped identity received metadata, a management-only identity was rejected, and frozen credentials returned 401. No real Discord user or external email recipient was involved. The generated internal OpenAPI now contains 22 paths and 27 operations.
 
-Final Windows tests/vet and Linux race tests passed for the owned-server/display-identity/template changes. The current production Docker image built successfully. The isolated `pv-identity-lab` containers and label-verified test volume were removed; email screenshots and private test identities remain excluded from Git.
+Final Windows tests/vet and Linux race tests passed for the owned-server/display-identity changes. The current production Docker image built successfully. The isolated `pv-identity-lab` containers and label-verified test volume were removed; private test identities remain excluded from Git.
 
 ## Account error compatibility follow-up
 
@@ -98,3 +98,67 @@ Implemented the agreed PV notification queue: encrypted SQLite persistence, expl
 Tests cover rollback with freeze, database reopen while leased, stale/wrong worker acknowledgements, retry backoff, exact expiry boundary, custom TTL/lease cap, concurrent claims, consent, bad-credential suppression, post-expiry incident deduplication, schedule cancellation/rescheduling, scope isolation through the actual management router, malformed JSON, terminal ack idempotence and personal queue erasure. The OpenAPI generator now publishes the preferences and worker endpoints. Go tests and vet pass in both repositories; all PV Linux race tests pass in the Docker build image. The initial race harness used a noexec tmpfs and could not launch tests; rerunning with an executable temporary build directory resolved that infrastructure issue.
 
 The staged-file audit excludes private keys, certificates, databases, original client binaries and private lab artifacts. Existing documented live acceptance limits remain: real Discord/OAuth and actual Natara delivery, original-server equivalence, and full warm-game client recovery are not asserted by these tests. No public notification or external provider message was sent; no release/tag/push was requested.
+
+## Signed-export attestation — 2026-12-14
+
+Added an optional dedicated export signing key, signing at snapshot creation, stored flattened JWS packages, owner-only signed-export retrieval, current public-key publication and the export-sign keygen/offline-verification tool. Import and restoration remain absent. Existing plain retrieval and unsigned historical records remain compatible; historical snapshots are not silently re-signed. Key rotation preserves original stored packages, and personal-data deletion clears both plain and signed copies.
+
+All Go tests and vet pass. Tests cover exact payload bytes (including formatting/large integers), tampered metadata/data/signatures, wrong keys/issuers, duplicate/trailing JSON, no-overwrite key/output handling, owner access, key rotation, unavailable historical signatures, public-key publication and deletion erasure. The real CLI generated a disposable test key/package and extracted identical verified bytes; independent Git/OpenSSL pkeyutl verification succeeded. Linux amd64 service/tool cross-builds and the combined signing Compose schema passed.
+
+Docker runtime/image validation was unavailable in this run because the Docker engine was stopped. No production key was generated or configured, and no user export was sent. Private synthetic QA files remain ignored under .tools/export-sign-qa. Deployment and key archival instructions are in signed-exports.md.
+
+## Native non-SDK web provider follow-up — 2026-12-14
+
+The isolated Android client accepted synthetic hosted callbacks using sns_type 5 and 4, forwarding the exact supplied PVID/vs_token and obtaining authenticated account success. Discovery [0,4,5] still showed one Email Sign In entry. A control advertising only [0] also forwarded callback type 5 successfully, distinguishing callback dispatch from discovery/button filtering. No native SDK, real provider authorization or production ID change was introduced. Details and limits are in web-login-simulation.md.
+
+## Static account frontend (2026-12-14)
+
+Go tests cover ticket consumption, Secure/HttpOnly host-only cookies, session expiry/credential-epoch invalidation, exact-origin and CSRF checks, confirmed guest deletion, PV-only signed export without partner mail, concurrent one-use redemption, and hosted My Info link completion. Native completion now comes from a static page fetching a one-use browser API result; previous server-rendered callback tests are historical evidence, not acceptance of this new integration.
+
+Caddy 2.11.9 configuration was validated with the official Windows binary (release SHA-512 checked). Headless Chromium verified five account pages at desktop/phone widths, the native bridge's JSON-string handoff using a synthetic bridge, export/deletion UI, all five maintenance languages, artwork loading and no horizontal overflow/page-script errors. Sensitive-route canary queries were absent from local Caddy logs. These frontend tests use explicitly synthetic API fixtures; real account authorization is exercised separately by Go tests. Real Discord OAuth, actual APK/browser cookie compatibility, external-browser downloads and complete native My Info behavior remain acceptance boundaries. Docker engine was unavailable for image/runtime testing during this pass.
+
+The opt-in `TestStaticPagesWithLiveBrowser` also passed using real local HTTPS, real temporary SQLite/account services and a simulated Discord authorization server. Chromium consumed a native ticket, retained a Secure/HttpOnly browser cookie, created and downloaded a PV-only export in a second browser, linked the guest while preserving PVID, consumed the logout bridge result, and deleted the account through the confirmation UI. No real Discord account or original client data was used.
+
+Maintenance simplification: replaced fingerprinted build output with readable native browser modules/CSS and stable image filenames. Removed the vendored build tree/import script and duplicate artwork; preserved GPL provenance, five languages and the real 2023-07-07 count-up. Stable assets now require revalidation instead of immutable caching.
+
+## Independent localized documents (2026-12-14)
+
+Verified all 30 canonical pages at phone and desktop widths in Chromium. With JavaScript disabled, localized login/My Info headings and maintenance explanations/artwork are already present. Runtime dates, validation messages and page-language headers were checked in all five locales. Maintenance preserves the real 2023-07-07 count-up and no longer loads a translation module or rewrites document title/headings. Go tests cover native-to-static language mapping, per-request discovery URL expansion without shared-config mutation, and locale preservation through guest linking/OAuth completion and export URLs. The live HTTPS browser integration passed using Japanese pages and a simulated provider with the real temporary SQLite service.
+
+## PV-only privacy scope and removal of email (2026-12-14)
+
+Removed outbound email code, templates/previews, provider configuration/secrets, queue delivery/retry logic and required server-email fields. The server-outcome assertion endpoint is not exposed. All new Natara and browser exports are PV-only; deletion dispatches no partner work. Existing retired player-document queue metadata is dropped when the document is next read/written, and old external-progress records are normalized to an empty compatibility list. Previously signed export packages remain byte-for-byte unchanged. Discord notification delivery through Natara is a separate, retained feature. Partner privacy automation is deferred to a future authenticated API.
+
+## Optional operational analytics (2026-12-14)
+
+`go test ./...` and `go vet ./...` pass. Linux Docker race tests passed for
+observability, native account HTTP, discovery and player services. New monitoring
+tests cover native failures returned as HTTP 200, OAuth failure/cancellation
+categories, normalized private routes, canary credential/body/header/query
+redaction, concurrent process counters, panic propagation and suppression of raw
+HTTP-server diagnostics. Logger settings and summary interval bounds are tested.
+
+Validated standalone/shared Compose overlays, the full Natara/player/web/analytics
+combination, and the Transport network overlay. Official pinned Alloy and Loki
+containers accepted the supplied configuration. Built the updated account image
+and ran the standalone stack in an isolated QA project with temporary SQLite
+data and generated test-only secrets. Grafana provisioned the dashboard and a
+healthy Loki datasource. All 14 dashboard queries executed successfully against
+live Loki, and Chromium rendered the dashboard without page-script errors.
+
+Real QA registration, login, credential denial and discovery responses flowed
+through Docker logs and Alloy into Loki. The denial had `result_code: 3` and a
+failure outcome. Credential, device, private-path/query and excluded-container
+canaries did not appear in collected logs. A second isolated PV project used the
+shared overlay to send logs into the same existing Loki container over the private
+shared network. Instance labels distinguished the two projects. This exercised
+shared ingestion without changing a production Transport deployment.
+
+Both account services remained ready and served discovery while Loki/Grafana and
+the standalone collector were stopped. Monitoring is therefore outside the account
+request dependency path. These checks cover operational integration, not real
+Discord-provider acceptance, gameplay or long-duration log-retention enforcement.
+
+## Publication clarity and licensing review (2026-12-15)
+
+Confirmed the complete GPLv3 license and GPL-3.0-only headers on all 56 Go files. The README now states the license scope and points to dependency/asset notices; the static-web image also includes `/LICENSE`. Refreshed stale feature/deployment descriptions, removed residual mail-worker references, clarified transaction/deletion boundaries, and repaired legacy text encoding. All 21 Markdown documents passed local file-link checks, and source text passed strict UTF-8 decoding. `go test ./...`, `go vet ./...`, the static-web Docker build and the in-image license check passed. This pass changes documentation, comments, formatting and license packaging.

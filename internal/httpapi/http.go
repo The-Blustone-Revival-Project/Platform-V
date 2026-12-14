@@ -6,6 +6,7 @@ package httpapi
 
 import (
 	"blustone-platformv/internal/accounts"
+	"blustone-platformv/internal/observability"
 	"context"
 	"encoding/json"
 	"errors"
@@ -106,6 +107,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	route := "unmatched"
 	code := 2
 	defer func() {
+		observability.Result(r.Context(), code)
 		h.Log.Info("account_request", "route", route, "request_id", safeRequestID(r.Header.Get("X-Request-ID")), "result_code", code, "duration_ms", time.Since(start).Milliseconds())
 	}()
 	if r.URL.Path != "/v2/account/RegisterGuest" && r.URL.Path != "/v2/account/Login" {
@@ -232,7 +234,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if h.WebOrigin != "" {
 		urls := data["url_list"].([]any)
-		urls = append(urls, map[string]string{"url_key": "email_login", "address": h.WebOrigin + "/oauth/discord/start", "param_format": "?app_code=%s&market=%d&lang=%s"}, map[string]string{"url_key": "my_info", "address": h.WebOrigin + "/web/account", "param_format": "?web_token=%s&sns=%s&lang=%s"})
+		urls = append(urls, map[string]string{"url_key": "email_login", "address": h.WebOrigin + "/web/login", "param_format": "?app_code=%s&market=%d&lang=%s"}, map[string]string{"url_key": "my_info", "address": h.WebOrigin + "/web/account", "param_format": "?web_token=%s&sns=%s&lang=%s"})
 		data["url_list"] = urls
 	}
 	if h.SNSList != nil {

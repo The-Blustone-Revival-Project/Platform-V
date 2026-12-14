@@ -1,0 +1,640 @@
+{
+  "uid": "blustone-platformv",
+  "title": "Blustone Platform-V",
+  "description": "Operational PV logs without credentials, payloads or per-player identifiers.",
+  "tags": [
+    "blustone",
+    "platform-v"
+  ],
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "refresh": "30s",
+  "timezone": "browser",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "loki",
+        "label": "Loki datasource",
+        "type": "datasource",
+        "query": "loki",
+        "current": {
+          "text": "Platform-V Loki",
+          "value": "platformv-loki"
+        },
+        "refresh": 1,
+        "options": []
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Requests per second",
+      "type": "timeseries",
+      "description": "All listeners, including health probes. One http_request event per request.",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (surface) (rate({job=\"blustone-platformv\",service_name=\"accounts\"} | json | __error__=\"\" | msg=\"http_request\" [$__interval]))",
+          "legendFormat": "{{surface}}",
+          "queryType": "range",
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 2,
+      "title": "Failed requests per second",
+      "type": "timeseries",
+      "description": "HTTP failures, native codes other than 1, and OAuth failures. Cancellation is separate.",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (surface) (rate({job=\"blustone-platformv\",service_name=\"accounts\"} | json | __error__=\"\" | msg=\"http_request\" | outcome=\"failure\" [$__interval]))",
+          "legendFormat": "{{surface}}",
+          "queryType": "range",
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 3,
+      "title": "P95 request time",
+      "type": "timeseries",
+      "description": "PV handler time excludes public transport and CDN.",
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "quantile_over_time(0.95, {job=\"blustone-platformv\",service_name=\"accounts\"} | json | __error__=\"\" | msg=\"http_request\" | unwrap duration_ms | __error__=\"\" [$__interval]) by (surface)",
+          "legendFormat": "{{surface}}",
+          "queryType": "range",
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 4,
+      "title": "Native account results",
+      "type": "timeseries",
+      "description": "Attempts, not unique accounts. Cached transport replays never reach PV.",
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (route,result_code) (count_over_time({job=\"blustone-platformv\",service_name=\"accounts\"} | json | __error__=\"\" | msg=\"http_request\" | route=~\"/v2/account/(RegisterGuest|Login)\" [$__interval]))",
+          "legendFormat": "{{route}} / {{result_code}}",
+          "queryType": "range",
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 5,
+      "title": "Discord completion outcomes",
+      "type": "timeseries",
+      "description": "Callbacks. Failures before a valid linking attempt is recovered are classified discord_login.",
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (operation,outcome) (count_over_time({job=\"blustone-platformv\",service_name=\"accounts\"} | json | __error__=\"\" | msg=\"http_request\" | route=\"/oauth/discord/callback\" [$__interval]))",
+          "legendFormat": "{{operation}} / {{outcome}}",
+          "queryType": "range",
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 6,
+      "title": "PV export and deletion requests",
+      "type": "timeseries",
+      "description": "Request outcomes, excluding known Natara replays. Success is not a count of completed background erasures.",
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (operation,outcome) (count_over_time({job=\"blustone-platformv\",service_name=\"accounts\"} | json | __error__=\"\" | msg=\"http_request\" | operation=~\"pv_export|account_deletion\" | replayed!=\"true\" [$__interval]))",
+          "legendFormat": "{{operation}} / {{outcome}}",
+          "queryType": "range",
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 7,
+      "title": "Server health probe results",
+      "type": "timeseries",
+      "description": "Probe readiness only. Thresholds, hysteresis and maintenance determine effective availability.",
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (server_id,ready) (count_over_time({job=\"blustone-platformv\",service_name=\"accounts\"} | json | __error__=\"\" | msg=\"registry_health_probe\" [$__interval]))",
+          "legendFormat": "Server {{server_id}} ready={{ready}}",
+          "queryType": "range",
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 8,
+      "title": "Registry changes",
+      "type": "timeseries",
+      "description": "Configuration changes including maintenance, excluding idempotent replays. Detailed audit stays in the registry.",
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (action) (count_over_time({job=\"blustone-platformv\",service_name=\"accounts\"} | json | __error__=\"\" | msg=\"registry_change\" | replayed=\"false\" [$__interval]))",
+          "legendFormat": "{{action}}",
+          "queryType": "range",
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 9,
+      "title": "Natara delivery acknowledgements",
+      "type": "timeseries",
+      "description": "Worker acknowledgements; not proof a user read a message.",
+      "gridPos": {
+        "x": 0,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (outcome) (count_over_time({job=\"blustone-platformv\",service_name=\"accounts\"} | json | __error__=\"\" | msg=\"notification_ack\" [$__interval]))",
+          "legendFormat": "{{outcome}}",
+          "queryType": "range",
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 10,
+      "title": "Service failures",
+      "type": "logs",
+      "description": "Startup, database, queue, cleanup and registry failures.",
+      "gridPos": {
+        "x": 12,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{job=\"blustone-platformv\",service_name=\"accounts\"} | json | __error__=\"\" | level=~\"ERROR|WARN\"",
+          "legendFormat": "",
+          "queryType": "range",
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending"
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 11,
+      "title": "Requests since process start",
+      "type": "timeseries",
+      "description": "Resets on restart. Summary interval is one minute by default.",
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (instance) (last_over_time({job=\"blustone-platformv\",service_name=\"accounts\"} | json | __error__=\"\" | msg=\"service_summary\" | unwrap requests | __error__=\"\" [$__interval]))",
+          "legendFormat": "{{instance}}",
+          "queryType": "range",
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 12,
+      "title": "Active requests",
+      "type": "timeseries",
+      "description": "Snapshot concurrency at each summary, not peak concurrency.",
+      "gridPos": {
+        "x": 12,
+        "y": 40,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (instance) (last_over_time({job=\"blustone-platformv\",service_name=\"accounts\"} | json | __error__=\"\" | msg=\"service_summary\" | unwrap active_requests | __error__=\"\" [$__interval]))",
+          "legendFormat": "{{instance}}",
+          "queryType": "range",
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 13,
+      "title": "Housekeeping outcomes",
+      "type": "logs",
+      "description": "Hourly cleanup and worker failures when player services are enabled.",
+      "gridPos": {
+        "x": 0,
+        "y": 48,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{job=\"blustone-platformv\",service_name=\"accounts\"} | json | __error__=\"\" | msg=~\"player_housekeeping|player_deletion_pending|player_cleanup_failed|photo_cleanup_failed|notification_scheduler_failed\"",
+          "legendFormat": "",
+          "queryType": "range",
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending"
+      },
+      "interval": "1m"
+    },
+    {
+      "id": 14,
+      "title": "Recent native denials",
+      "type": "logs",
+      "description": "Native failures may return HTTP 200; use result_code and the API guide.",
+      "gridPos": {
+        "x": 12,
+        "y": 48,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{job=\"blustone-platformv\",service_name=\"accounts\"} | json | __error__=\"\" | msg=\"http_request\" | result_code!=\"\" | result_code!=\"1\"",
+          "legendFormat": "",
+          "queryType": "range",
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending"
+      },
+      "interval": "1m"
+    }
+  ]
+}

@@ -40,6 +40,7 @@ type Record struct {
 	VSHash       [32]byte   `json:"-"`
 	OTP          string     `json:"-"`
 	OTPExpiresAt time.Time  `json:"-"`
+	LoginAt      time.Time  `json:"-"` // Successful authentication time supplied to repository statistics.
 	Epoch        int64      `json:"-"`
 	Frozen       bool       `json:"-"`
 	ResumeAt     *time.Time `json:"-"`
@@ -156,6 +157,7 @@ func (s Service) Authenticate(ctx context.Context, app string, id uint32, token 
 		return Login{}, err
 	}
 	record.OTP, record.OTPExpiresAt = otp, expires
+	record.LoginAt = s.now()
 	if err = s.Repo.RotateOTP(ctx, record); err != nil {
 		return Login{}, err
 	}

@@ -10,3 +10,5 @@ reports
 
 .env
 .env.*
+
+web/node_modules

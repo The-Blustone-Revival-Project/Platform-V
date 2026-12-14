@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#0b1020"><title>계정 문의 · Blustone</title><link rel="icon" href="/site-assets/mark.svg" type="image/svg+xml"><link rel="stylesheet" href="/site-assets/site.css"><link rel="stylesheet" href="/site-assets/locale.css"><script src="/site-assets/app.js" defer></script></head>
+<body data-page="support"><a class="skip" href="#main">본문으로 이동</a><div class="shell"><header class="top"><a class="brand" href="/ko/login.html"><img src="/site-assets/mark.svg" alt="" width="36" height="36"><span>BLUSTONE<small>PLATFORM V</small></span></a><a class="quiet" href="/ko/support.html">도움이 필요하신가요? <span aria-hidden="true">↗</span></a></header>
+<nav class="languages" aria-label="표시 언어"><a href="/en/support.html" lang="en">English</a><a href="/ko/support.html" lang="ko" aria-current="page">한국어</a><a href="/ja/support.html" lang="ja">日本語</a><a href="/zh-CN/support.html" lang="zh-CN">简体中文</a><a href="/zh-TW/support.html" lang="zh-TW">繁體中文</a></nav><main id="main"><section class="intro compact"><p class="eyebrow">도움이 필요할 때</p><h1>다시,<br><span>모험을 이어 가요.</span></h1><p class="lede">로그인할 수 없거나 계정에 궁금한 점이 있다면 서비스 운영자에게 문의해 주세요.</p></section><section class="card login-card"><h2>계정 문의</h2><p>메시지로 비밀번호, OTP 또는 게임 인증 정보를 보내지 마세요. 기기 ID만으로는 계정 소유자를 확인할 수 없습니다.</p><a id="support-link" class="primary wide" href="/ko/login.html">로그인 화면으로 돌아가기</a><p id="status" class="status" role="status"></p></section></main><footer><span>하나의 계정, 수많은 모험.</span><a href="/ko/support.html">계정 문의</a></footer></div><noscript><p class="notice">계정 기능을 이용하려면 JavaScript가 필요합니다. <a href="/ko/maintenance.html">점검 안내 페이지</a>는 별도로 이용할 수 있습니다.</p></noscript>
+<!-- Runtime states belong to this page, not a global translation dictionary. -->
+<template id="page-messages">
+  <span data-message="missing_date">아직 기록이 없습니다</span>
+  <span data-message="session_expired">이 페이지의 유효 기간이 지났습니다. 게임에서 내 정보를 다시 열어 주세요.</span>
+  <span data-message="csrf_required">내 정보를 다시 연 뒤 시도해 주세요.</span>
+  <span data-message="origin_required">설정된 계정 웹사이트에서 이 페이지를 열어 주세요.</span>
+  <span data-message="operation_unavailable">이 작업 또는 다운로드 링크가 만료되었거나 이미 사용되었습니다.</span>
+  <span data-message="transfer_platform_ownership_first">마지막 PV 소유자의 계정을 삭제하기 전에 플랫폼 소유권을 이전해 주세요.</span>
+  <span data-message="invalid_request">확인 내용을 살펴보고 다시 시도해 주세요.</span>
+  <span data-message="service_unavailable">지금은 계정 서비스를 이용할 수 없습니다. 잠시 후 다시 시도해 주세요.</span>
+  <span data-message="generic_error">요청을 완료하지 못했습니다. 다시 시도해 주세요.</span>
+  <span data-message="relative_days">{n}일 전</span>
+  <span data-message="relative_hours">{n}시간 전</span>
+  <span data-message="relative_minutes">{n}분 전</span>
+  <span data-message="relative_now">방금</span>
+  <span data-message="bridge_manual">완료되었습니다. 직접 Blustone으로 돌아가 주세요.</span>
+  <span data-message="kind_linked">Discord 연동됨</span>
+  <span data-message="kind_guest">게스트 모험가</span>
+  <span data-message="joined">계정 생성일: {date}</span>
+  <span data-message="world">월드 {id}</span>
+  <span data-message="first_visit">첫 방문: {date}</span>
+  <span data-message="no_worlds">첫 번째 월드가 당신을 기다립니다.</span>
+  <span data-message="history_complete">계정 생성 때부터 기록된 PV 월드 방문 내역입니다.</span>
+  <span data-message="history_incomplete">기록된 방문 내역을 보여 줍니다. 오래된 기록은 일부 빠져 있을 수 있습니다.</span>
+  <span data-message="welcome_back">다시 오신 것을 환영해요.</span>
+  <span data-message="welcome_first">환영합니다, 모험가님.</span>
+  <span data-message="previous_login">이전 로그인은 {relative}({date})입니다.</span>
+  <span data-message="beginning">당신의 모험은 이제 시작입니다.</span>
+  <span data-message="discord_anniversary">Discord와 함께한 날: {date} · {n}일째</span>
+  <span data-message="unlinked_note">Discord를 연동해 언제든 계정으로 돌아오세요.</span>
+  <span data-message="tracking_note">모험한 날은 {date}부터 협정 세계시(UTC) 날짜로 셉니다.</span>
+  <span data-message="tracking_pending">다음 로그인에 성공하면 모험한 날을 세기 시작합니다.</span>
+  <span data-message="config_error">지금은 웹사이트를 이용할 수 없습니다. 서비스 운영자에게 문의해 주세요.</span>
+  <span data-message="routing_error">웹사이트 설정에 문제가 있습니다. 서비스 운영자에게 문의해 주세요.</span>
+  <span data-message="authorization_error">로그인할 주소를 확인하지 못했습니다.</span>
+  <span data-message="export_destination_error">다운로드할 주소를 확인하지 못했습니다.</span>
+  <span data-message="export_ready">PV 데이터를 준비했습니다. 비공개 다운로드 링크는 한 번만 사용할 수 있습니다.</span>
+  <span data-message="link_copied">비공개 링크를 복사했습니다.</span>
+  <span data-message="link_copy_manual">위의 비공개 링크를 선택해 복사해 주세요.</span>
+  <span data-message="confirm_error">삭제를 확인하려면 플레이어 ID를 정확히 입력해 주세요.</span>
+  <span data-message="account_deleted">PV 계정이 삭제되었습니다. 게임 타이틀 화면으로 돌아가 주세요. 별도로 보관되는 게임 서버 데이터는 이 작업으로 삭제되지 않습니다.</span>
+  <span data-message="web_closed">웹 로그인을 종료했습니다. 게임으로 돌아갈 수 있습니다.</span>
+  <span data-message="completion_cancelled_title">로그인이 취소되었습니다.</span>
+  <span data-message="completion_error_title">다시 시도해 볼까요?</span>
+  <span data-message="completion_cancelled_message">계정이 연동되지 않았습니다. 게임으로 돌아갈 수 있습니다.</span>
+  <span data-message="completion_error_message">요청이 만료되었거나 완료하지 못했습니다. 게임에서 다시 시작해 주세요.</span>
+  <span data-message="link_complete">게스트 계정을 연동했습니다. 타이틀 화면으로 돌아가 Discord로 로그인해 주세요.</span>
+  <span data-message="login_complete">로그인이 확인되었습니다. 게임으로 돌아가 주세요.</span>
+  <span data-message="export_open_link">내 정보에서 만든 비공개 다운로드 링크를 열어 주세요.</span>
+  <span data-message="export_expired">이 비공개 링크는 만료되었거나 이미 사용되었습니다.</span>
+  <span data-message="export_failed">다운로드하지 못했습니다. 내 정보를 다시 열어 새 링크를 만들어 주세요.</span>
+  <span data-message="export_downloaded">다운로드를 시작했습니다. 게임 안에서 파일을 저장할 수 없다면 새 링크를 만들어 일반 브라우저에서 열어 주세요.</span>
+  <span data-message="support_contact_label">계정 지원 문의하기</span>
+  <span data-message="support_unavailable">계정 서비스를 이용할 수 없습니다. 커뮤니티를 통해 운영자에게 문의해 주세요.</span>
+</template>
+</body></html>

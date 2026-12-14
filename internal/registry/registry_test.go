@@ -53,10 +53,10 @@ func fields(version int, languages ...string) Fields {
 	for _, l := range languages {
 		names[l] = Text{fmt.Sprintf("World %d %s", version, l), "Synthetic world"}
 	}
-	return Fields{languages, names, "https://game.example", uint64(version), "https://resources.example/pack", "https://health.example/readyz", "owner@example.invalid"}
+	return Fields{languages, names, "https://game.example", uint64(version), "https://resources.example/pack", "https://health.example/readyz"}
 }
 
-func TestDisabledRetainsIdentityAndContactHistory(t *testing.T) {
+func TestDisabledRetainsIdentityAndOwnershipHistory(t *testing.T) {
 	f := setup(t)
 	id := f.create("1001", fields(51, "en"))
 	path := fmt.Sprintf("servers/%d", id)
@@ -74,9 +74,10 @@ func TestDisabledRetainsIdentityAndContactHistory(t *testing.T) {
 	if v.Disabled || v.ID != id || v.Health.Status != "unknown" {
 		t.Fatal(v)
 	}
-	f.change("1001", "PATCH", path, map[string]string{"owner_email": "new-owner@example.invalid"})
+	f.role("2001")
+	f.change("1001", "PUT", path+"/owner", map[string]string{"discord_user_id": "2001"})
 	v = f.state().Servers[id]
-	if len(v.ContactHistory) != 2 || v.ContactHistory[0].Email != "owner@example.invalid" {
+	if len(v.ContactHistory) != 2 || v.ContactHistory[0].DiscordID != "1001" {
 		t.Fatal(v.ContactHistory)
 	}
 	var legacy Server

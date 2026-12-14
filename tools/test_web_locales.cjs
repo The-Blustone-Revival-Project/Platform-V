@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Static localization acceptance: inspect first-paint HTML with JS disabled,
+// then exercise all localized pages and runtime messages with synthetic APIs.
+const assert=require('node:assert/strict'),path=require('node:path'),fs=require('node:fs');
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||require.resolve('playwright',{paths:[path.resolve(__dirname,'../web')]}));
+const base=process.env.WEB_TEST_URL||'http://127.0.0.1:18088';
+const out=process.env.WEB_SCREENSHOTS||path.resolve(__dirname,'../.tools/web-preview');fs.mkdirSync(out,{recursive:true});
+const locales={en:['A familiar world.','My Info'],ko:['익숙한 세계에서,','내 정보'],ja:['懐かしい世界で、','マイページ'],'zh-CN':['熟悉的世界，','我的信息'],'zh-TW':['熟悉的世界，','我的資訊']};
+const stats={joined_at:'2026-11-02T12:00:00Z',account_age_days:42,discord_linked_at:null,discord_linked_days:null,tracking_since:'2026-11-02T12:00:00Z',days_adventuring:18,last_login_at:'2026-12-14T10:00:00Z',previous_login_at:'2026-12-12T10:00:00Z',seconds_since_previous_login:172800,worlds_visited:1,world_timeline:[{server_id:1,first_at:'2026-11-02T12:00:00Z',last_at:'2026-12-14T10:00:00Z'}],world_history_since_creation:true};
+(async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{
+  for(const [locale,headings]of Object.entries(locales)){
+   if(process.env.WEB_TEST_LOCALES&&!process.env.WEB_TEST_LOCALES.split(",").includes(locale))continue;
+   const plain=await browser.newContext({javaScriptEnabled:false,viewport:{width:390,height:844}});
+   const raw=await plain.newPage();
+   for(const [name,heading]of [['login',headings[0]],['account',headings[1]],['maintenance',null]]){
+    await raw.goto(base+'/'+locale+'/'+name+'.html');assert((await raw.locator('h1').innerText()).trim().length>0,'empty static heading');
+    assert.equal(await raw.locator('html').getAttribute('lang'),locale);if(heading)assert((await raw.locator('h1').innerText()).includes(heading));
+    if(name==='maintenance'){assert(await raw.locator('#headline').isVisible());assert((await raw.locator('#message').innerText()).length>10);assert(await raw.locator('.background__frame').evaluate(img=>img.complete&&img.naturalWidth>0));}
+   }
+   await plain.close();
+   const context=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});const page=await context.newPage();const errors=[];
+   page.on('pageerror',e=>errors.push(e.message));
+   let meLocale;
+   await page.route('**/web-api/**',route=>{
+    const name=new URL(route.request().url()).pathname;let data={};
+    if(name.endsWith('/me')){meLocale=route.request().headers()['x-page-language'];data={pvid:123456789,display_name:'Aster',profile_url:'',discord_linked:false,statistics:stats,csrf_token:'test-csrf'};}
+    if(name.endsWith('/support'))data={support_contact:'mailto:support@example.invalid'};
+    if(name.endsWith('/complete'))data={result_code:1,action_type:1,ret_data:{pvid:123456789,vs_token:'synthetic'}};
+    return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});
+   });
+   for(const width of [390,1280]){
+    await page.setViewportSize({width,height:width===390?844:1000});
+    for(const name of ['login','account','complete','export','support','maintenance']){
+     await page.goto(base+'/'+locale+'/'+name+'.html'+(name==='export'?'#'+'x'.repeat(43):''));await page.waitForLoadState('networkidle');
+     assert.equal(await page.locator('html').getAttribute('lang'),locale);
+     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'overflow '+locale+' '+name+' '+width);
+     if(name==='account'){
+      await page.locator('#account-content').waitFor({state:'visible'});assert.equal(meLocale,locale);
+      await page.locator('#show-delete').click();await page.locator('#confirm-pvid').fill('wrong');await page.locator('#confirm-delete').click();
+      const expected=await page.locator('#page-messages').evaluate(t=>t.content.querySelector('[data-message="confirm_error"]').textContent);
+      await page.waitForFunction(text=>document.getElementById('status').textContent===text,expected);
+      await page.locator('#cancel-delete').click();
+      const joined=await page.locator('#joined-date').innerText();if(locale==='ko')assert(joined.includes('년'));if(locale==='ja'||locale.startsWith('zh'))assert(joined.includes('年'));
+     }
+     if(name==='maintenance'){
+      const elapsed=Math.floor((Date.now()-Date.parse('2023-07-07T00:00:00Z'))/86400000);assert(Math.abs(Number(await page.locator('#days').innerText())-elapsed)<=1);
+     }
+     if(width===390||name==='account')await page.screenshot({path:path.join(out,locale+'-'+name+'-'+width+'.png'),fullPage:true});
+    }
+   }
+   assert.deepEqual(errors,[],locale);await context.close();console.log('PASS '+locale+': six static pages, no-JS headings/maintenance, phone/desktop layout, date formatting and local error messages.');
+  }
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

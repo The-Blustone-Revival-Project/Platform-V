@@ -1,0 +1,100 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* My Info uses a bright adventure palette; shared layout stays in site.css. */
+html.account-theme { color-scheme: light; background: #f7faff; }
+
+body[data-page="account"] {
+  color-scheme: light;
+  --bg: #f5f9ff;
+  --panel: #ffffff;
+  --panel2: #edf3ff;
+  --line: #d5e1f0;
+  --text: #263454;
+  --muted: #596780;
+  --accent: #365dcc;
+  --mint: #167582;
+  --warn: #954a17;
+  --danger: #ae2449;
+  color: var(--text);
+  background:
+    radial-gradient(ellipse at 3% 2%, #d5f0ff 0, transparent 45%),
+    radial-gradient(ellipse at 100% 25%, #ffe6f0 0, transparent 38%),
+    radial-gradient(ellipse at 20% 90%, #e2f8ec 0, transparent 40%),
+    #f7faff;
+}
+
+body[data-page="account"]::before {
+  background-image: radial-gradient(#92acd64d 1px, transparent 1px);
+  background-size: 32px 32px;
+  mask-image: linear-gradient(#000, #0003);
+}
+
+body[data-page="account"] .top { border-color: #b9cde4; }
+body[data-page="account"] .brand { color: #2b3d68; }
+body[data-page="account"] .page-heading .eyebrow { color: #6252a1; }
+body[data-page="account"] h1 { color: #2f4676; }
+body[data-page="account"] h1 .dot { color: #d85783; }
+
+body[data-page="account"] .card {
+  background: #ffffffed;
+  border-color: #d4e0f0;
+  box-shadow: 0 10px 30px #5478ad0d, 0 2px 5px #5478ad08;
+}
+
+body[data-page="account"] .identity {
+  background:
+    radial-gradient(circle at 94% 10%, #ffe7b775 0, transparent 23%),
+    linear-gradient(115deg, #fff, #f1f8ff);
+  border-color: #bfd5ee;
+}
+
+body[data-page="account"] .avatar {
+  background: linear-gradient(135deg, #d4eaff, #e9dfff);
+  color: #6252a1;
+  border: 2px solid #fff;
+  box-shadow: 0 4px 12px #6689bd26;
+}
+
+body[data-page="account"] .pill {
+  color: #66509b;
+  background: #f1eaff;
+  border-color: #d7c8ed;
+}
+
+body[data-page="account"] .stat:nth-child(1) {
+  background: linear-gradient(145deg, #fff, #e8f4ff);
+  border-top: 4px solid #81bde8;
+}
+body[data-page="account"] .stat:nth-child(2) {
+  background: linear-gradient(145deg, #fff, #fff0f4);
+  border-top: 4px solid #eea2bd;
+}
+body[data-page="account"] .stat:nth-child(3) {
+  background: linear-gradient(145deg, #fff, #fff6dd);
+  border-top: 4px solid #eac875;
+}
+body[data-page="account"] .stat:nth-child(1) strong { color: #326cad; }
+body[data-page="account"] .stat:nth-child(2) strong { color: #b44674; }
+body[data-page="account"] .stat:nth-child(3) strong { color: #9a6a20; }
+
+body[data-page="account"] .timeline li { border-left-color: #c8d9ee; }
+body[data-page="account"] .timeline li::before {
+  background: #5d91c9;
+  box-shadow: 0 0 0 4px #eef6ff;
+}
+
+body[data-page="account"] .link-card {
+  background: linear-gradient(115deg, #effbf7, #f1f7ff);
+  border-color: #bcded6;
+}
+
+body[data-page="account"] .primary {
+  color: #fff;
+  background: linear-gradient(110deg, #365dcc, #6746b8);
+  box-shadow: 0 5px 14px #5264c52b;
+}
+body[data-page="account"] .secondary { background: #eef4ff; }
+body[data-page="account"] .secondary:hover { border-color: #8ca8d7; }
+body[data-page="account"] .danger { background: #fff0f4; border-color: #d891a7; }
+body[data-page="account"] .destructive { border-color: #d891a7; background: #fffafb; }
+body[data-page="account"] .notice { background: #eef9f7; border-color: #bdded8; }
+body[data-page="account"] input { background: #fff; }

@@ -82,6 +82,9 @@ func (h NotificationHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			send(w, 503, map[string]string{"error": "notification_unavailable"})
 			return
 		}
+		if h.Log != nil {
+			h.Log.Info("notification_claim", "count", len(notices))
+		}
 		send(w, 200, map[string]any{"data": notices})
 		return
 	}
@@ -107,6 +110,9 @@ func (h NotificationHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case e != nil:
 			send(w, 503, map[string]string{"error": "notification_unavailable"})
 		default:
+			if h.Log != nil {
+				h.Log.Info("notification_ack", "outcome", v.Outcome)
+			}
 			send(w, 200, map[string]bool{"acknowledged": true})
 		}
 		return

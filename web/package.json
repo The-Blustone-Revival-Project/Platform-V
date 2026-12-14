@@ -1,0 +1,14 @@
+{
+  "name": "blustone-account-pages",
+  "private": true,
+  "version": "0.1.0",
+  "license": "GPL-3.0-only",
+  "description": "Portable static PV account pages; no build needed",
+  "scripts": {
+    "test": "node ../tools/test_web.cjs",
+    "test:locales": "node ../tools/test_web_locales.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

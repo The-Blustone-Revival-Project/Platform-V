@@ -177,6 +177,9 @@ func (s *SQLite) Insert(ctx context.Context, record accounts.Record) error {
 	if _, err = tx.ExecContext(ctx, "INSERT INTO account_coverage VALUES(?,?)", record.Account.PVID, record.Account.CreatedAt.Unix()); err != nil {
 		return err
 	}
+	if err = recordActivity(ctx, tx, record.Account.PVID, record.Account.CreatedAt); err != nil {
+		return err
+	}
 	if err = recordVisit(ctx, tx, record.Account.PVID, record.Account.CreatedAt); err != nil {
 		return err
 	}
@@ -235,7 +238,14 @@ func (s *SQLite) RotateOTP(ctx context.Context, record accounts.Record) error {
 	if n != 1 {
 		return accounts.ErrCredentials
 	}
-	if err = recordVisit(ctx, tx, record.Account.PVID, time.Now().UTC()); err != nil {
+	at := record.LoginAt
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	if err = recordActivity(ctx, tx, record.Account.PVID, at); err != nil {
+		return err
+	}
+	if err = recordVisit(ctx, tx, record.Account.PVID, at); err != nil {
 		return err
 	}
 	return tx.Commit()

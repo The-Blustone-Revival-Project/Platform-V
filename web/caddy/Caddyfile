@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# One public origin: static files here; browser APIs on PV's public listener.
+# This is deliberately NOT a route to decoded account or private Natara APIs.
+{
+	admin off
+	persist_config off
+	auto_https off
+	log {
+		exclude http.log.error
+	}
+}
+:8080 {
+	root * /srv/site
+	encode gzip zstd
+	log {
+		output stdout
+		format json
+	}
+	# OAuth codes, linking capabilities and browser headers must not reach logs.
+	@private path /oauth/* /web/* /web-api/* /profiles/* /exports/*
+	log_skip @private
+	header {
+		-Server
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		X-Frame-Options DENY
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+	}
+	@backend path /oauth/* /web/* /web-api/* /profiles/* /exports/signing-key /support
+	handle @backend {
+		header Cache-Control "no-store"
+		reverse_proxy {$PV_WEB_UPSTREAM:accounts:8092}
+	}
+	handle / {
+		redir /en/login.html 302
+	}
+	handle /maintenance.html {
+		redir /en/maintenance.html 302
+	}
+	handle /maintenance/assets/* {
+		header Cache-Control "no-cache"
+		file_server
+	}
+	@maintenance path /maintenance/* /en/maintenance.html /ko/maintenance.html /ja/maintenance.html /zh-CN/maintenance.html /zh-TW/maintenance.html
+	handle @maintenance {
+		header Cache-Control "public, max-age=30"
+		file_server
+	}
+	handle {
+		header Cache-Control "no-cache"
+		file_server
+	}
+	handle_errors {
+		header Cache-Control "no-store"
+		respond "{err.status_text}" {err.status_code}
+	}
+}

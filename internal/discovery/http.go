@@ -4,7 +4,9 @@
 package discovery
 
 import (
+	"blustone-platformv/internal/observability"
 	"blustone-platformv/internal/registry"
+	"blustone-platformv/internal/webpages"
 	"context"
 	"encoding/json"
 	"errors"
@@ -91,7 +93,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	code := 2
-	defer func() { h.Log.Info("discovery_request", "result_code", code) }()
+	defer func() { observability.Result(r.Context(), code); h.Log.Info("discovery_request", "result_code", code) }()
 	send := func(result int, data any) {
 		code = result
 		w.Header().Set("Content-Type", "application/json")
@@ -157,8 +159,13 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if maintenance {
 		result, state = 1002, 1
 	}
+	// Copy before localizing: configuration may be shared across concurrent requests.
+	urls := append([]URL(nil), cfg.URLs...)
+	for i := range urls {
+		urls[i].Address = webpages.Address(urls[i].Address, lang)
+	}
 	data := map[string]any{"pv_url": cfg.PVURL, "res_ver": version, "country_code": cfg.Country,
 		"auto_login": 1, "forced_update": 0, "state": state, "sns_list": []int{0}, "hash_tag": []any{},
-		"url_list": cfg.URLs, "app_srv_list": catalog.Rows, "app_srv_name_list": catalog.Names, "client_option": catalog.Options}
+		"url_list": urls, "app_srv_list": catalog.Rows, "app_srv_name_list": catalog.Names, "client_option": catalog.Options}
 	send(result, data)
 }

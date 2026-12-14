@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#0b1020"><title>PV数据导出 · Blustone</title><link rel="icon" href="/site-assets/mark.svg" type="image/svg+xml"><link rel="stylesheet" href="/site-assets/site.css"><link rel="stylesheet" href="/site-assets/locale.css"><script src="/site-assets/app.js" defer></script></head>
+<body data-page="export"><a class="skip" href="#main">跳转到正文</a><div class="shell"><header class="top"><a class="brand" href="/zh-CN/login.html"><img src="/site-assets/mark.svg" alt="" width="36" height="36"><span>BLUSTONE<small>PLATFORM V</small></span></a><a class="quiet" href="/zh-CN/support.html">需要帮助吗？ <span aria-hidden="true">↗</span></a></header>
+<main id="main"><section class="intro compact"><p class="eyebrow">你的数据，交还给你</p><h1>把你的故事，<br><span>留在手边。</span></h1><p class="lede">下载你申请的Platform-V账号数据。</p></section><section class="card login-card"><h2>你的PV数据</h2><p>此文件仅包含Platform-V账号数据。游戏进度及其他游戏数据由各游戏服务器独立保存，不包含在此文件中。</p><button id="download-export" class="primary wide">下载JSON文件 ↓</button><p id="status" class="status" role="status" aria-live="polite">此私密链接将在5分钟后失效，且只能使用一次。</p><p class="fine">请妥善保管下载的文件。如果运营者启用了签名功能，文件中会包含用于验证真实性的签名。</p></section></main><footer><span>一个账号，无数段冒险。</span><a href="/zh-CN/support.html">账号帮助</a></footer></div><noscript><p class="notice">账号操作需要启用JavaScript。 <a href="/zh-CN/maintenance.html">维护公告页面</a>也可以单独访问。</p></noscript>
+<!-- Runtime states belong to this page, not a global translation dictionary. -->
+<template id="page-messages">
+  <span data-message="missing_date">尚无记录</span>
+  <span data-message="session_expired">此页面已过期。请从游戏中重新打开“我的信息”。</span>
+  <span data-message="csrf_required">请重新打开“我的信息”后再试。</span>
+  <span data-message="origin_required">请通过已配置的账号网站打开此页面。</span>
+  <span data-message="operation_unavailable">此操作或下载链接已过期，或已被使用。</span>
+  <span data-message="transfer_platform_ownership_first">删除最后一位PV所有者的账号前，请先转移平台所有权。</span>
+  <span data-message="invalid_request">请检查确认信息后重试。</span>
+  <span data-message="service_unavailable">账号服务暂时不可用，请稍后再试。</span>
+  <span data-message="generic_error">无法完成请求，请重试。</span>
+  <span data-message="relative_days">{n}天前</span>
+  <span data-message="relative_hours">{n}小时前</span>
+  <span data-message="relative_minutes">{n}分钟前</span>
+  <span data-message="relative_now">刚刚</span>
+  <span data-message="bridge_manual">已完成，请自行返回Blustone。</span>
+  <span data-message="kind_linked">已绑定Discord</span>
+  <span data-message="kind_guest">游客冒险者</span>
+  <span data-message="joined">账号创建于{date}</span>
+  <span data-message="world">世界{id}</span>
+  <span data-message="first_visit">首次到访：{date}</span>
+  <span data-message="no_worlds">第一个世界正等着你。</span>
+  <span data-message="history_complete">这里记录了账号创建以来的PV世界到访情况。</span>
+  <span data-message="history_incomplete">这里显示已有的到访记录，更早的历史可能不完整。</span>
+  <span data-message="welcome_back">欢迎回来。</span>
+  <span data-message="welcome_first">欢迎你，冒险者。</span>
+  <span data-message="previous_login">你上次登录是在{relative}（{date}）。</span>
+  <span data-message="beginning">你的冒险才刚刚开始。</span>
+  <span data-message="discord_anniversary">自{date}起与Discord相伴，已有{n}天。</span>
+  <span data-message="unlinked_note">绑定Discord，随时找回你的冒险。</span>
+  <span data-message="tracking_note">冒险天数从{date}开始统计，按协调世界时（UTC）日期计算。</span>
+  <span data-message="tracking_pending">下次成功登录后，将开始统计冒险天数。</span>
+  <span data-message="config_error">网站暂时不可用，请联系服务运营者。</span>
+  <span data-message="routing_error">网站配置有误，请联系服务运营者。</span>
+  <span data-message="authorization_error">无法验证登录地址。</span>
+  <span data-message="export_destination_error">无法验证下载地址。</span>
+  <span data-message="export_ready">PV数据已准备好。私密下载链接只能使用一次。</span>
+  <span data-message="link_copied">已复制私密链接。</span>
+  <span data-message="link_copy_manual">请选择并复制上方的私密链接。</span>
+  <span data-message="confirm_error">请准确输入玩家ID以确认删除。</span>
+  <span data-message="account_deleted">PV账号已删除，请返回游戏标题画面。此操作不会删除独立保管的游戏服务器数据。</span>
+  <span data-message="web_closed">网页登录已结束，可以返回游戏了。</span>
+  <span data-message="completion_cancelled_title">已取消登录。</span>
+  <span data-message="completion_error_title">请再试一次。</span>
+  <span data-message="completion_cancelled_message">没有绑定任何账号，可以返回游戏。</span>
+  <span data-message="completion_error_message">此请求已过期或无法完成，请从游戏中重新开始。</span>
+  <span data-message="link_complete">游客账号已绑定。请返回标题画面，通过Discord登录。</span>
+  <span data-message="login_complete">登录已确认，请返回游戏。</span>
+  <span data-message="export_open_link">请打开在“我的信息”中生成的私密下载链接。</span>
+  <span data-message="export_expired">此私密链接已过期或已被使用。</span>
+  <span data-message="export_failed">无法下载。请重新打开“我的信息”，生成新链接。</span>
+  <span data-message="export_downloaded">已请求下载。如果游戏内浏览器无法保存文件，请生成新链接，并在普通浏览器中打开。</span>
+  <span data-message="support_contact_label">联系账号支持</span>
+  <span data-message="support_unavailable">账号服务暂时不可用，请通过社区联系运营者。</span>
+</template>
+</body></html>

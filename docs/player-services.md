@@ -1,25 +1,18 @@
 # PV player services and Natara integration
 
-This unreleased v1 iteration implements Discord-created/linked accounts, player self-service, freeze policy, copied Discord profile photos and an outbound request outbox. Real Discord and SMTP-provider acceptance tests require operator credentials. The earlier [native web-login simulation](web-login-simulation.md) establishes the client handoff; it does not establish Discord's browser/MFA compatibility.
+This unreleased v1 iteration implements Discord-created/linked accounts, player self-service, freeze policy, copied Discord profile photos and PV-only data requests. Real Discord acceptance tests require operator credentials. The earlier [native web-login simulation](web-login-simulation.md) establishes the client handoff; it does not establish Discord's browser/MFA compatibility.
 
 ## Enable in Docker
 
 Use `compose.yaml`, `compose.natara.yaml`, and `compose.players.yaml` together. The existing Natara registry bootstrap, service certificates and health-probe policies still apply. Keep one PV process per account/registry database. The default adapters remain SQLite and a persistent Docker volume for image files.
 
-Create private files `.secrets/discord-client-secret` and `.secrets/smtp-password`. The latter may be empty with mail disabled. Configure these operator values in the environment or ignored `.env`:
+Create the private file `.secrets/discord-client-secret`. Configure these operator values in the environment or ignored `.env`:
 
 ```dotenv
 PV_OWNER_DISCORD_IDS=YOUR_DISCORD_USER_ID
 PLAYER_PUBLIC_URL=https://accounts.example.org
 SUPPORT_CONTACT=mailto:your-support-address@example.org
 DISCORD_CLIENT_ID=YOUR_APPLICATION_ID
-# Optional outbound SMTP (leave SMTP_HOST empty to disable):
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=587
-SMTP_TLS_MODE=starttls
-SMTP_USERNAME=your-account@gmail.com
-SMTP_FROM=your-account@gmail.com
-SMTP_REPLY_TO=your-account@gmail.com
 ```
 
 ```powershell
@@ -43,33 +36,28 @@ The configured support contact is published at `/support`; it is also returned t
 | `DISCORD_REDIRECT_URI` | Defaults to the public origin plus `/oauth/discord/callback`; must match that route exactly. |
 | `PROFILE_DIR` | Persistent image directory; defaults to `profiles` next to the account database. |
 | `PLAYER_REQUEST_RETENTION` | Request/progress/export retention, default `720h`, minimum `1h`. |
-| `SMTP_HOST` | Empty disables sending; requests remain Pending. |
-| `SMTP_PORT` | Default `587`. |
-| `SMTP_TLS_MODE` | `starttls` (mandatory TLS upgrade) or `implicit` (usually 465); no plaintext fallback. |
-| `SMTP_USERNAME`, `SMTP_PASSWORD_FILE` | Provider credentials, supporting PLAIN or LOGIN over verified TLS. |
-| `SMTP_FROM`, `SMTP_REPLY_TO` | Bare email addresses; From required when mail enabled. |
-| `SMTP_NO_AUTH` | Explicit `true` for a trusted relay; TLS remains mandatory. Not enabled by the sample Compose file. |
-| `SMTP_MAX_ATTEMPTS` | Default 8, range 1–20, with bounded exponential backoff. |
-
-**Email-service option:** any compatible authenticated SMTP provider can be configured. Complete its sender/domain verification and use its host, port and credentials. No particular commercial service, Azure account or Exchange subscription is required.
-
-**Personal Gmail option:** use `smtp.gmail.com:587`, STARTTLS, your full Gmail address for username/From, and a Google App Password in the secret file. Enable Google 2-Step Verification first. Some security configurations do not offer App Passwords. Normal Google account passwords are not supported for this setup. Personal Gmail has sending/anti-abuse limits, currently up to 500 messages/day. Google revokes App Passwords when the account password changes. See [Google App Passwords](https://support.google.com/accounts/answer/185833) and [Gmail SMTP](https://developers.google.com/workspace/gmail/imap/imap-smtp).
-
-Authenticated submission on 587 is not subject to Azure's general outbound port 25 block. Provider delivery policies and your firewall still apply. ACS SMTP can also be configured where available; see the retirement note in [planning](player-self-service-plan.md). Provider credentials and OAuth credentials have not been integration-tested against real accounts in this iteration.
 
 ## Discord creation, login and guest linking
+
+### Static login and My Info pages
+
+The portable static frontend is implemented in `web/site`, with an optional Caddy container. See [web hosting and browser API](web-hosting.md) for same-origin routing, Docker deployment, CDN hosting and maintenance configuration. PV serves browser APIs/redirects rather than account HTML.
+
+The Discord sign-in landing page explains the native **Email Sign In** label and offers **Continue with Discord**. My Info displays the authenticated name, profile picture and account statistics, offers guest-to-Discord linking, PV-only export, and explicitly confirmed deletion. `/web/account` consumes a one-use native web ticket, establishes a ten-minute browser session and redirects to `/{locale}/account.html` without credentials in the URL.
+
+`/v2/account/BindSNS` and `/account/Unbind` remain intentionally unimplemented and omitted from transport's bundled account group. Guest linking uses the authenticated hosted OAuth flow instead. Remove any explicit custom copies of those routes from existing deployments too.
 
 Register an application following [Discord setup](discord-app-setup.md). PV uses authorization code + S256 PKCE and `identify`, an expiring SQLite-backed attempt, a Secure/HttpOnly/SameSite=Lax browser cookie and one-use state. Code exchange and Discord identity lookup occur on PV. A public claimed Discord ID never creates a trusted link. Discord tokens are used for verification and are not returned to the game or stored as persistent account credentials.
 
 For new installations, discovery must advertise `sns_list: [0]` and an `email_login` record:
 
 ```json
-{"url_key":"email_login","address":"https://accounts.example.org/oauth/discord/start","param_format":"?app_code=%s&market=%d&lang=%s"}
+{"url_key":"email_login","address":"https://accounts.example.org/{locale}/login.html","param_format":"?app_code=%s&market=%d&lang=%s"}
 ```
 
-Discovery is a separate service and is not added here. The client still labels this entry **Email Sign In**. On verified Discord completion, PV atomically creates or resolves the linked PVID and returns a native bridge completion. The subsequent encrypted `/v2/account/Login` performs ordinary credential validation and OTP rotation. Frozen accounts cannot complete login. Account creation is linked directly; a guest need not be created first.
+PV discovery advertises the configured web entry. The client still labels this entry **Email Sign In**. On verified Discord completion, PV atomically creates or resolves the linked PVID and returns a native bridge completion. The subsequent encrypted `/v2/account/Login` performs ordinary credential validation and OTP rotation. Frozen accounts cannot complete login. Account creation is linked directly; a guest need not be created first.
 
-For an existing guest, the existing authenticated `/pv_account/get_token` logical backend validates PVID/OTP and issues a one-use, ten-minute linking ticket. Login responses supply a `my_info` URL record for `/web/account` with `?web_token=%s&sns=%s&lang=%s`. Opening that path consumes the ticket and starts Discord authorization. The ticket is bound to the guest's credential epoch; freeze/revocation makes it unusable. Linking keeps the guest PVID/history and rotates its vs_token once, invalidating its old OTP. A Discord identity cannot link to a second PVID and a PVID cannot link to a second Discord identity. Account merging/unlinking is not implemented.
+For an existing guest, the existing authenticated `/pv_account/get_token` logical backend validates PVID/OTP and issues a one-use, ten-minute account-page ticket. Login responses supply a `my_info` URL record for `/web/account` with `?web_token=%s&sns=%s&lang=%s`. Opening that path consumes the ticket and opens the static My Info page. Its explicit Link to Discord action starts authorization. The ticket is bound to the guest's credential epoch; freeze/revocation makes it unusable. Linking keeps the guest PVID/history and rotates its vs_token once, invalidating its old OTP. A Discord identity cannot link to a second PVID and a PVID cannot link to a second Discord identity. Account merging/unlinking is not implemented.
 
 The native **guest linking through My Info** path still needs a full client test: server-side ownership/ticket/link behavior is covered, but the My Info callback/UI can differ from the tested title-screen Email Sign In callback. No manual collection of guest credentials in Discord messages is provided. If that UI path needs adaptation, operators must not substitute an unverified Discord-ID/PVID binding.
 
@@ -79,7 +67,7 @@ The native **guest linking through My Info** path still needs a full client test
 
 All paths below begin `/internal/natara/v1/players/` on the existing private listener. Require an exact mTLS identity with `manage` scope and a single canonical `X-Discord-User-ID` derived from the actual Discord interaction. A linked player needs **no administrative role** for their own operations. Never display credentials in bot messages.
 
-Player mutations do **not** use registry `If-Match`: they have account-specific transactional semantics. POST revoke/request, PUT freeze and PUT external outcomes require an `Idempotency-Key` (1–128 ASCII letters/digits/hyphen/underscore). Receipts last seven days, compare exact method/path/body and actor, and return `Idempotency-Replayed: true` on retry. Do not retry with a new key after an uncertain outcome. Freeze/outcome retries recheck current administrative permissions.
+Player mutations do **not** use registry `If-Match`: they have account-specific transactional semantics. POST revoke/request, PUT freeze require an `Idempotency-Key` (1–128 ASCII letters/digits/hyphen/underscore). Receipts last seven days, compare exact method/path/body and actor, and return `Idempotency-Replayed: true` on retry. Do not retry with a new key after an uncertain outcome. Freeze retries recheck current administrative permissions.
 
 | Method | Suffix | Actor/body |
 | --- | --- | --- |
@@ -88,48 +76,47 @@ Player mutations do **not** use registry `If-Match`: they have account-specific 
 | POST | `me/revoke` | Linked player, `{}`. Revokes vs_token and OTP; next Discord login supplies a new vs_token. |
 | POST | `me/requests` | Linked player, `{"kind":"export"}` or `{"kind":"deletion","confirm_pvid":123}`. Deletion must confirm the same player's PVID. |
 | GET | `me/requests` | All retained requests belonging to this Discord actor, even after account deletion. |
-| GET | `me/requests/{request_id}` | One owned request's PV/external progress. |
+| GET | `me/requests/{request_id}` | One owned request's PV progress. |
 | GET | `me/requests/{request_id}/export` | Owned PV export as JSON, including base64 PNG when present; never credentials. Download is mTLS-only for Natara to deliver privately. |
 | PUT | `me/photo` | Linked player, `{"avatar_hash":"<fresh global Discord avatar hash>"}`. An explicit empty string clears to the client's default. Uses natural PUT refresh semantics, not durable command receipts. |
 | PUT | `{pvid}/freeze` | PV Owner only, `{"frozen":true,"resume_at":null}` or future RFC3339 timestamp; `{"frozen":false,"resume_at":null}` clears. |
-| PUT | `requests/{request_id}/servers/{server_id}` | Current Server Owner for that server, or PV Owner. Body `{"status":"reported_completed"}` or `{"status":"unconfirmed"}`; this is an assertion, not automatic verification. |
 
-Successful responses use `{"data":...}` without a registry revision. An unlinked summary is 404. Wrong certificate/role is 403; malformed request is 400/415/422, idempotency conflict 409, missing record 404. Keep the request ID from a creation response and poll progress; the creation receipt may show Pending even after cleanup or delivery completes.
+Successful responses use `{"data":...}` without a registry revision. An unlinked summary is 404. Wrong certificate/role is 403; malformed request is 400/415/422, idempotency conflict 409, missing record 404. Keep the request ID from a creation response and poll progress; the creation receipt may show Pending even after PV cleanup completes.
 
 Example request summary:
 
 ```json
-{"data":{"id":"opaque-request-id","pvid":123,"kind":"deletion","created_at":"2026-12-13T00:00:00Z","pv_status":"completed","external":[{"server_id":4,"status":"submitted"}]}}
+{"data":{"id":"opaque-request-id","pvid":123,"kind":"deletion","created_at":"2026-12-13T00:00:00Z","pv_status":"completed","external":[]}}
 ```
 
-Show external **Submitted**, without describing the delivery mechanism. External statuses are `pending`, `submitted`, `failed`, `reported_completed`, `unconfirmed`. Only PV's own work uses `pv_status`; an external assertion never changes it into a claim of universal completion. Natara must implement its own interaction confirmations, polling and private file delivery; this PV code sends no Discord messages.
+Exports and deletion operate on PV-held data only. `external` is retained as an always-empty compatibility field. No partner work is queued or submitted, and the former server-outcome mutation route is not exposed. A future authenticated partner API will be designed separately. Natara handles its own user confirmations, polling and private file delivery; PV sends no Discord messages.
 
 ## Freeze, revocation and server access
 
 A freeze keeps vs_token, invalidates OTP and blocks subsequent credential checks/logins. A resume time automatically permits fresh login after that instant, without reviving OTP. Explicit unfreeze also leaves old OTP invalid. Freeze/revocation increments a credential epoch so a login started before that change cannot overwrite it. Games must consult the account authority when validating PVID/OTP; PV cannot stop an independently implemented game that continues trusting old cached credentials. The game-facing validation endpoint below enforces this rule and returns display metadata.
 
-Server selection is written with successful guest registration/login in the same account transaction. It stores PVID/server/first-last selection, not device ID. Guest history survives Discord linking. This is account-authorized selection history, not proof of game entry. Pre-migration accounts without complete recorded coverage conservatively include retained registry records overlapping their possible lifetime. A missing external contact leaves that server Pending for manual coordination.
+Server selection is written with successful guest registration/login in the same account transaction. It stores PVID/server/first-last selection, not device ID. Guest history survives Discord linking. This is account-authorized selection history, not proof of game entry. Exports mark incomplete historical coverage explicitly; no unobserved game visits or partner requests are inferred.
 
 Servers now use **Disabled**, with `PUT /servers/{id}/disabled {"disabled":true|false}` on the registry API. DELETE remains a compatibility alias for disabling. Disabled entries remain visible to authorized managers, are omitted from discovery/admission, and retain IDs, resource reservations, contact history and ownership information. Re-enabling keeps the ID and resets health to Unknown. Explicit preferred/fallback references must be changed before disabling. Older `deleted:true` records migrate to Disabled; old retry receipts can retain their earlier schema.
 
-Server registration requires `owner_email`, a bare request-handling address; authorized owners/PV can update it. Existing records can be disabled/re-enabled without this field, but an owner-field update requires a valid contact. Email ownership verification is not implemented; Natara and the PV Owner should verify the operational contact during server onboarding. This address/history is never in the public catalog or player-facing request progress. Transfer preserves the existing contact until an authorized update; review it when transferring ownership.
+Server registration requires no email address. Ownership history stores Discord IDs and change times.
 
 ## Photos and retention
 
 PV copies the global Discord avatar at initial creation/linking, then only on explicit Natara refresh. Ordinary login does not silently import later changes. The downloader requests a 256px static PNG, bounds input bytes/dimensions and re-encodes it; this is an implementation default, not a recovered native size requirement. The original Discord image can be animated, but the game copy is static. Every actual refresh publishes a new opaque filename/URL, retaining the prior copy on failure. Concurrent refresh conflicts require retry instead of overwriting another completed refresh. No arbitrary URL fetch or upload website is exposed.
 
-The client caches images; accumulation is an accepted assumption. PV's older unreferenced files are cleaned hourly. Deletion removes credentials/link/history immediately and makes the URL unavailable at origin; completion is recorded after file cleanup. Previously generated PV export contents are also removed on deletion. Request/progress records, limited external notification data and administrative retry receipts remain for their configured handling period; PVID reservations remain permanently. This is operational deletion behavior, not a claim of legal compliance or forensic erasure. Operator backups, logs, Discord-delivered exports, infrastructure CDN caches and external servers have their own retention responsibilities. Public image cache lifetime is one hour unless infrastructure overrides it.
+The client caches images; accumulation is an accepted assumption. PV's older unreferenced files are cleaned hourly. Deletion removes credentials/link/history immediately and makes the URL unavailable at origin; completion is recorded after file cleanup. Previously generated PV export contents are also removed on deletion. Request/progress records and administrative retry receipts remain for their configured handling period; PVID reservations remain permanently. This is operational deletion behavior, not a claim of legal compliance or forensic erasure. Operator backups, logs, Discord-delivered exports, infrastructure CDN caches and external servers have their own retention responsibilities. Public image cache lifetime is one hour unless infrastructure overrides it.
 
-Exports include PV-owned identity/profile information, current owned server records (including Disabled records), and observed server history, excluding vs_token, OTP, provider tokens and keys. This is a PV data export, not a merged game export. The mail outbox contains only correlation/PVID/server/request type, never credentials or image/export attachments. Relay acceptance means Submitted, not Delivered. A crash between SMTP acceptance and committing progress can duplicate a notification with the same Message-ID. Bounded retries and per-request progress make this visible; there is no claim of exactly-once email.
+Exports include PV-owned identity/profile information, current owned server records (including Disabled records), and observed server history, excluding vs_token, OTP, provider tokens and keys. This is a PV data export, not a merged game export. No partner requests are created by export or deletion. Game-server data remains separately hosted; API-based partner cooperation is deferred.
 
-The mail worker checks once per minute. Retention/photo cleanup runs hourly. Logs use structured stdout events for service startup, account requests, Natara player requests and worker failures; secret values and request bodies are not logged. Use Docker log rotation from the base Compose file. Set proxy logging accordingly; application logging cannot redact an independent CDN's logs.
+The lifecycle worker retries pending PV deletion cleanup once per minute, schedules Natara notifications every 15 seconds, and runs retention/photo cleanup hourly. Logs use structured stdout events for service startup, account requests, Natara player requests and worker failures; secret values and request bodies are not logged. Use Docker log rotation from the base Compose file. Set proxy logging accordingly; application logging cannot redact an independent CDN's logs.
 
 
 ## Owned server records in export and deletion
 
-Exports include `owned_servers`, containing the requester's current registry records and their configuration/contact history. Disabled owned records are included. Owned server IDs also participate in external request coordination even when no game login was recorded there.
+Exports include `owned_servers`, containing the requester's current registry records and their configuration/ownership history. Disabled owned records are included; no external request coordination is performed.
 
-Deletion anonymizes owned operational records rather than deleting their rows. The ID and resource-version reservation remain; owner Discord ID, contact/email history, localized text and URLs are removed. The server becomes `disabled: true, erased: true`. Erased reservations cannot be re-enabled or reassigned as normal server configurations. References in preferred/fallback/order settings are removed; the PV Owner may need to choose a new preference. Identifying entries in other servers' contact history and cached administrative mutation replies are also removed. Shared resource locations still used by another owner's row remain operational.
+Deletion anonymizes owned operational records rather than deleting their rows. The ID and resource-version reservation remain; owner Discord ID, ownership history, localized text and URLs are removed. The server becomes `disabled: true, erased: true`. Erased reservations cannot be re-enabled or reassigned as normal server configurations. References in preferred/fallback/order settings are removed; the PV Owner may need to choose a new preference. Identifying entries in other servers' ownership history and cached administrative mutation replies are also removed. Shared resource locations still used by another owner's row remain operational.
 
 The request is durable across the account and registry stores. Account credentials/linkage are removed first, registry erasure is retried idempotently, and `pv_status` remains Pending until registry and file cleanup finish. Pending owners' worlds are hidden from catalog/admission while cleanup is incomplete. Pending deletion work is retried by the minute worker and is not silently aged out by ordinary request retention. Deleting the last PV Owner requires transferring/elevating another PV Owner first, preventing an ownerless platform.
 
@@ -165,20 +152,48 @@ Successful HTTP 200 response:
 
 Wrong/expired/revoked/frozen/deleted credentials return HTTP 401 `{"valid":false}`, without identity metadata. Unauthorized certificates return 403; malformed JSON 400; unavailable authority 503. A game must fail closed on unavailable validation and must not continue using an indefinitely cached successful check. Responses use `Cache-Control: no-store`. Guests return their PV nickname and an empty photo URL; linked players return their current effective name/photo. Discord IDs, vs_token and provider tokens are never included.
 
-## Partner notification templates
-
-Outbound notifications are multipart/alternative HTML plus plain text, using embedded templates in `internal/player/templates`. They identify the player by **PVID**, with server ID and a stable request reference. They contain no Discord profile identity or credentials. Export requests ask for secure transfer; deletion requests specify identifiable-field erasure while preserving IDs. Both explain that logs follow their retention policy. The contact is SMTP Reply-To when set, otherwise From.
-
-Preview the synthetic [export notice](email-examples/export.html) and [deletion notice](email-examples/deletion.html). The plain-text alternatives are beside them. SMTP acceptance still reports only Submitted to the player, without exposing the delivery mechanism or claiming partner completion.
-
-Registry anonymization does not shut down externally hosted game processes or revoke infrastructure-issued certificates. Operators must separately withdraw any partner access that should end; the default validation allowlist grants no game identity automatically.
-
-For game implementers, see the dedicated [PVID/OTP validation integration guide](game-server-validation.md), including certificate provisioning, failure/retry policy and helper-client response handling.
-
 ## Natara notifications
 
 The durable encrypted PV outbox and mTLS claim/ack API are implemented. Natara pulls pending notices; PV never calls Discord. Default undelivered TTL is **five minutes**, configurable through `NOTIFICATION_TTL`. Leases default to 30 seconds and are capped by expiry. Claim and acknowledgement both enforce the deadline.
 
 Notifications require explicit linked-player consent. Implemented producers cover account suspensions, valid-credential maintenance entry denials and opt-in scheduled maintenance reminders. General maintenance should use server announcements, not unsolicited bulk DMs. Full worker integration, Discord pacing and actual sending belong to the separate Natara bot. No Discord messages are sent by PV tests.
 
-See [Natara notification API and worker contract](natara-notifications.md) for deployment, preferences, examples, retries, cancellation and privacy. This is separate from the existing SMTP outbox for partner privacy requests.
+See [Natara notification API and worker contract](natara-notifications.md) for deployment, preferences, examples, retries, cancellation and privacy. There is no partner email sender or outbox.
+
+
+## Export authenticity
+
+### Guest export scope decision (2026-12-14)
+
+The implemented guest export flow provides **PV-held data only**, authorized through the running client's authenticated My Info flow. The page displays this notice before export:
+
+> This export contains your Platform-V account data only. Your game progress and other game data are hosted separately by the game servers and are not included. Requesting game-server data through this guest export feature is not currently supported.
+
+Guest export must not require Discord linking or introduce email collection/delivery. Partner-server export support for guests is deferred to a future iteration. Both guest and Discord-linked exports are PV-only. Partner privacy operations are deferred to a future authenticated API. The guest PV-only export flow is implemented through the My Info page and a five-minute, one-use browser download handoff. Real-client download compatibility remains untested; the private link can be opened in a normal browser.
+
+PV can sign new exports at creation and retain the signed package unchanged. Natara can retrieve the owner-only signed-export endpoint and deliver it as an attachment. Enable the separate export key and Docker overlay described in [signed exports](signed-exports.md). Existing plain retrieval remains available. Historical unsigned snapshots are not re-signed, and no import capability is added.
+
+## Native account unregistration
+
+With player services enabled, protected transport forwards `POST /account/Unregister` to the decoded account backend. The recovered client submits form fields `app_code`, `app_ver`, `market`, `platform`, `pvid`, and `otp`; authorization uses the configured app code and current PVID/OTP. Both guests and Discord-linked accounts are supported. The initiating My Info UI must obtain explicit confirmation; the native form has no separate confirmation field. Do not expose this decoded backend directly as a browser endpoint; the static My Info page uses an authenticated browser flow with CSRF protection.
+
+The response is `{ "result_code": 1, "ret_data": {} }` after credential/account erasure and a durable deletion job commit. Invalid or expired/replaced credentials and frozen accounts return code `3`; malformed forms return `2`; registry/storage failures and a last-PV-owner deletion block return `14`. All logical responses use HTTP 200 with an object `ret_data`. Unsupported methods return 405. No credentials are logged or returned. The native success callback clears local account information and returns to launch. A repeated call after deletion returns `3`; this route has no replay guard by default.
+
+Deletion preserves the permanent PVID reservation, removes account credentials/history/linkage, invalidates linking attempts, clears prior export payloads and notifications, and performs only PV-owned cleanup. No partner deletion request is dispatched. Linked owners' server records are anonymized while their numeric IDs remain reserved; profile cleanup and registry erasure finish through the existing durable worker. Success means local account access is removed and remaining PV cleanup is queued. Game-server data is hosted separately and is not deleted by this operation. The last PV Owner must transfer platform ownership first. Server logs remain governed by retention policy. Real-client unregister acceptance remains pending.
+
+## My Info statistics
+
+The authenticated Natara `GET /internal/natara/v1/players/me` summary includes `statistics`. The same object is included in account data exports, and the PV service exposes it internally for the static My Info page. It contains:
+
+- `joined_at` and `account_age_days`: original PV account creation and completed 24-hour periods since creation.
+- `discord_linked_at` and `discord_linked_days`: linking date and elapsed days for anniversary displays; null for guests.
+- `worlds_visited` and `world_timeline`: distinct recorded server IDs with first/last login times, ordered by first visit and then ID. Resolve IDs through the server catalog for display names. These are PV account logins, not proof of completed gameplay login.
+- `days_adventuring`: registration day plus distinct later UTC dates on which PV successfully authenticates the account. Skipped dates do not count. Storage retains only the tally and its last counted UTC date, with no per-date activity log. A backwards clock does not increase the count until a date later than that high-water date is observed.
+- `last_login_at`, `previous_login_at`, and `seconds_since_previous_login`: the latest two distinct successful authentication timestamps and elapsed seconds from the earlier timestamp to the summary observation time. Registration establishes the first timestamp. Same-second authentication does not displace the previous value. A later successful retry is another authentication; PV cannot infer separate app launches from it. Failed authentication, OTP validation, summary reads and token lookup do not increment activity.
+- `tracking_since`: start of the aggregate login/day tally. Existing accounts are not backfilled from incomplete visit history: activity fields remain zero/null until their next successful login. `world_history_since_creation` separately identifies whether existing visit coverage is complete.
+
+Activity updates commit in the same SQLite transaction as registration or OTP rotation, persist across restarts, and are removed with account deletion. The retained timestamps do not measure play time. No gameplay milestones or daily activity history are collected by this feature. My Info renders these statistics through the authenticated browser summary.
+
+## Independent localized static pages
+
+All account pages and maintenance have independent English, Korean, Japanese, Simplified Chinese and Traditional Chinese HTML documents. GetBaseInfo expands `{locale}` in configured URL-list addresses; native language codes `zh`/`zh-hant` map to `zh-CN`/`zh-TW`. My Info consumes its ticket at `/web/account?lang=...` and redirects to the localized page. The browser session and OAuth attempt preserve this selection through linking, completion and export. Page headings and maintenance explanations are not rewritten by JavaScript. Runtime account data/errors use messages already present in each page's HTML. See [web hosting](web-hosting.md) for paths and editing guidance.

@@ -219,11 +219,11 @@ func TestOAuthBrowserStateAndOneUseCallback(t *testing.T) {
 		return w
 	}
 	bad := callback(nil)
-	if discord.calls != 0 || !strings.Contains(bad.Body.String(), "missing") {
+	if discord.calls != 0 || bad.Code != 303 || bad.Header().Get("Location") != "/en/complete.html#unavailable" {
 		t.Fatal("missing cookie accepted")
 	}
 	good := callback(cookies[0])
-	if discord.calls != 1 || !strings.Contains(good.Body.String(), "VSWebViewBridge") || !strings.Contains(good.Body.String(), "action_type") {
+	if discord.calls != 1 || good.Code != 303 || good.Header().Get("Location") != "/en/complete.html" || len(good.Result().Cookies()) != 2 {
 		t.Fatal(good.Body.String())
 	}
 	_ = callback(cookies[0])
@@ -236,19 +236,7 @@ func TestOAuthBrowserStateAndOneUseCallback(t *testing.T) {
 	}
 }
 
-type spyMailer struct {
-	sent []Mail
-	fail bool
-}
-
-func (m *spyMailer) Send(_ context.Context, v Mail) error {
-	m.sent = append(m.sent, v)
-	if m.fail {
-		return errors.New("relay unavailable")
-	}
-	return nil
-}
-func TestExportDeleteExternalSubmissionAndIDReservation(t *testing.T) {
+func TestPVOnlyExportDeleteAndIDReservation(t *testing.T) {
 	s := fixture(t)
 	ctx := context.Background()
 	v := link(t, s, "2001")
@@ -256,31 +244,16 @@ func TestExportDeleteExternalSubmissionAndIDReservation(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	servers := registry.State{Servers: map[int32]registry.Server{4: {ID: 4, Disabled: true, Fields: registry.Fields{OwnerEmail: "owner@example.invalid"}}}}
+	servers := registry.State{Servers: map[int32]registry.Server{4: {ID: 4, Disabled: true, Fields: registry.Fields{}}}}
 	var export Request
 	command(t, s, "2001", "export", func(st *State, tx *sql.Tx) (any, error) {
 		var e error
 		export, e = s.DataRequest(ctx, tx, st, "2001", "export", 0, servers)
 		return cleanRequest(export), e
 	})
-	if len(export.External) != 1 || export.External[0].Status != "pending" || strings.Contains(string(export.Export), v.Token) {
-		t.Fatal(export)
+	if len(export.External) != 0 || strings.Contains(string(export.Export), v.Token) {
+		t.Fatal("PV export included external work or credentials")
 	}
-	mail := &spyMailer{}
-	if e = s.Drain(ctx, mail, 8); e != nil {
-		t.Fatal(e)
-	}
-	if len(mail.sent) != 1 {
-		t.Fatal(mail.sent)
-	}
-	_ = s.change(ctx, func(st *State, _ *sql.Tx) error {
-		r := st.Requests[export.ID]
-		b, _ := json.Marshal(cleanRequest(r))
-		if r.External[0].Status != "submitted" || bytes.Contains(b, []byte("owner@")) || bytes.Contains(b, []byte("email")) {
-			t.Fatal(string(b))
-		}
-		return nil
-	})
 	var deletion Request
 	command(t, s, "2001", "delete", func(st *State, tx *sql.Tx) (any, error) {
 		var e error
@@ -409,73 +382,32 @@ func TestLinkTicketDiesOnFreezeAndRequestsSurviveRestart(t *testing.T) {
 	}
 }
 
-func TestLegacyCoverageIncludesDisabledServersAndBoundedMailRetries(t *testing.T) {
+func TestPVOnlyExportRetentionWithoutPartnerDispatch(t *testing.T) {
 	s := fixture(t)
 	ctx := context.Background()
 	v := link(t, s, "2001")
 	now := s.now()
 	s.Now = func() time.Time { return now }
 	_ = s.change(ctx, func(_ *State, tx *sql.Tx) error {
-		_, e := tx.ExecContext(ctx, "DELETE FROM account_coverage WHERE pvid=?", v.PVID)
-		return e
+		_, err := tx.ExecContext(ctx, "DELETE FROM account_coverage WHERE pvid=?", v.PVID)
+		return err
 	})
-	servers := registry.State{Servers: map[int32]registry.Server{4: {ID: 4, CreatedAt: now.Add(-time.Hour), UpdatedAt: now, Disabled: true, Fields: registry.Fields{OwnerEmail: "owner@example.invalid"}}, 5: {ID: 5, CreatedAt: now.Add(time.Hour), Fields: registry.Fields{OwnerEmail: "future@example.invalid"}}}}
-	var req Request
+	servers := registry.State{Servers: map[int32]registry.Server{4: {ID: 4, Disabled: true, CreatedAt: now.Add(-time.Hour)}}}
 	command(t, s, "2001", "export", func(st *State, tx *sql.Tx) (any, error) {
-		var e error
-		req, e = s.DataRequest(ctx, tx, st, "2001", "export", 0, servers)
-		return cleanRequest(req), e
-	})
-	if len(req.External) != 1 || req.External[0].ServerID != 4 {
-		t.Fatal(req.External)
-	}
-	mail := &spyMailer{fail: true}
-	if e := s.Drain(ctx, mail, 2); e != nil {
-		t.Fatal(e)
-	}
-	if e := s.Drain(ctx, mail, 2); e != nil {
-		t.Fatal(e)
-	}
-	if len(mail.sent) != 1 {
-		t.Fatal("retry ignored backoff")
-	}
-	now = now.Add(time.Hour)
-	_ = s.Drain(ctx, mail, 2)
-	now = now.Add(time.Hour)
-	_ = s.Drain(ctx, mail, 2)
-	if len(mail.sent) != 2 {
-		t.Fatal("retry was not bounded")
-	}
-	_ = s.change(ctx, func(st *State, _ *sql.Tx) error {
-		if st.Requests[req.ID].External[0].Status != "failed" {
-			t.Fatal("failure not recorded")
+		r, err := s.DataRequest(ctx, tx, st, "2001", "export", 0, servers)
+		if len(r.External) != 0 {
+			t.Fatal("partner work created")
 		}
-		return nil
+		return cleanRequest(r), err
 	})
 	now = now.Add(31 * 24 * time.Hour)
-	if e := s.Cleanup(ctx); e != nil {
-		t.Fatal(e)
+	if err := s.Cleanup(ctx); err != nil {
+		t.Fatal(err)
 	}
 	_ = s.change(ctx, func(st *State, _ *sql.Tx) error {
-		if len(st.Requests) != 0 || len(st.Mail) != 0 || len(st.Receipts) != 0 {
+		if len(st.Requests) != 0 || len(st.Receipts) != 0 {
 			t.Fatal("retention not applied")
 		}
 		return nil
 	})
-}
-
-func TestSMTPConfigurationAndTLSOnlyLogin(t *testing.T) {
-	base := SMTP{Host: "smtp.gmail.com", Port: "587", Mode: "starttls", From: "player@gmail.com", Username: "player@gmail.com", Password: "app-password"}
-	if e := base.Validate(); e != nil {
-		t.Fatal(e)
-	}
-	base.Mode = "plaintext"
-	if e := base.Validate(); e == nil {
-		t.Fatal("plaintext SMTP accepted")
-	}
-	base.Mode = "starttls"
-	base.From = "bad\r\nBcc: victim@example.com"
-	if e := base.Validate(); e == nil {
-		t.Fatal("header injection accepted")
-	}
 }

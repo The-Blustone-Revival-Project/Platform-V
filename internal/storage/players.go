@@ -44,6 +44,7 @@ func (s *SQLite) ensurePlayerSchema() error {
 	for _, q := range []string{
 		`CREATE TABLE IF NOT EXISTS player_documents(name TEXT PRIMARY KEY,value BLOB NOT NULL)`,
 		`CREATE TABLE IF NOT EXISTS account_visits(pvid INTEGER NOT NULL,server_id INTEGER NOT NULL,first_at INTEGER NOT NULL,last_at INTEGER NOT NULL,PRIMARY KEY(pvid,server_id))`,
+		`CREATE TABLE IF NOT EXISTS account_activity(pvid INTEGER PRIMARY KEY REFERENCES accounts(pvid) ON DELETE CASCADE,tracking_since INTEGER NOT NULL,days INTEGER NOT NULL,last_day TEXT NOT NULL,last_login INTEGER NOT NULL,previous_login INTEGER)`,
 		`CREATE TABLE IF NOT EXISTS account_coverage(pvid INTEGER PRIMARY KEY,since INTEGER NOT NULL)`} {
 		if _, e = s.db.Exec(q); e != nil {
 			return e

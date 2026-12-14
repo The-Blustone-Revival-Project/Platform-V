@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#0b1020"><title>おかえりなさい · Blustone</title><link rel="icon" href="/site-assets/mark.svg" type="image/svg+xml"><link rel="stylesheet" href="/site-assets/site.css"><link rel="stylesheet" href="/site-assets/locale.css"><script src="/site-assets/app.js" defer></script></head>
+<body data-page="login"><a class="skip" href="#main">本文へ移動</a><div class="shell"><header class="top"><a class="brand" href="/ja/login.html"><img src="/site-assets/mark.svg" alt="" width="36" height="36"><span>BLUSTONE<small>PLATFORM V</small></span></a><a class="quiet" href="/ja/support.html">お困りですか？ <span aria-hidden="true">↗</span></a></header>
+<nav class="languages" aria-label="表示言語"><a href="/en/login.html" lang="en">English</a><a href="/ko/login.html" lang="ko">한국어</a><a href="/ja/login.html" lang="ja" aria-current="page">日本語</a><a href="/zh-CN/login.html" lang="zh-CN">简体中文</a><a href="/zh-TW/login.html" lang="zh-TW">繁體中文</a></nav><main id="main"><section class="intro"><p class="eyebrow">次の冒険へ</p><h1>懐かしい世界で、<br><span>新しい一歩を。</span></h1><p class="lede">Blustoneのアカウントで、また冒険の続きを。Discordでログインするか、新しいアカウントを作成できます。</p></section>
+<section class="card login-card"><div class="card-icon" aria-hidden="true">✧</div><p class="eyebrow">PLATFORM Vへようこそ</p><h2>さあ、冒険の続きへ。</h2><p>ゲームでは「メールでログイン」と表示されますが、このサービスではDiscordを使ってログインします。</p><button id="discord-login" class="primary wide">Discordで続ける <span aria-hidden="true">→</span></button><p class="fine">Discordのユーザー情報、表示名、プロフィール画像を利用します。Discordのパスワードをこちらから尋ねることはありません。</p><div class="divider"></div><p class="fine">すでにゲストでプレイ中の方は、ゲーム内の <strong>マイページ</strong>から、今のアカウントを連携してください。</p></section><p id="status" class="status" role="status" aria-live="polite"></p></main><footer><span>ひとつのアカウントから、たくさんの冒険へ。</span><a href="/ja/support.html">アカウントのお問い合わせ</a></footer></div><noscript><p class="notice">アカウントの操作にはJavaScriptが必要です。 <a href="/ja/maintenance.html">メンテナンスのお知らせ</a>は別のページでご覧いただけます。</p></noscript>
+<!-- Runtime states belong to this page, not a global translation dictionary. -->
+<template id="page-messages">
+  <span data-message="missing_date">まだ記録されていません</span>
+  <span data-message="session_expired">このページの有効期限が切れました。ゲームからマイページを開き直してください。</span>
+  <span data-message="csrf_required">マイページを開き直してから、もう一度お試しください。</span>
+  <span data-message="origin_required">設定されたアカウント用サイトから開いてください。</span>
+  <span data-message="operation_unavailable">この操作またはダウンロードリンクは期限切れか、すでに使用済みです。</span>
+  <span data-message="transfer_platform_ownership_first">最後のPVオーナーのアカウントを削除する前に、運営権限を引き継いでください。</span>
+  <span data-message="invalid_request">確認内容を見直して、もう一度お試しください。</span>
+  <span data-message="service_unavailable">現在アカウントサービスを利用できません。しばらくしてからお試しください。</span>
+  <span data-message="generic_error">リクエストを完了できませんでした。もう一度お試しください。</span>
+  <span data-message="relative_days">{n}日前</span>
+  <span data-message="relative_hours">{n}時間前</span>
+  <span data-message="relative_minutes">{n}分前</span>
+  <span data-message="relative_now">たった今</span>
+  <span data-message="bridge_manual">操作が完了しました。Blustoneに戻ってください。</span>
+  <span data-message="kind_linked">Discord連携済み</span>
+  <span data-message="kind_guest">ゲストの冒険者</span>
+  <span data-message="joined">アカウント作成日：{date}</span>
+  <span data-message="world">ワールド{id}</span>
+  <span data-message="first_visit">初めての訪問：{date}</span>
+  <span data-message="no_worlds">最初のワールドがあなたを待っています。</span>
+  <span data-message="history_complete">アカウント作成時から記録された、PVでのワールド訪問履歴です。</span>
+  <span data-message="history_incomplete">記録が残っている訪問を表示しています。過去の履歴は一部含まれない場合があります。</span>
+  <span data-message="welcome_back">おかえりなさい。</span>
+  <span data-message="welcome_first">ようこそ、冒険者さん。</span>
+  <span data-message="previous_login">前回のログインは{relative}（{date}）です。</span>
+  <span data-message="beginning">あなたの冒険は、ここから始まります。</span>
+  <span data-message="discord_anniversary">Discordとつながった日：{date}・{n}日目</span>
+  <span data-message="unlinked_note">Discordに連携して、これからも大切なアカウントを使い続けましょう。</span>
+  <span data-message="tracking_note">冒険した日数は{date}から、協定世界時（UTC）の日付で数えています。</span>
+  <span data-message="tracking_pending">次回のログイン成功時から、冒険した日数を数え始めます。</span>
+  <span data-message="config_error">現在このサイトを利用できません。サービスの運営者にお問い合わせください。</span>
+  <span data-message="routing_error">サイトの設定に問題があります。サービスの運営者にお問い合わせください。</span>
+  <span data-message="authorization_error">ログイン先を確認できませんでした。</span>
+  <span data-message="export_destination_error">データのダウンロード先を確認できませんでした。</span>
+  <span data-message="export_ready">PVデータを用意しました。非公開リンクは一度だけ利用できます。</span>
+  <span data-message="link_copied">非公開リンクをコピーしました。</span>
+  <span data-message="link_copy_manual">上の非公開リンクを選択してコピーしてください。</span>
+  <span data-message="confirm_error">削除を確認するため、プレイヤーIDを正確に入力してください。</span>
+  <span data-message="account_deleted">PVアカウントを削除しました。ゲームのタイトル画面に戻ってください。別途保管されているゲームサーバーのデータは、この操作では削除されません。</span>
+  <span data-message="web_closed">このページのログインを終了しました。ゲームに戻れます。</span>
+  <span data-message="completion_cancelled_title">ログインをキャンセルしました。</span>
+  <span data-message="completion_error_title">もう一度お試しください。</span>
+  <span data-message="completion_cancelled_message">アカウントは連携されていません。ゲームに戻れます。</span>
+  <span data-message="completion_error_message">このリクエストは期限切れか、完了できませんでした。ゲームからやり直してください。</span>
+  <span data-message="link_complete">ゲストアカウントを連携しました。タイトル画面に戻り、Discordでログインしてください。</span>
+  <span data-message="login_complete">ログインを確認しました。ゲームに戻ってください。</span>
+  <span data-message="export_open_link">マイページで作成した非公開ダウンロードリンクを開いてください。</span>
+  <span data-message="export_expired">この非公開リンクは期限切れか、すでに使用済みです。</span>
+  <span data-message="export_failed">ダウンロードできませんでした。マイページから新しいリンクを作成してください。</span>
+  <span data-message="export_downloaded">ダウンロードを開始しました。ゲーム内で保存できない場合は、新しいリンクを作成して通常のブラウザーで開いてください。</span>
+  <span data-message="support_contact_label">アカウントについて問い合わせる</span>
+  <span data-message="support_unavailable">現在アカウントサービスを利用できません。コミュニティなどから運営者にお問い合わせください。</span>
+</template>
+</body></html>

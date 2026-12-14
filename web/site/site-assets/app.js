@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Page wording lives in each independent HTML document. Shared behavior inserts
+// account data and selects local runtime messages; it never translates markup.
+(function () {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const locale = ['en','ko','ja','zh-CN','zh-TW'].includes(document.documentElement.lang) ? document.documentElement.lang : 'en';
+  const messages = $('page-messages').content;
+  let config, me, completionPayload, exportTicket;
+  function hasMessage(key) { return !!messages.querySelector('[data-message="'+key+'"]'); }
+  function m(key, values) {
+    const node = messages.querySelector('[data-message="'+key+'"]');
+    const text = node ? node.textContent : messages.querySelector('[data-message="generic_error"]').textContent;
+    return text.replace(/\{([a-z_]+)\}/g, (_, name) => values && values[name] !== undefined ? String(values[name]) : '');
+  }
+  function status(text, bad) {
+    if ($('status')) { $('status').textContent = text; $('status').classList.toggle('error', !!bad); }
+  }
+  const date = value => value ? new Date(value).toLocaleDateString(locale,{year:'numeric',month:'short',day:'numeric'}) : m('missing_date');
+  const number = value => new Intl.NumberFormat(locale).format(value);
+  function relative(seconds) {
+    const n = Math.max(0, seconds || 0);
+    for (const [unit,size] of [['days',86400],['hours',3600],['minutes',60]]) {
+      if (n >= size) {
+        const count = Math.floor(n/size);
+        const key = 'relative_'+unit+(count===1 && hasMessage('relative_'+unit+'_one') ? '_one' : '');
+        return m(key,{n:number(count)});
+      }
+    }
+    return m('relative_now');
+  }
+  async function api(path, body) {
+    const options = {credentials:'same-origin',cache:'no-store',headers:{'X-Page-Language':locale}};
+    if (body !== undefined) {
+      options.method='POST'; options.headers['Content-Type']='application/json'; options.body=JSON.stringify(body);
+      if (me) options.headers['X-CSRF-Token']=me.csrf_token;
+    }
+    const response = await fetch(config.apiBase+path,options);
+    if (!response.ok) {
+      let code='service_unavailable';
+      try { code=(await response.json()).error||code; } catch (_) {}
+      throw new Error(m(hasMessage(code) ? code : 'generic_error'));
+    }
+    return response.json();
+  }
+  const failure = error => error instanceof TypeError || error instanceof SyntaxError ? m("service_unavailable") : error.message;
+  function wire(id, fn) {
+    if (!$(id)) return;
+    $(id).addEventListener('click',async function () {
+      this.disabled=true;
+      try { await fn(); } catch (e) { status(failure(e),true); } finally { this.disabled=false; }
+    });
+  }
+  function closeBridge(payload) {
+    const bridge=window.VSWebViewBridge;
+    if (!bridge || typeof bridge.SetData!=='function' || typeof bridge.CloseView!=='function') {
+      status(m('bridge_manual')); return false;
+    }
+    // Credentials are used only in this one-use, in-memory native completion.
+    // Never put them in URLs, browser storage, page text, analytics or console.
+    bridge.SetData(JSON.stringify(payload)); bridge.CloseView(); return true;
+  }
+  async function loadMe() { me=await api('/me'); return me; }
+  function showAccount() {
+    const s=me.statistics;
+    $('account-content').hidden=false; status('');
+    $('display-name').textContent=me.display_name;
+    $('pvid').textContent=String(me.pvid);
+    $('account-kind').textContent=m(me.discord_linked ? 'kind_linked' : 'kind_guest');
+    $('link-card').hidden=me.discord_linked;
+    if (me.profile_url) {
+      const photo=new URL(me.profile_url,location.origin);
+      if (photo.origin===location.origin && photo.pathname.startsWith('/profiles/')) {
+        $('avatar').src=photo.href; $('avatar').hidden=false; $('avatar-fallback').hidden=true;
+      }
+    }
+    $('account-age').textContent=number(s.account_age_days);
+    $('joined-date').textContent=m('joined',{date:date(s.joined_at)});
+    $('days-adventuring').textContent=number(s.days_adventuring);
+    $('world-count').textContent=number(s.worlds_visited);
+    $('world-timeline').replaceChildren();
+    s.world_timeline.forEach(v => {
+      const li=document.createElement('li');
+      li.textContent=(me.world_names && me.world_names[v.server_id]) || m('world',{id:v.server_id});
+      const small=document.createElement('small'); small.textContent=m('first_visit',{date:date(v.first_at)});
+      li.appendChild(small); $('world-timeline').appendChild(li);
+    });
+    if (!s.world_timeline.length) {
+      const li=document.createElement('li'); li.textContent=m('no_worlds'); $('world-timeline').appendChild(li);
+    }
+    $('history-note').textContent=m(s.world_history_since_creation ? 'history_complete' : 'history_incomplete');
+    $('welcome-heading').textContent=m(s.previous_login_at ? 'welcome_back' : 'welcome_first');
+    $('previous-login').textContent=s.previous_login_at ? m('previous_login',{relative:relative(s.seconds_since_previous_login),date:date(s.previous_login_at)}) : m('beginning');
+    $('discord-anniversary').textContent=s.discord_linked_at ? m('discord_anniversary',{date:date(s.discord_linked_at),n:number(s.discord_linked_days)}) : m('unlinked_note');
+    $('tracking-note').textContent=s.tracking_since ? m('tracking_note',{date:date(s.tracking_since)}) : m('tracking_pending');
+  }
+  async function init() {
+    const response=await fetch('/config.json',{cache:'no-store'});
+    if (!response.ok) throw new Error(m('config_error'));
+    config=await response.json();
+    if (config.apiBase!=='/web-api') throw new Error(m('routing_error'));
+    const page=document.body.dataset.page;
+    wire('discord-login',() => { location.assign('/oauth/discord/start?lang='+encodeURIComponent(locale)); });
+    if (page==='account') {
+      await loadMe(); showAccount();
+      wire('link-discord',async () => {
+        const result=await api('/link',{}); const next=new URL(result.authorize_url,location.origin);
+        if (next.origin!==location.origin) throw new Error(m('authorization_error'));
+        location.assign(next.href);
+      });
+      wire('prepare-export',async () => {
+        const result=await api('/export',{}); const link=new URL(result.download_url,location.origin);
+        if (link.origin!==location.origin) throw new Error(m('export_destination_error'));
+        $('export-ready').hidden=false; $('export-link').href=link.href; $('export-url').value=link.href;
+        status(m('export_ready'));
+      });
+      wire('copy-export',async () => {
+        if (navigator.clipboard) { await navigator.clipboard.writeText($('export-url').value); status(m('link_copied')); }
+        else { $('export-url').select(); status(m('link_copy_manual')); }
+      });
+      wire('show-delete',() => { $('delete-panel').hidden=false; $('confirm-pvid').focus(); });
+      wire('cancel-delete',() => { $('delete-panel').hidden=true; $('confirm-pvid').value=''; status(''); });
+      wire('confirm-delete',async () => {
+        if ($('confirm-pvid').value!==String(me.pvid)) throw new Error(m('confirm_error'));
+        await api('/delete',{confirm_pvid:me.pvid}); $('account-content').hidden=true; status(m('account_deleted'));
+        closeBridge({result_code:1,action_type:7,ret_data:{}});
+      });
+      wire('sign-out',async () => { await api('/logout',{}); $('account-content').hidden=true; status(m('web_closed')); });
+    }
+    if (page==='complete') {
+      const reason=location.hash.slice(1); history.replaceState(null,'',location.pathname);
+      if (['unavailable','expired','cancelled'].includes(reason)) {
+        $('completion-heading').textContent=m(reason==='cancelled' ? 'completion_cancelled_title' : 'completion_error_title');
+        $('completion-message').textContent=m(reason==='cancelled' ? 'completion_cancelled_message' : 'completion_error_message');
+        status(''); completionPayload={result_code:1,action_type:0,ret_data:{}};
+      } else {
+        await loadMe(); completionPayload=await api('/complete',{}); status(m(reason==='linked' ? 'link_complete' : 'login_complete'));
+      }
+      $('return-game').disabled=false;
+      wire('return-game',() => { if (closeBridge(completionPayload)) completionPayload=null; });
+    }
+    if (page==='export') {
+      exportTicket=location.hash.slice(1); history.replaceState(null,'',location.pathname);
+      if (!/^[A-Za-z0-9_-]{43}$/.test(exportTicket)) {
+        $('download-export').disabled=true; throw new Error(m('export_open_link'));
+      }
+      wire('download-export',async () => {
+        const response=await fetch(config.apiBase+'/export/redeem',{method:'POST',credentials:'omit',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({ticket:exportTicket})});
+        if (!response.ok) throw new Error(m(response.status===410 ? 'export_expired' : 'export_failed'));
+        const blob=await response.blob(); const href=URL.createObjectURL(blob); const a=document.createElement('a');
+        a.href=href; a.download='platform-v-export.json'; a.click(); setTimeout(() => URL.revokeObjectURL(href),60000);
+        exportTicket=''; status(m('export_downloaded')); $('download-export').hidden=true;
+      });
+    }
+    if (page==='support') {
+      const response=await fetch(config.apiBase+'/support',{credentials:'omit',cache:'no-store'});
+      if (response.ok) {
+        const info=await response.json(); const target=new URL(info.support_contact);
+        if (['https:','mailto:'].includes(target.protocol)) { $('support-link').href=target.href; $('support-link').textContent=m('support_contact_label'); }
+      } else { status(m('support_unavailable')); }
+    }
+  }
+  init().catch(e => status(failure(e),true));
+}());

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#b7c4d2" />
+    <meta name="description" content="服务维护公告。" />
+    <title>维护</title>
+    <link rel="stylesheet" href="/maintenance/assets/styles.css" />
+  <link rel="stylesheet" href="/site-assets/locale.css">
+  </head>
+  <body>
+<nav class="maintenance-languages" aria-label="显示语言"><a href="/en/maintenance.html" lang="en">English</a><a href="/ko/maintenance.html" lang="ko">한국어</a><a href="/ja/maintenance.html" lang="ja">日本語</a><a href="/zh-CN/maintenance.html" lang="zh-CN" aria-current="page">简体中文</a><a href="/zh-TW/maintenance.html" lang="zh-TW">繁體中文</a></nav>
+    <div class="ambient" aria-hidden="true">
+      <img class="background__fill" src="/maintenance/assets/frame-1.png" alt="" />
+    </div>
+    <div class="composition">
+      <div class="background" aria-hidden="true">
+        <img class="background__frame" src="/maintenance/assets/frame-1.png" alt="" />
+      </div>
+      <main class="page">
+        <header class="alert"><h1 class="alert__title" id="headline">目前无法进入米德加尔特。</h1></header>
+        <div class="content">
+          <p class="message" id="message">一场名为“维护”的风暴正在席卷米德加尔特。<br>请耐心等待风暴平息。</p>
+          <section class="countdown-section" aria-labelledby="countdown-title">
+            <h2 class="section-title" id="countdown-title"><span id="countup-label">已用时间</span><span id="countdown-label" hidden>剩余时间</span></h2>
+            <div class="countdown" id="countdown" hidden role="timer" aria-live="off">
+              <span class="countdown__days"><span id="days">0</span><span class="countdown__unit"><span id="day-one" hidden>天</span><span id="day-other">天</span></span></span>
+              <span id="clock">00:00:00</span>
+            </div>
+            <div class="status" id="status" aria-live="polite"><p id="timer-invalid" hidden>计时器日期配置不正确。</p><p id="timer-expired" hidden>维护时间已延长。</p></div><noscript><p class="status">启用JavaScript后才能更新计时。</p></noscript>
+          </section>
+          <a class="community-link" id="community-link" href="#" hidden>前往社区</a>
+          <section class="promos" id="promos" hidden aria-labelledby="promos-title">
+            <h2 class="section-title" id="promos-title">等得不耐烦了吗？</h2>
+            <div class="promos__grid">
+              <a class="promo-card" id="promo-one" href="#">
+                <span class="promo-card__title" id="promo-one-title">浏览我们的社区</span>
+                <span class="promo-card__arrow" aria-hidden="true">→</span>
+              </a>
+              <a class="promo-card" id="promo-two" href="#">
+                <span class="promo-card__title" id="promo-two-title">阅读最新消息</span>
+                <span class="promo-card__arrow" aria-hidden="true">→</span>
+              </a>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+    <script type="module" src="/maintenance/assets/main.js"></script>
+  </body>
+</html>

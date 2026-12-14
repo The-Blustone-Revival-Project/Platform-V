@@ -2,8 +2,24 @@
 
 ## Unreleased
 
+- Clarify GPL-3.0-only licensing, include the license in the static-web image, and refresh deployment documentation, feature status, navigation and lifecycle comments for publication.
+
+- Add optional Grafana/Loki/Alloy monitoring, a provisioned Platform-V dashboard and a shared-Transport monitoring overlay; retain independent basic Docker logging.
+- Normalize request metadata, record logical native/OAuth outcomes and configurable process summaries, omit Discord actor IDs from stdout, and document log privacy/retention controls.
+
+- Remove partner email sending, queues, templates, delivery configuration and server-email fields. All exports and deletion operate on PV data; partner API integration is deferred.
+
+- Add 30 independent localized static documents across five languages, language-aware discovery/OAuth/browser routing, and static maintenance text without a runtime translation dictionary.
+
+- Simplify maintenance hosting to directly editable static files with stable asset names and no build toolchain or duplicate artwork.
+
+- Add portable static login/My Info/completion/export/support pages, optional Caddy hosting and the existing localized maintenance frontend with preserved source/artwork.
+- Add short-lived browser sessions, explicit guest Discord linking, confirmed deletion and PV-only signed export handoffs; keep private APIs off the public web proxy.
+
+- Add optional PV-signed personal-data exports with stored JWS packages, dedicated keys and offline authenticity verification; no import feature.
+
 - Add Natara server ownership, language ordering, maintenance scheduling, health status and promotion management.
-- Add linked Discord player lifecycle, copied profile images/display identity, account freezing, export/deletion and partner SMTP notices.
+- Add linked Discord player lifecycle, copied profile images/display identity, account freezing, PV export/deletion and Natara notifications.
 - Add scoped mTLS PVID/OTP validation and a TLS-capable Natara reference client.
 - Implement GetBaseInfo with exact installed resource-version echo and live registry/maintenance settings; retain world resource requirements at login.
 - Finalize account denial responses using authenticated code 3 and non-fabricated registration failures.

@@ -1,0 +1,227 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package player
+
+import (
+	"blustone-platformv/internal/accounts"
+	"blustone-platformv/internal/exportsign"
+	"blustone-platformv/internal/webpages"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+func browserGuest(t *testing.T) (Public, accounts.Login, *http.Cookie, string) {
+	return browserGuestLocale(t, "en")
+}
+func browserGuestLocale(t *testing.T, locale string) (Public, accounts.Login, *http.Cookie, string) {
+	t.Helper()
+	s := fixture(t)
+	h := Public{Service: s, Discord: &fakeDiscord{}}
+	guest, err := s.Accounts.Register(accounts.WithServerSelection(context.Background(), 9), "_SR")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ticket, err := s.WebToken(context.Background(), guest.Account.PVID, guest.OTP)
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := httptest.NewRecorder()
+	h.ServeHTTP(open, httptest.NewRequest("GET", s.PublicURL+"/web/account?web_token="+ticket+"&lang="+url.QueryEscape(locale), nil))
+	if open.Code != 303 || open.Header().Get("Location") != webpages.Page(locale, "account") {
+		t.Fatal(open.Code, open.Body.String())
+	}
+	cookies := open.Result().Cookies()
+	if len(cookies) != 1 || cookies[0].Name != browserCookie || !cookies[0].Secure || !cookies[0].HttpOnly || cookies[0].Path != "/" {
+		t.Fatal("unsafe cookie", cookies)
+	}
+	replay := httptest.NewRecorder()
+	h.ServeHTTP(replay, httptest.NewRequest("GET", s.PublicURL+"/web/account?web_token="+ticket, nil))
+	if len(replay.Result().Cookies()) != 0 {
+		t.Fatal("ticket reused")
+	}
+	me := browserRequest(h, "GET", "/web-api/me", nil, cookies[0], "", s.PublicURL)
+	var data struct {
+		CSRF string `json:"csrf_token"`
+		PVID uint32 `json:"pvid"`
+	}
+	if json.Unmarshal(me.Body.Bytes(), &data) != nil || data.PVID != guest.Account.PVID || len(data.CSRF) != 43 {
+		t.Fatal(me.Body.String())
+	}
+	return h, guest, cookies[0], data.CSRF
+}
+func browserRequest(h Public, method, path string, body any, cookie *http.Cookie, csrf, origin string) *httptest.ResponseRecorder {
+	var raw []byte
+	if body != nil {
+		raw, _ = json.Marshal(body)
+	}
+	r := httptest.NewRequest(method, h.Service.PublicURL+path, strings.NewReader(string(raw)))
+	r.Header.Set("Content-Type", "application/json")
+	if cookie != nil {
+		r.AddCookie(cookie)
+	}
+	if csrf != "" {
+		r.Header.Set("X-CSRF-Token", csrf)
+	}
+	if origin != "" {
+		r.Header.Set("Origin", origin)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w
+}
+func TestBrowserOwnershipCSRFAndPVOnlyExport(t *testing.T) {
+	h, guest, cookie, csrf := browserGuest(t)
+	s := h.Service
+	for _, v := range []struct {
+		cookie       *http.Cookie
+		csrf, origin string
+		want         int
+	}{{nil, csrf, s.PublicURL, 401}, {cookie, "", s.PublicURL, 403}, {cookie, csrf, "https://elsewhere.invalid", 403}} {
+		w := browserRequest(h, "POST", "/web-api/export", map[string]any{}, v.cookie, v.csrf, v.origin)
+		if w.Code != v.want {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+	signer, pub := exportSigner(t)
+	s.ExportSigner = signer
+	w := browserRequest(h, "POST", "/web-api/export", map[string]any{}, cookie, csrf, s.PublicURL)
+	if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	var prepared struct {
+		URL string `json:"download_url"`
+	}
+	if json.Unmarshal(w.Body.Bytes(), &prepared) != nil {
+		t.Fatal(w.Body.String())
+	}
+	u, err := url.Parse(prepared.URL)
+	if err != nil || len(u.Fragment) != 43 || u.RawQuery != "" {
+		t.Fatal(prepared)
+	}
+	if err = s.change(context.Background(), func(st *State, _ *sql.Tx) error {
+		if len(st.Requests) != 0 {
+			t.Fatal("PV-only export queued a partner request")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Redemption is independent of the original browser, and exactly one wins.
+	var wg sync.WaitGroup
+	statuses := make(chan int, 2)
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			r := browserRequest(h, "POST", "/web-api/export/redeem", map[string]string{"ticket": u.Fragment}, nil, "", s.PublicURL)
+			statuses <- r.Code
+			if r.Code == 200 {
+				var pkg exportsign.Package
+				if json.Unmarshal(r.Body.Bytes(), &pkg) != nil {
+					t.Error("not a signed export")
+				}
+				_, data, err := exportsign.Verify(r.Body.Bytes(), pub, s.PublicURL)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				if !strings.Contains(string(data), `"game_data_included":false`) || strings.Contains(string(data), guest.VSToken) || strings.Contains(string(data), guest.OTP) {
+					t.Error("incorrect export scope or credential leak")
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	close(statuses)
+	success, gone := 0, 0
+	for status := range statuses {
+		if status == 200 {
+			success++
+		}
+		if status == 410 {
+			gone++
+		}
+	}
+	if success != 1 || gone != 1 {
+		t.Fatal(success, gone)
+	}
+}
+
+func TestBrowserDeleteConfirmationAndInvalidation(t *testing.T) {
+	h, guest, cookie, csrf := browserGuest(t)
+	s := h.Service
+	bad := browserRequest(h, "POST", "/web-api/delete", map[string]any{"confirm_pvid": guest.Account.PVID + 1}, cookie, csrf, s.PublicURL)
+	if bad.Code != 400 {
+		t.Fatal(bad.Code)
+	}
+	prepared := browserRequest(h, "POST", "/web-api/export", map[string]any{}, cookie, csrf, s.PublicURL)
+	var ticket struct {
+		URL string `json:"download_url"`
+	}
+	_ = json.Unmarshal(prepared.Body.Bytes(), &ticket)
+	good := browserRequest(h, "POST", "/web-api/delete", map[string]any{"confirm_pvid": guest.Account.PVID}, cookie, csrf, s.PublicURL)
+	if good.Code != 200 {
+		t.Fatal(good.Code, good.Body.String())
+	}
+	if browserRequest(h, "GET", "/web-api/me", nil, cookie, "", s.PublicURL).Code != 401 {
+		t.Fatal("deleted account session usable")
+	}
+	u, _ := url.Parse(ticket.URL)
+	if browserRequest(h, "POST", "/web-api/export/redeem", map[string]string{"ticket": u.Fragment}, nil, "", s.PublicURL).Code != 410 {
+		t.Fatal("deleted export redeemable")
+	}
+}
+
+func TestBrowserExpiryRevokeAndNativeLinkCompletion(t *testing.T) {
+	h, _, cookie, csrf := browserGuest(t)
+	s := h.Service
+	prepared := browserRequest(h, "POST", "/web-api/link", map[string]any{}, cookie, csrf, s.PublicURL)
+	var link struct {
+		URL string `json:"authorize_url"`
+	}
+	_ = json.Unmarshal(prepared.Body.Bytes(), &link)
+	start := httptest.NewRecorder()
+	h.ServeHTTP(start, httptest.NewRequest("GET", s.PublicURL+link.URL, nil))
+	u, _ := url.Parse(start.Header().Get("Location"))
+	oauthCookie := start.Result().Cookies()[0]
+	cb := httptest.NewRequest("GET", s.PublicURL+"/oauth/discord/callback?code=valid&state="+u.Query().Get("state"), nil)
+	cb.AddCookie(oauthCookie)
+	finished := httptest.NewRecorder()
+	h.ServeHTTP(finished, cb)
+	if finished.Code != 303 || finished.Header().Get("Location") != "/en/complete.html#linked" {
+		t.Fatal(finished.Code, finished.Body.String())
+	}
+	if browserRequest(h, "GET", "/web-api/me", nil, cookie, "", s.PublicURL).Code != 401 {
+		t.Fatal("old guest session survived credential rotation")
+	}
+	var current *http.Cookie
+	for _, c := range finished.Result().Cookies() {
+		if c.Name == browserCookie {
+			current = c
+		}
+	}
+	me := browserRequest(h, "GET", "/web-api/me", nil, current, "", s.PublicURL)
+	var data struct {
+		CSRF string `json:"csrf_token"`
+	}
+	_ = json.Unmarshal(me.Body.Bytes(), &data)
+	result := browserRequest(h, "POST", "/web-api/complete", map[string]any{}, current, data.CSRF, s.PublicURL)
+	if result.Code != 200 || !strings.Contains(result.Body.String(), `"action_type":7`) || strings.Contains(result.Body.String(), "vs_token") {
+		t.Fatal(result.Code, result.Body.String())
+	}
+	if browserRequest(h, "POST", "/web-api/complete", map[string]any{}, current, data.CSRF, s.PublicURL).Code != 410 {
+		t.Fatal("completion replayed")
+	}
+	now := s.now().Add(browserLifetime)
+	s.Now = func() time.Time { return now }
+	if browserRequest(h, "GET", "/web-api/me", nil, current, "", s.PublicURL).Code != 401 {
+		t.Fatal("expired session usable")
+	}
+}

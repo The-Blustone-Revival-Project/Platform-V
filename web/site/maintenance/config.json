@@ -1,0 +1,15 @@
+{
+  "timerType": "countup",
+  "targetDate": "2023-07-07T00:00:00Z",
+  "frameDurationMs": 60,
+  "community": {
+    "url": ""
+  },
+  "promos": {
+    "visible": false,
+    "items": [
+      { "url": "#" },
+      { "url": "#" }
+    ]
+  }
+}

@@ -6,6 +6,7 @@ import (
 	"blustone-platformv/internal/accounts"
 	"blustone-platformv/internal/discovery"
 	"blustone-platformv/internal/httpapi"
+	"blustone-platformv/internal/observability"
 	"blustone-platformv/internal/registry"
 	"blustone-platformv/internal/storage"
 	"context"
@@ -14,7 +15,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -29,7 +29,17 @@ func env(key, fallback string) string {
 	return fallback
 }
 func main() {
-	log := slog.New(slog.NewJSONHandler(os.Stdout, nil)).With("service", "platformv-accounts")
+	log, logErr := observability.Logger(os.Stdout, env("LOG_LEVEL", "info"))
+	if logErr != nil {
+		fmt.Fprintln(os.Stderr, "invalid LOG_LEVEL")
+		os.Exit(1)
+	}
+	summaryInterval, logErr := observability.SummaryInterval(env("LOG_SUMMARY_INTERVAL", "60s"))
+	if logErr != nil {
+		log.Error("configuration_error", "code", "log_summary_interval")
+		os.Exit(1)
+	}
+	tracker := observability.New(log)
 	key, err := os.ReadFile(os.Getenv("STORAGE_KEY_FILE"))
 	if err != nil || len(key) != 32 {
 		log.Error("configuration_error", "code", "storage_key")
@@ -93,7 +103,7 @@ func main() {
 		go func() { defer close(healthDone); reg.RunHealth(ctx, log) }()
 		log.Info("natara_service_started", "listen", management.Addr)
 	}
-	players, public, mailer, attempts, err := playerRuntime(log, store, h.Service, config.AppCode, reg, management)
+	players, public, err := playerRuntime(log, store, h.Service, config.AppCode, reg, management)
 	if err != nil {
 		log.Error("configuration_error", "code", "player_features")
 		os.Exit(1)
@@ -107,13 +117,15 @@ func main() {
 		server.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/pv_account/get_token" {
 				players.TokenHandler(w, r)
+			} else if r.URL.Path == "/account/Unregister" {
+				players.UnregisterHandler(w, r)
 			} else {
 				h.ServeHTTP(w, r)
 			}
 		})
 		servers = append(servers, public)
 		playerDone = make(chan struct{})
-		go func() { defer close(playerDone); players.Run(ctx, mailer, attempts, log) }()
+		go func() { defer close(playerDone); players.Run(ctx, log) }()
 	}
 
 	if path := os.Getenv("DISCOVERY_FILE"); path != "" {
@@ -152,6 +164,18 @@ func main() {
 			}
 		})
 		log.Info("discovery_enabled")
+	}
+	go tracker.Run(ctx, summaryInterval)
+	for _, current := range servers {
+		current.ErrorLog = observability.ServerErrors(log)
+		surface := "backend"
+		if current == management {
+			surface = "management"
+		}
+		if current == public {
+			surface = "browser"
+		}
+		current.Handler = tracker.Wrap(surface, current.Handler)
 	}
 	finished := make(chan error, len(servers))
 	for _, current := range servers {

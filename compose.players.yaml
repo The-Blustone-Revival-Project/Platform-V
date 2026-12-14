@@ -15,19 +15,8 @@ services:
       DISCORD_CLIENT_SECRET_FILE: /run/secrets/discord_client_secret
       PROFILE_DIR: /data/profiles
       PLAYER_REQUEST_RETENTION: ${PLAYER_REQUEST_RETENTION:-720h}
-      SMTP_HOST: ${SMTP_HOST:-}
-      SMTP_PORT: ${SMTP_PORT:-587}
-      SMTP_TLS_MODE: ${SMTP_TLS_MODE:-starttls}
-      SMTP_USERNAME: ${SMTP_USERNAME:-}
-      SMTP_PASSWORD_FILE: /run/secrets/smtp_password
-      SMTP_FROM: ${SMTP_FROM:-}
-      SMTP_REPLY_TO: ${SMTP_REPLY_TO:-}
-      SMTP_MAX_ATTEMPTS: ${SMTP_MAX_ATTEMPTS:-8}
-    secrets: [discord_client_secret, smtp_password]
+    secrets: [discord_client_secret]
     expose: ["8092"]
 secrets:
   discord_client_secret:
     file: ./.secrets/discord-client-secret
-  smtp_password:
-    # An empty file is permitted when SMTP_HOST is unset (mail disabled).
-    file: ./.secrets/smtp-password

@@ -1,0 +1,17 @@
+# Add after the base, Natara and player overlays. The key must already exist.
+services:
+  accounts:
+    environment:
+      EXPORT_SIGNING_KEY_FILE: /run/secrets/export_signing_key
+    secrets: [export_signing_key]
+  export-tools:
+    profiles: [tools]
+    build:
+      context: .
+      args: {COMMAND: export-sign}
+    image: blustone-platformv-export-tools:local
+    user: "0:0"
+    volumes: [./.secrets:/keys]
+secrets:
+  export_signing_key:
+    file: ./.secrets/export-signing.pem

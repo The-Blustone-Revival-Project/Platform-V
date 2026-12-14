@@ -219,7 +219,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			c.Target = target(created.Server.ID)
 		}
 	}
-	h.Log.Info("registry_change", "actor", id, "action", c.Action, "target", c.Target, "revision", result.Revision, "replayed", result.Replayed)
+	h.Log.Info("registry_change", "action", c.Action, "revision", result.Revision, "replayed", result.Replayed)
 	send(w, 200, result)
 }
 

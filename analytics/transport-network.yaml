@@ -1,0 +1,11 @@
+# Apply to TRANSPORT's Compose project, not Platform-V's.
+services:
+  loki:
+    networks:
+      monitoring: {}
+      shared_monitoring:
+        aliases: [transport-loki]
+networks:
+  shared_monitoring:
+    external: true
+    name: ${MONITORING_NETWORK:-blustone-monitoring}

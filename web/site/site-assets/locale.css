@@ -1,0 +1,21 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Locale-specific typography is independent of the shared visual theme. */
+:root:lang(ja) { font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif; }
+:root:lang(ko) { font-family: "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
+:root:lang(zh-CN) { font-family: "PingFang SC", "Microsoft YaHei", sans-serif; }
+:root:lang(zh-TW) { font-family: "PingFang TC", "Microsoft JhengHei", sans-serif; }
+:lang(ja) p, :lang(zh-CN) p, :lang(zh-TW) p { line-break: strict; }
+:lang(ko) h1, :lang(ko) h2, :lang(ko) p { word-break: keep-all; overflow-wrap: anywhere; }
+:lang(ja) .eyebrow, :lang(ko) .eyebrow, :lang(zh-CN) .eyebrow, :lang(zh-TW) .eyebrow { letter-spacing: .08em; }
+:lang(ja) h1, :lang(ko) h1, :lang(zh-CN) h1, :lang(zh-TW) h1 { line-height: 1.4; letter-spacing: -.025em; }
+:lang(ja) .primary, :lang(ko) .primary, :lang(zh-CN) .primary, :lang(zh-TW) .primary { white-space: normal; }
+.languages { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:8px 16px; padding-top:16px; }
+.languages a { color:var(--muted); font-size:12px; text-decoration:none; }
+.languages a[aria-current="page"] { color:var(--accent); text-decoration:underline; text-underline-offset:5px; }
+.maintenance-languages { position:fixed; top:12px; left:50%; transform:translateX(-50%); z-index:20; display:flex; justify-content:center; flex-wrap:wrap; gap:8px 14px; width:max-content; max-width:96%; padding:8px 12px; background:#ffffffdf; border-radius:12px; box-shadow:0 2px 12px #283d5520; }
+.maintenance-languages a { font-size:11px; color:#374f6b; text-decoration:none; }
+.maintenance-languages a[aria-current="page"] { color:#ad2146; font-weight:700; text-decoration:underline; }
+@media(max-width:680px) {
+  :lang(ja) .stat, :lang(ko) .stat, :lang(zh-CN) .stat, :lang(zh-TW) .stat { padding:16px 10px; }
+  :lang(ja) .link-card button, :lang(ko) .link-card button, :lang(zh-CN) .link-card button, :lang(zh-TW) .link-card button { padding-left:10px; padding-right:10px; }
+}

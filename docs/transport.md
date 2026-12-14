@@ -1,6 +1,6 @@
 # Connecting transport
 
-Keep discovery, account storage and transport sessions separate. Infrastructure sends public traffic to transport; transport forwards the two account forms to this backend after authentication and decryption, then encrypts and signs the logical response.
+Keep discovery, account storage and transport sessions separate. Infrastructure sends public traffic to transport; transport forwards protected account forms to this backend after authentication and decryption, then encrypts and signs the logical response.
 
 Merge this fragment into the adapter routes configuration, preserving the other backends and routes:
 
@@ -40,4 +40,4 @@ Use durable SQLite response caching in transport when completed registration res
 
 Use HTTPS and the adapter-side per-backend client certificate settings even on the private container network. The account service's three `TLS_*` variables are wired in Compose. Both services require hybrid P-384 + ML-KEM-1024 TLS 1.3 key establishment. Certificates and storage keys belong in deployment secrets. Mount only the leaf keys and trust bundles each service needs, not the development CA private key.
 
-`/launcher/GetBaseInfo` still needs a distinct discovery implementation or an infrastructure-provided static response appropriate to the installed resources. The temporary client acceptance fixture is not a production discovery service. Account responses select the game server from `srv_id`; they do not implement `/lobby/Enter` or any gameplay.
+Platform-V implements `/launcher/GetBaseInfo` in a separate handler. Enable `DISCOVERY_FILE` (set by base Compose) and use the unprotected, envelope-preserving transport route in [Discovery](discovery.md). It echoes the installed resource version; selected-world requirements are returned at account login. Infrastructure may instead serve an appropriate static maintenance response. Account responses select the game server from `srv_id`; they do not implement `/lobby/Enter` or any gameplay.

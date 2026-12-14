@@ -1,0 +1,18 @@
+# Optional portable static frontend. HTTPS terminates at your CDN/reverse proxy.
+# Add to compose.yaml + compose.natara.yaml + compose.players.yaml.
+# No startup dependency: the static maintenance page works while PV is offline.
+services:
+  web:
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+    image: blustone-platformv-web:local
+    environment:
+      PV_WEB_UPSTREAM: accounts:8092
+    ports: ["${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8088}:8080"]
+    read_only: true
+    tmpfs: [/config, /data]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    logging: {driver: local, options: {max-size: 10m, max-file: "3"}}

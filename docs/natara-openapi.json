@@ -3499,6 +3499,100 @@
         }
       }
     },
+    "/internal/natara/v1/players/me/requests/{request_id}/signed-export": {
+      "get": {
+        "summary": "Retrieve stored signed PV export",
+        "description": "Own linked Discord identity, or own retained requests after deletion. No registry If-Match header. See player-services.md.",
+        "security": [
+          {
+            "mutualTLS": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Discord-User-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$",
+              "description": "Canonical uint64 Discord snowflake; never convert to a JavaScript number."
+            },
+            "description": "Actor asserted by trusted Natara from the authenticated Discord interaction."
+          },
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; original command receipt may contain an earlier progress snapshot.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "protected": {
+                          "type": "string"
+                        },
+                        "payload": {
+                          "type": "string"
+                        },
+                        "signature": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "protected",
+                        "payload",
+                        "signature"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "403": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "404": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "409": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "413": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "415": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "422": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "503": {
+            "description": "Request refused or unavailable; see player-services.md."
+          }
+        }
+      }
+    },
     "/internal/natara/v1/players/me/photo": {
       "put": {
         "summary": "Explicitly refresh or clear Discord photo",
@@ -3735,140 +3829,6 @@
                 },
                 "required": [
                   "frozen"
-                ],
-                "additionalProperties": false
-              }
-            }
-          }
-        }
-      }
-    },
-    "/internal/natara/v1/players/requests/{request_id}/servers/{server_id}": {
-      "put": {
-        "summary": "Record server-owner assertion",
-        "description": "Administrative authorization required. No registry If-Match header. See player-services.md.",
-        "security": [
-          {
-            "mutualTLS": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "X-Discord-User-ID",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^[1-9][0-9]*$",
-              "description": "Canonical uint64 Discord snowflake; never convert to a JavaScript number."
-            },
-            "description": "Actor asserted by trusted Natara from the authenticated Discord interaction."
-          },
-          {
-            "name": "request_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "server_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 2147483647
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9_-]{1,128}$"
-            },
-            "description": "Stable per-mutation operation ID; preserve exact JSON bytes on retries. Receipts retained seven days."
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success; original command receipt may contain an earlier progress snapshot.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "type": "object",
-                      "properties": {
-                        "server_id": {
-                          "type": "integer",
-                          "minimum": 1,
-                          "maximum": 2147483647
-                        },
-                        "status": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "server_id",
-                        "status"
-                      ],
-                      "additionalProperties": false
-                    }
-                  },
-                  "required": [
-                    "data"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Request refused or unavailable; see player-services.md."
-          },
-          "403": {
-            "description": "Request refused or unavailable; see player-services.md."
-          },
-          "404": {
-            "description": "Request refused or unavailable; see player-services.md."
-          },
-          "409": {
-            "description": "Request refused or unavailable; see player-services.md."
-          },
-          "413": {
-            "description": "Request refused or unavailable; see player-services.md."
-          },
-          "415": {
-            "description": "Request refused or unavailable; see player-services.md."
-          },
-          "422": {
-            "description": "Request refused or unavailable; see player-services.md."
-          },
-          "503": {
-            "description": "Request refused or unavailable; see player-services.md."
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "status": {
-                    "enum": [
-                      "reported_completed",
-                      "unconfirmed"
-                    ]
-                  }
-                },
-                "required": [
-                  "status"
                 ],
                 "additionalProperties": false
               }
@@ -4368,11 +4328,6 @@
             "format": "uri",
             "maxLength": 2048,
             "description": "HTTPS URL without userinfo, query or fragment."
-          },
-          "owner_email": {
-            "type": "string",
-            "format": "email",
-            "description": "Private operational request-handling contact."
           }
         },
         "required": [
@@ -4381,8 +4336,7 @@
           "public_url",
           "resource_version",
           "resource_download_url",
-          "health_check_url",
-          "owner_email"
+          "health_check_url"
         ],
         "additionalProperties": false
       },
@@ -4434,11 +4388,6 @@
             "format": "uri",
             "maxLength": 2048,
             "description": "HTTPS URL without userinfo, query or fragment."
-          },
-          "owner_email": {
-            "type": "string",
-            "format": "email",
-            "description": "Private operational request-handling contact."
           }
         },
         "required": [],
@@ -4538,11 +4487,6 @@
             "maxLength": 2048,
             "description": "HTTPS URL without userinfo, query or fragment."
           },
-          "owner_email": {
-            "type": "string",
-            "format": "email",
-            "description": "Private operational request-handling contact."
-          },
           "id": {
             "type": "integer",
             "minimum": 1,
@@ -4608,9 +4552,6 @@
                   "pattern": "^[1-9][0-9]*$",
                   "description": "Canonical uint64 Discord snowflake; never convert to a JavaScript number."
                 },
-                "email": {
-                  "type": "string"
-                },
                 "at": {
                   "type": "string",
                   "format": "date-time"
@@ -4618,7 +4559,6 @@
               },
               "required": [
                 "discord_user_id",
-                "email",
                 "at"
               ],
               "additionalProperties": false
@@ -4632,7 +4572,6 @@
           "resource_version",
           "resource_download_url",
           "health_check_url",
-          "owner_email",
           "id",
           "owner_discord_id",
           "maintenance_starts_at",
@@ -5133,28 +5072,9 @@
             "type": "array",
             "items": {
               "type": "object",
-              "properties": {
-                "server_id": {
-                  "type": "integer",
-                  "minimum": 1,
-                  "maximum": 2147483647
-                },
-                "status": {
-                  "enum": [
-                    "pending",
-                    "submitted",
-                    "failed",
-                    "reported_completed",
-                    "unconfirmed"
-                  ]
-                }
-              },
-              "required": [
-                "server_id",
-                "status"
-              ],
-              "additionalProperties": false
-            }
+              "description": "Reserved for future partner API integration; current responses contain no external operations."
+            },
+            "maxItems": 0
           }
         },
         "required": [
@@ -5164,6 +5084,138 @@
           "created_at",
           "pv_status",
           "external"
+        ],
+        "additionalProperties": false
+      },
+      "PlayerStatistics": {
+        "type": "object",
+        "properties": {
+          "joined_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "account_age_days": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "discord_linked_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "discord_linked_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tracking_since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "days_adventuring": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "last_login_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "previous_login_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seconds_since_previous_login": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "worlds_visited": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "world_history_since_creation": {
+            "type": "boolean"
+          },
+          "world_timeline": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "server_id": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 2147483647
+                },
+                "first_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "last_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              },
+              "required": [
+                "server_id",
+                "first_at",
+                "last_at"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "joined_at",
+          "account_age_days",
+          "discord_linked_at",
+          "discord_linked_days",
+          "tracking_since",
+          "days_adventuring",
+          "last_login_at",
+          "previous_login_at",
+          "seconds_since_previous_login",
+          "worlds_visited",
+          "world_history_since_creation",
+          "world_timeline"
         ],
         "additionalProperties": false
       },
@@ -5215,6 +5267,9 @@
                 "type": "null"
               }
             ]
+          },
+          "statistics": {
+            "$ref": "#/components/schemas/PlayerStatistics"
           }
         },
         "required": [

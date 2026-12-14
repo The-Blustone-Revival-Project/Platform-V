@@ -2,6 +2,7 @@
 package player
 
 import (
+	"blustone-platformv/internal/observability"
 	"blustone-platformv/internal/registry"
 	"database/sql"
 	"encoding/json"
@@ -29,6 +30,9 @@ func failure(w http.ResponseWriter, e error) {
 	case "invalid_notification_preferences", "invalid_request_kind", "confirmation_required", "resume_requires_freeze", "resume_must_be_future", "invalid_avatar", "invalid_avatar_image", "avatar_too_large":
 		status = 422
 		code = "invalid_request"
+	case "signed_export_unavailable":
+		status = 409
+		code = "signed_export_unavailable"
 	case "photo_changed_retry":
 		status = 409
 		code = "photo_changed_retry"
@@ -135,58 +139,6 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	var fn func(*State, *sql.Tx) (any, error)
 	switch {
-	case strings.HasPrefix(path, "requests/") && r.Method == "PUT":
-		parts := strings.Split(path, "/")
-		if len(parts) != 4 || parts[2] != "servers" {
-			http.NotFound(w, r)
-			return
-		}
-		sid, e := strconv.ParseInt(parts[3], 10, 32)
-		if e != nil || sid <= 0 {
-			http.NotFound(w, r)
-			return
-		}
-		servers, e := h.Service.Servers(r.Context())
-		if e != nil {
-			send(w, 503, map[string]string{"error": "registry_unavailable"})
-			return
-		}
-		server, ok := servers.Servers[int32(sid)]
-		if !ok || (servers.Roles[actor] != registry.PVOwner && (servers.Roles[actor] != registry.ServerOwner || server.Owner != actor)) {
-			send(w, 403, map[string]string{"error": "server_owner_required"})
-			return
-		}
-		var v struct {
-			Status string `json:"status"`
-		}
-		if decode(body, &v) != nil || (v.Status != "reported_completed" && v.Status != "unconfirmed") {
-			send(w, 422, map[string]string{"error": "invalid_status"})
-			return
-		}
-		fn = func(st *State, _ *sql.Tx) (any, error) {
-			req, ok := st.Requests[parts[1]]
-			if !ok {
-				return nil, sql.ErrNoRows
-			}
-			found := false
-			for i := range req.External {
-				if req.External[i].ServerID == int32(sid) {
-					req.External[i].Status = v.Status
-					found = true
-				}
-			}
-			if !found {
-				return nil, sql.ErrNoRows
-			}
-			for k, m := range st.Mail {
-				if m.RequestID == req.ID && m.ServerID == int32(sid) {
-					m.Done = true
-					st.Mail[k] = m
-				}
-			}
-			st.Requests[req.ID] = req
-			return map[string]any{"server_id": sid, "status": v.Status}, nil
-		}
 	case path == "me/notifications" && r.Method == "PUT":
 		var v NotificationPreferences
 		if decode(body, &v) != nil {
@@ -251,6 +203,12 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if decode(body, &v) != nil {
 			send(w, 400, map[string]string{"error": "invalid_json"})
 			return
+		}
+		if v.Kind == "export" {
+			observability.Operation(r.Context(), "pv_export")
+		}
+		if v.Kind == "deletion" {
+			observability.Operation(r.Context(), "account_deletion")
 		}
 		servers, e := h.Service.Servers(r.Context())
 		if e != nil {
@@ -357,7 +315,12 @@ func (h Handler) get(w http.ResponseWriter, r *http.Request, actor, path string)
 			failure(w, e)
 			return
 		}
-		send(w, 200, map[string]any{"data": map[string]any{"pvid": v.PVID, "discord_user_id": actor, "display_name": displayName(v, record.Account.Nickname), "discord_display_name": v.DiscordName, "display_name_override": v.DisplayNameOverride, "profile_url": photo, "frozen": record.Frozen && (record.ResumeAt == nil || h.Service.now().Before(*record.ResumeAt)), "resume_at": record.ResumeAt, "support_contact": h.Service.SupportContact}})
+		stats, e := h.Service.Statistics(r.Context(), v.PVID)
+		if e != nil {
+			failure(w, e)
+			return
+		}
+		send(w, 200, map[string]any{"data": map[string]any{"pvid": v.PVID, "discord_user_id": actor, "display_name": displayName(v, record.Account.Nickname), "discord_display_name": v.DiscordName, "display_name_override": v.DisplayNameOverride, "profile_url": photo, "frozen": record.Frozen && (record.ResumeAt == nil || h.Service.now().Before(*record.ResumeAt)), "resume_at": record.ResumeAt, "support_contact": h.Service.SupportContact, "statistics": stats}})
 		return
 	}
 	parts := strings.Split(path, "/")
@@ -384,6 +347,13 @@ func (h Handler) get(w http.ResponseWriter, r *http.Request, actor, path string)
 		}
 		if len(parts) == 3 {
 			result = cleanRequest(v)
+			return nil
+		}
+		if len(parts) == 4 && parts[3] == "signed-export" && v.Kind == "export" {
+			if len(v.SignedExport) == 0 {
+				return errors.New("signed_export_unavailable")
+			}
+			result = v.SignedExport
 			return nil
 		}
 		if len(parts) == 4 && parts[3] == "export" && v.Kind == "export" {
@@ -427,14 +397,17 @@ func (s *Service) TokenHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	id, e := strconv.ParseUint(r.PostForm.Get("pvid"), 10, 32)
 	if e != nil || id == 0 || r.PostForm.Get("app_code") != s.AccountsApp() {
+		observability.Result(r.Context(), 2005)
 		send(w, 200, map[string]any{"result_code": 2005, "ret_data": map[string]string{"token": ""}})
 		return
 	}
 	t, e := s.WebToken(r.Context(), uint32(id), r.PostForm.Get("otp"))
 	if e != nil {
+		observability.Result(r.Context(), 2005)
 		send(w, 200, map[string]any{"result_code": 2005, "ret_data": map[string]string{"token": ""}})
 		return
 	}
+	observability.Result(r.Context(), 1)
 	send(w, 200, map[string]any{"result_code": 1, "ret_data": map[string]string{"token": t}})
 }
 

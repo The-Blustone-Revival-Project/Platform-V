@@ -3,6 +3,8 @@ package player
 
 import (
 	"blustone-platformv/internal/accounts"
+	"blustone-platformv/internal/observability"
+	"blustone-platformv/internal/webpages"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -11,8 +13,8 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
-	"html/template"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -84,40 +86,61 @@ func (d DiscordClient) Exchange(ctx context.Context, code, verifier string) (Dis
 }
 
 type Public struct {
+	Log         *slog.Logger
 	Service     *Service
 	Discord     Discord
 	PhotoClient *http.Client
 }
 
-var completion = template.Must(template.New("complete").Parse(`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Blustone sign in</title><h1>{{.Title}}</h1><p>{{.Message}}</p>{{if .Payload}}<button id="return">Return to game</button><script nonce="{{.Nonce}}">document.getElementById('return').onclick=function(){var b=window.VSWebViewBridge;if(b){b.SetData({{.Payload}});b.CloseView();}else{document.getElementById('return').textContent='Complete. Return to Blustone.';}};</script>{{end}}`))
+// Static HTML is served by Caddy/CDN; this listener only handles data and redirects.
+func (p Public) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	tracked := &statusWriter{ResponseWriter: w, status: 200}
+	w = tracked
+	started := time.Now()
+	defer func() {
+		if p.Log != nil {
+			route := "unmatched"
+			switch r.URL.Path {
+			case "/web/login", "/web/account", "/oauth/discord/start", "/oauth/discord/callback", "/web-api/me", "/web-api/complete", "/web-api/link", "/web-api/delete", "/web-api/export", "/web-api/export/redeem", "/web-api/logout", "/web-api/support", "/exports/signing-key", "/support":
+				route = r.URL.Path
+			}
+			if strings.HasPrefix(r.URL.Path, "/profiles/") {
+				route = "/profiles/:photo"
+			}
+			p.Log.Info("browser_request", "route", route, "method", r.Method, "status", tracked.status, "duration_ms", time.Since(started).Milliseconds())
+		}
+	}()
 
-func page(w http.ResponseWriter, title, message string, payload any) {
-	nonce, _ := token()
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+nonce+"'; frame-ancestors 'none'; base-uri 'none'")
-	var data template.JS
-	if payload != nil {
-		b, _ := json.Marshal(payload)
-		data = template.JS(b)
+	if strings.HasPrefix(r.URL.Path, "/web-api/") {
+		p.browserAPI(w, r)
+		return
 	}
-	_ = completion.Execute(w, map[string]any{"Title": title, "Message": message, "Payload": data, "Nonce": nonce})
-}
-func (p Public) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.URL.Path, "/profiles/") {
 		p.Service.ServePhoto(w, r)
 		return
 	}
 	if r.Method != "GET" {
-		http.Error(w, "Method not allowed", 405)
+		w.Header().Set("Allow", "GET")
+		w.WriteHeader(405)
 		return
 	}
 	switch r.URL.Path {
+	case "/exports/signing-key":
+		if p.Service.ExportSigner == nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/x-pem-file")
+		_, _ = w.Write(p.Service.ExportSigner.PublicPEM())
 	case "/support":
-		page(w, "Account support", "For account export/deletion or lost access, contact "+p.Service.SupportContact+". Do not send account passwords, vs_token or OTP in messages.", nil)
-		return
-	case "/oauth/discord/start", "/web/account":
+		http.Redirect(w, r, webpages.Page(r.URL.Query().Get("lang"), "support"), http.StatusSeeOther)
+	case "/web/login":
+		http.Redirect(w, r, webpages.Page(r.URL.Query().Get("lang"), "login"), http.StatusSeeOther)
+	case "/web/account":
+		p.openAccount(w, r)
+	case "/oauth/discord/start":
 		p.start(w, r)
 	case "/oauth/discord/callback":
 		p.callback(w, r)
@@ -125,7 +148,23 @@ func (p Public) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 	}
 }
+
+func webFailure(w http.ResponseWriter, r *http.Request, reason string, locale ...string) {
+	observability.Outcome(r.Context(), "failure")
+	if reason == "cancelled" {
+		observability.Outcome(r.Context(), "cancelled")
+	}
+	lang := r.URL.Query().Get("lang")
+	if len(locale) > 0 {
+		lang = locale[0]
+	}
+	http.Redirect(w, r, webpages.Page(lang, "complete")+"#"+reason, http.StatusSeeOther)
+}
+
 func (p Public) start(w http.ResponseWriter, r *http.Request) {
+	p.beginOAuth(w, r, Attempt{Locale: webpages.Locale(r.URL.Query().Get("lang"))})
+}
+func (p Public) beginOAuth(w http.ResponseWriter, r *http.Request, initial Attempt) {
 	state, e := token()
 	if e != nil {
 		http.Error(w, "Unavailable", 503)
@@ -141,7 +180,10 @@ func (p Public) start(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unavailable", 503)
 		return
 	}
-	a := Attempt{Expires: p.Service.now().Add(10 * time.Minute), Browser: digest(browser), Verifier: verifier}
+	a := initial
+	a.Expires = p.Service.now().Add(10 * time.Minute)
+	a.Browser = digest(browser)
+	a.Verifier = verifier
 	link := r.URL.Query().Get("web_token")
 	e = p.Service.change(r.Context(), func(st *State, _ *sql.Tx) error {
 		for k, pending := range st.Attempts {
@@ -159,23 +201,25 @@ func (p Public) start(w http.ResponseWriter, r *http.Request) {
 			}
 			a.LinkPVID = ticket.LinkPVID
 			a.LinkEpoch = ticket.LinkEpoch
+			a.Locale = webpages.Locale(ticket.Locale)
 			delete(st.Attempts, "link:"+digest(link))
 		}
 		st.Attempts[digest(state)] = a
 		return nil
 	})
 	if e != nil {
-		page(w, "Sign in unavailable", "The linking request expired. Reopen account settings in the game.", nil)
+		webFailure(w, r, "unavailable")
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: "pv_oauth_" + digest(state)[:16], Value: browser, Path: "/oauth/discord/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode, MaxAge: 600})
 	http.Redirect(w, r, p.Discord.Authorization(state, digest(verifier)), http.StatusFound)
 }
 func (p Public) callback(w http.ResponseWriter, r *http.Request) {
+	observability.Operation(r.Context(), "discord_login")
 	state := r.URL.Query().Get("state")
 	cookie, e := r.Cookie("pv_oauth_" + digest(state)[:16])
 	if e != nil {
-		page(w, "Sign in failed", "The browser login context is missing. Start again from the game.", nil)
+		webFailure(w, r, "unavailable")
 		return
 	}
 	var a Attempt
@@ -189,34 +233,52 @@ func (p Public) callback(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if e != nil {
-		page(w, "Sign in failed", "This sign-in request expired or was already used.", nil)
+		webFailure(w, r, "unavailable", a.Locale)
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: cookie.Name, Value: "", Path: "/oauth/discord/", Secure: true, HttpOnly: true, MaxAge: -1, SameSite: http.SameSiteLaxMode})
+	if a.LinkPVID != 0 {
+		observability.Operation(r.Context(), "discord_link")
+	}
 	if r.URL.Query().Get("error") != "" {
-		page(w, "Sign in cancelled", "No account was linked.", map[string]any{"result_code": 1, "action_type": 0, "ret_data": map[string]any{}})
+		webFailure(w, r, "cancelled", a.Locale)
 		return
 	}
 	code := r.URL.Query().Get("code")
 	if code == "" || len(code) > 4096 {
-		page(w, "Sign in failed", "Missing authorization code.", nil)
+		webFailure(w, r, "unavailable", a.Locale)
 		return
 	}
 	user, e := p.Discord.Exchange(r.Context(), code, a.Verifier)
 	if e != nil {
-		page(w, "Sign in failed", "Discord authorization could not be verified. Please try again.", nil)
+		webFailure(w, r, "unavailable", a.Locale)
 		return
 	}
 	identity, e := p.Service.Complete(r.Context(), a, user)
 	if e != nil {
-		page(w, "Sign in unavailable", "The account is frozen, pending deletion, already linked elsewhere, or this linking attempt is no longer valid.", nil)
+		webFailure(w, r, "unavailable", a.Locale)
 		return
 	}
 	// Image failure never prevents account access; an explicit Natara refresh can retry.
 	if p.PhotoClient != nil && identity.Initial && user.Avatar != "" {
 		_ = p.Service.RefreshPhoto(r.Context(), user.ID, user.Avatar, p.PhotoClient)
 	}
-	page(w, "Discord sign in complete", "Return to the game to finish signing in.", map[string]any{"result_code": 1, "action_type": 1, "ret_data": map[string]any{"sns_type": 0, "pvid": identity.PVID, "vs_token": identity.Token, "email": "", "sns_id": user.ID, "sns_email": ""}})
+	payload := map[string]any{"result_code": 1, "action_type": 1, "ret_data": map[string]any{"sns_type": 0, "pvid": identity.PVID, "vs_token": identity.Token, "email": "", "sns_id": user.ID, "sns_email": ""}}
+	// My Info guest linking rotates credentials. Ask the native client to log
+	// out using its existing My Info action instead of retaining stale vs_token.
+	if a.LinkPVID != 0 {
+		payload = map[string]any{"result_code": 1, "action_type": 7, "ret_data": map[string]any{}}
+	}
+	if e = p.newBrowserSession(w, r, identity.PVID, payload, a.Locale); e != nil {
+		webFailure(w, r, "unavailable", a.Locale)
+		return
+	}
+	observability.Outcome(r.Context(), "success")
+	target := webpages.Page(a.Locale, "complete")
+	if a.LinkPVID != 0 {
+		target += "#linked"
+	}
+	http.Redirect(w, r, target, http.StatusSeeOther)
 }
 
 // Complete creates/links atomically, with an exclusive Discord identity and a
@@ -344,7 +406,7 @@ func (s *Service) AccountsApp() string {
 
 // WebToken implements the existing authenticated get_token logical backend.
 // The resulting bearer is single-use, scoped only to proving guest ownership
-// for linking, and cannot be exchanged as a game credential.
+// for authenticated My Info operations, and cannot be exchanged as a game credential.
 func (s *Service) WebToken(ctx context.Context, id uint32, otp string) (string, error) {
 	t, e := token()
 	if e != nil {

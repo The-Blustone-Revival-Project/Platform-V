@@ -13,6 +13,8 @@ services:
     build: .
     image: blustone-platformv:local
     environment:
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      LOG_SUMMARY_INTERVAL: ${LOG_SUMMARY_INTERVAL:-60s}
       LISTEN_ADDR: :8090
       SQLITE_PATH: /data/accounts.db
       STORAGE_KEY_FILE: /run/secrets/accounts_key

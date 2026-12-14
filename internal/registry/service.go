@@ -11,6 +11,9 @@ import (
 	"time"
 )
 
+// Service applies registry permissions and revisions, then projects records into
+// the native client catalog. Record IDs remain stable when disabled or erased;
+// display order, language preference and recommendation are independent policy.
 type Service struct {
 	Repo           Repository
 	Probes         *ProbePolicy
@@ -85,7 +88,7 @@ func (s *Service) Create(ctx context.Context, c Command, f Fields) (Reply, error
 			return nil, err
 		}
 		st.NextID++
-		v.ContactHistory = []ContactRecord{{v.Owner, v.OwnerEmail, c.Now}}
+		v.ContactHistory = []ContactRecord{{v.Owner, c.Now}}
 		st.Servers[v.ID] = v
 		return View(v, c.Now), nil
 	})
@@ -97,7 +100,6 @@ func (s *Service) Update(ctx context.Context, c Command, id int32, p Patch) (Rep
 			return nil, e
 		}
 		oldURL := v.HealthCheckURL
-		oldEmail := v.OwnerEmail
 		p.apply(&v.Fields)
 		if e = v.Fields.validate(s.Probes); e != nil {
 			return nil, e
@@ -110,9 +112,6 @@ func (s *Service) Update(ctx context.Context, c Command, id int32, p Patch) (Rep
 		}
 		if oldURL != v.HealthCheckURL {
 			v.Health = resetHealth(v.Health)
-		}
-		if oldEmail != v.OwnerEmail {
-			v.ContactHistory = append(v.ContactHistory, ContactRecord{v.Owner, v.OwnerEmail, c.Now})
 		}
 		v.UpdatedAt = c.Now
 		st.Servers[id] = v
@@ -154,7 +153,7 @@ func (s *Service) Transfer(ctx context.Context, c Command, id int32, owner strin
 			return nil, fail(422, "invalid_owner", "Recipient must have a Server Owner or PV Owner role")
 		}
 		v.Owner = owner
-		v.ContactHistory = append(v.ContactHistory, ContactRecord{v.Owner, v.OwnerEmail, c.Now})
+		v.ContactHistory = append(v.ContactHistory, ContactRecord{v.Owner, c.Now})
 		v.UpdatedAt = c.Now
 		st.Servers[id] = v
 		return View(v, c.Now), nil

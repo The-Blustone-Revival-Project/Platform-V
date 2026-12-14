@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/mail"
 	"net/url"
 	"slices"
 	"strconv"
@@ -46,7 +45,6 @@ type Fields struct {
 	ResourceVersion     uint64          `json:"resource_version,string"`
 	ResourceDownloadURL string          `json:"resource_download_url"`
 	HealthCheckURL      string          `json:"health_check_url"`
-	OwnerEmail          string          `json:"owner_email"`
 }
 type Patch struct {
 	Languages           *[]string        `json:"languages,omitempty"`
@@ -55,13 +53,9 @@ type Patch struct {
 	ResourceVersion     *uint64          `json:"resource_version,string,omitempty"`
 	ResourceDownloadURL *string          `json:"resource_download_url,omitempty"`
 	HealthCheckURL      *string          `json:"health_check_url,omitempty"`
-	OwnerEmail          *string          `json:"owner_email,omitempty"`
 }
 
 func (p Patch) apply(f *Fields) {
-	if p.OwnerEmail != nil {
-		f.OwnerEmail = *p.OwnerEmail
-	}
 	if p.Languages != nil {
 		f.Languages = *p.Languages
 	}
@@ -94,7 +88,6 @@ type Health struct {
 }
 type ContactRecord struct {
 	DiscordID string    `json:"discord_user_id"`
-	Email     string    `json:"email"`
 	At        time.Time `json:"at"`
 }
 type Server struct {
@@ -206,10 +199,6 @@ func validURL(value string) bool {
 	return e == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && u.RawQuery == "" && u.Fragment == "" && u.Opaque == "" && len(value) <= 2048
 }
 func (f Fields) validate(policy *ProbePolicy) error {
-	a, e := mail.ParseAddress(f.OwnerEmail)
-	if e != nil || a.Address != f.OwnerEmail || strings.ContainsAny(f.OwnerEmail, "\r\n") {
-		return fail(422, "invalid_owner_email", "A request-handling email address is required")
-	}
 	if len(f.Languages) == 0 || len(f.Languages) > 5 || len(f.Localizations) > 5 {
 		return fail(422, "invalid_server", "Specify supported languages and localizations")
 	}

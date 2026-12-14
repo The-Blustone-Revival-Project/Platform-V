@@ -59,3 +59,7 @@ docker compose -f compose.yaml -f compose.platformv.yaml up -d --build
 ```
 
 Add `compose.natara.yaml` and optionally `compose.players.yaml` on the PV command when deploying those features, with their existing required settings. The shared network joins adapters to the private PV `accounts:8090` backend; it does not publish that decoded API on a host port. The transport demo backend remains in its base Compose topology but discovery in this overlay targets PV. Infrastructure still owns public TLS, CDN/firewall routing and load balancing. A CDN can serve a complete static platform-maintenance response, but ordinary online discovery must reflect each request's version and current registry.
+
+## Localized web addresses
+
+Configured `url_list` addresses may contain `{locale}`. GetBaseInfo replaces it per request with `en`, `ko`, `ja`, `zh-CN` or `zh-TW`, mapping native `zh` and `zh-hant` to the last two. The default login/maintenance entries point directly to independent static HTML files. Addresses without the placeholder are preserved, including externally hosted maintenance sites. `pv_url` remains the service origin. Existing query `param_format` values remain compatible; static-page language comes from its path, not runtime rewriting.

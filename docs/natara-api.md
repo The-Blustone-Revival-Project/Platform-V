@@ -1,6 +1,6 @@
 # Natara integration guide
 
-This is the implementation contract for the Natara Discord bot's **server-management** integration with Platform-V. The API and health worker are implemented in this repository. Account linking, Discord OAuth login, player credential revocation, player deletion and player data export are separate future work; these routes do not implement them.
+This is the implementation contract for the Natara Discord bot's **server-management** integration with Platform-V. The API and health worker are implemented in this repository. Player-account operations share the internal listener and are documented separately in [Player services](player-services.md). Discord OAuth and the browser account flow use the separate public web listener.
 
 Machine-readable contract: [natara-openapi.json](natara-openapi.json). Approved policy: [server-registry-decisions.md](server-registry-decisions.md). Do not expose these routes through the public transport adapter.
 
@@ -134,8 +134,7 @@ Content-Type: application/json
   "public_url":"https://classic.example.invalid",
   "resource_version":"202612130001",
   "resource_download_url":"https://resources.example.invalid/classic",
-  "health_check_url":"https://classic.example.invalid/readyz",
-  "owner_email":"owner@example.invalid"
+  "health_check_url":"https://classic.example.invalid/readyz"
 }
 ```
 
@@ -155,7 +154,6 @@ Example response, before health checks have admitted it:
       "resource_version":"202612130001",
       "resource_download_url":"https://resources.example.invalid/classic",
       "health_check_url":"https://classic.example.invalid/readyz",
-  "owner_email":"owner@example.invalid",
       "maintenance_starts_at":null,"crowded":false,"new":false,"new_expires_at":null,
       "health":{"status":"unknown","consecutive_failures":0,"consecutive_successes":0,"checked_at":null},
       "created_at":"2026-12-13T00:00:00Z","updated_at":"2026-12-13T00:00:00Z","disabled":false
@@ -303,12 +301,17 @@ Server responses now use `maintenance_starts_at` rather than the original `manua
 
 ## Player-management iteration
 
-See [Player services](player-services.md) for the player API, which shares the authenticated listener but does not use registry If-Match revisions. Server records now use `disabled`; DELETE disables, and PUT `/servers/{id}/disabled` sets an explicit reversible boolean. Authorized managers can list/read disabled records. Registration requires `owner_email`; it is private and retained with contact history. Catalog/discovery excludes disabled servers. Earlier references to deletion in this guide mean disabling a retained registry record.
+See [Player services](player-services.md) for the player API, which shares the authenticated listener but does not use registry If-Match revisions. Server records now use `disabled`; DELETE disables, and PUT `/servers/{id}/disabled` sets an explicit reversible boolean. Authorized managers can list/read disabled records. Registration does not require an email address. Ownership history records Discord IDs and change times. Catalog/discovery excludes disabled servers. Earlier references to deletion in this guide mean disabling a retained registry record.
 
-Owned server records are included in player exports. Account deletion produces immutable `erased: true` server reservations after removing identifying row fields; these differ from ordinary reversible Disabled. Display-name controls, game validation metadata and partner email previews are described in player-services.md.
+Owned server records are included in player exports. Account deletion produces immutable `erased: true` server reservations after removing identifying row fields; these differ from ordinary reversible Disabled. Display-name controls, game validation metadata and PV-only privacy operations are described in player-services.md.
 
 Game backends should use the separate [game-server validation guide](game-server-validation.md); their validation-only identities do not require Natara management permissions.
 
 ## Notification worker
 
 The durable notification queue, dedicated notifications certificate scope, player consent, claim/ack API and five-minute expiry are implemented. See [Natara notification API](natara-notifications.md). Worker endpoints do not require a Discord actor header. Public-channel broadcasts are separate; all current deliveries are explicitly private DMs.
+
+
+## Signed export delivery
+
+GET players/me/requests/{request_id}/signed-export uses the same manage-scoped mTLS identity and Discord owner checks as plain export retrieval. Save the returned data object as the attachment; see [signature format and verifier](signed-exports.md). A historical unsigned snapshot returns 409 signed_export_unavailable. No import endpoint exists.

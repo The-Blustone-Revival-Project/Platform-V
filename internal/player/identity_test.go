@@ -94,7 +94,7 @@ func TestExportOwnedServersAndDeletionErasesRowsPreservingIDs(t *testing.T) {
 	now := s.now()
 	e := s.Registry.Repo.System(ctx, func(st *registry.State) error {
 		st.Roles["2001"] = registry.ServerOwner
-		st.Servers[4] = registry.Server{ID: 4, Owner: "2001", Fields: registry.Fields{OwnerEmail: "owner@example.invalid", PublicURL: "https://owner.example", ResourceVersion: 77, ResourceDownloadURL: "https://owner.example/pack", HealthCheckURL: "https://owner.example/ready", Languages: []string{"en"}, Localizations: map[string]registry.Text{"en": {Name: "Owner's world"}}}, CreatedAt: now.Add(-time.Hour), ContactHistory: []registry.ContactRecord{{DiscordID: "2001", Email: "owner@example.invalid", At: now}}}
+		st.Servers[4] = registry.Server{ID: 4, Owner: "2001", Fields: registry.Fields{PublicURL: "https://owner.example", ResourceVersion: 77, ResourceDownloadURL: "https://owner.example/pack", HealthCheckURL: "https://owner.example/ready", Languages: []string{"en"}, Localizations: map[string]registry.Text{"en": {Name: "Owner's world"}}}, CreatedAt: now.Add(-time.Hour), ContactHistory: []registry.ContactRecord{{DiscordID: "2001", At: now}}}
 		st.VersionLocations["77"] = "https://owner.example/pack"
 		st.Settings.Preferred["en"] = 4
 		st.NextID = 5
@@ -132,7 +132,7 @@ func TestExportOwnedServersAndDeletionErasesRowsPreservingIDs(t *testing.T) {
 	}
 	after, _ := s.Registry.Repo.Read(ctx)
 	row := after.Servers[4]
-	if !row.Erased || !row.Disabled || row.ID != 4 || row.Owner != "" || row.OwnerEmail != "" || row.PublicURL != "" || len(row.ContactHistory) != 0 || len(row.Localizations) != 0 || after.NextID != 5 {
+	if !row.Erased || !row.Disabled || row.ID != 4 || row.Owner != "" || row.PublicURL != "" || len(row.ContactHistory) != 0 || len(row.Localizations) != 0 || after.NextID != 5 {
 		t.Fatal("owned server not anonymized", row)
 	}
 	if _, ok := after.Settings.Preferred["en"]; ok {
@@ -153,23 +153,5 @@ func TestLastPlatformOwnerNeedsTransferBeforeDeletion(t *testing.T) {
 	s := fixture(t)
 	if e := s.Registry.CanEraseOwner(context.Background(), "1001"); e == nil {
 		t.Fatal("last owner can erase itself")
-	}
-}
-
-func TestNotificationTemplatesArePVIDOnlyAndPreserveLogPolicy(t *testing.T) {
-	for _, kind := range []string{"export", "deletion"} {
-		plain, html, e := RenderNotification(Mail{Kind: kind, PVID: 123456, ServerID: 4, RequestID: "request-fixture"}, "support@example.invalid")
-		if e != nil {
-			t.Fatal(e)
-		}
-		for _, body := range []string{string(plain), string(html)} {
-			if !strings.Contains(body, "123456") || !strings.Contains(body, "retention policy") || !strings.Contains(body, "request-fixture") {
-				t.Fatal("missing notification content")
-			}
-		}
-	}
-	_, _, e := RenderNotification(Mail{Kind: "other"}, "")
-	if e == nil {
-		t.Fatal("unsupported request kind rendered")
 	}
 }

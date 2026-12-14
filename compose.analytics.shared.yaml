@@ -1,0 +1,30 @@
+# Reuse Transport Loki/Grafana; do not combine with compose.analytics.yaml.
+services:
+  accounts:
+    labels: {observability.collect: "true"}
+  alloy:
+    image: grafana/alloy:v1.22.1
+    profiles: [analytics]
+    user: "473:473"
+    group_add: ["${DOCKER_GID:-0}"]
+    command: [run, --disable-reporting, --storage.path=/var/lib/alloy/data, --server.http.listen-addr=0.0.0.0:12345, /etc/alloy/config.alloy]
+    environment:
+      PV_COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME:-blustone-platformv}
+      LOKI_PUSH_URL: http://transport-loki:3100/loki/api/v1/push
+    volumes:
+      - ./analytics/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy-data:/var/lib/alloy/data
+    networks: [shared_monitoring]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    logging: {driver: local, options: {max-size: 10m, max-file: "3"}}
+networks:
+  shared_monitoring:
+    external: true
+    name: ${MONITORING_NETWORK:-blustone-monitoring}
+volumes:
+  alloy-data:

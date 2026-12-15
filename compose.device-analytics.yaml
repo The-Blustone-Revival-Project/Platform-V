@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Optional collection + aggregate-only reporter. No public ports are published.
+services:
+  accounts:
+    environment:
+      DEVICE_ANALYTICS_ENABLED: ${DEVICE_ANALYTICS_ENABLED:-true}
+      DEVICE_ANALYTICS_PERIOD: ${DEVICE_ANALYTICS_PERIOD:-month}
+      DEVICE_ANALYTICS_MINIMUM: ${DEVICE_ANALYTICS_MINIMUM:-20}
+      DEVICE_ANALYTICS_COLLECTION_DIR: /device-analytics/collection
+      DEVICE_ANALYTICS_KEY_DIR: /device-analytics/keys
+      DEVICE_ANALYTICS_REPORT_DIR: /device-analytics/reports
+    volumes:
+      - device-collection:/device-analytics/collection
+      - device-period-keys:/device-analytics/keys
+      - device-reports:/device-analytics/reports
+  device-reports:
+    build:
+      context: .
+      args: {COMMAND: device-reports}
+    image: blustone-device-reports:local
+    environment:
+      DEVICE_REPORTS_FILE: /device-analytics/reports/reports.db
+    volumes:
+      - device-reports:/device-analytics/reports:ro
+    networks: [device_reporting]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    logging: {driver: local, options: {max-size: 10m, max-file: "3"}}
+networks:
+  device_reporting:
+    internal: true
+volumes:
+  device-collection:
+  device-period-keys:
+  device-reports:

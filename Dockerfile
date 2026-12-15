@@ -11,6 +11,9 @@ FROM scratch
 COPY --from=build /service /service
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build --chown=65532:65532 /empty /data
+COPY --from=build --chown=65532:65532 /empty /device-analytics/collection
+COPY --from=build --chown=65532:65532 /empty /device-analytics/keys
+COPY --from=build --chown=65532:65532 /empty /device-analytics/reports
 COPY LICENSE /LICENSE
 USER 65532:65532
 ENTRYPOINT ["/service"]

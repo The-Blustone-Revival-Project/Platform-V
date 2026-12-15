@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Add after compose.analytics.yaml and compose.device-analytics.yaml.
+services:
+  grafana:
+    environment:
+      GF_PLUGINS_PREINSTALL_SYNC: yesoreyeram-infinity-datasource@4.0.0
+    networks: [device_reporting]
+    volumes:
+      - ./analytics/device/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./analytics/device/grafana/dashboards:/var/lib/grafana/device-dashboards:ro

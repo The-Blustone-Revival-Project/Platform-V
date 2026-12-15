@@ -17,7 +17,9 @@
 		format json
 	}
 	# OAuth codes, linking capabilities and browser headers must not reach logs.
-	@private path /oauth/* /web/* /web-api/* /profiles/* /exports/*
+	# Also suppress account/bootstrap paths if infrastructure misroutes them here.
+	# They remain unhandled: this site never proxies decoded account endpoints.
+	@private path /oauth/* /web/* /web-api/* /profiles/* /exports/* /launcher/GetBaseInfo /v2/account/* /account/* /pv_account/*
 	log_skip @private
 	header {
 		-Server

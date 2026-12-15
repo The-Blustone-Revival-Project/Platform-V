@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Use the original Blustone app icon in account-site headers and browser tabs; replace internal Platform-V/PV names with Blustone in all player-facing localized pages.
+
+- Brighten login, completion, export and support pages across all five languages to match the My Info palette, including light browser controls and theme colors.
+
+- Add opt-in, period-scoped device collection at successful account authentication, configurable calendar periods/minimum counts, key/data expiry, immutable aggregate-only reporting and a separate Grafana dashboard.
+
 - Clarify GPL-3.0-only licensing, include the license in the static-web image, and refresh deployment documentation, feature status, navigation and lifecycle comments for publication.
 
 - Add optional Grafana/Loki/Alloy monitoring, a provisioned Platform-V dashboard and a shared-Transport monitoring overlay; retain independent basic Docker logging.

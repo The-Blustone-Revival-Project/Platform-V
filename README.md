@@ -117,6 +117,7 @@ See [initial validation and its boundaries](docs/validation.md) for the native c
 | [Static web hosting](docs/web-hosting.md) | Localized account/maintenance pages, browser authorization and Caddy/CDN deployment. |
 | [Notifications](docs/natara-notifications.md) | Consent, expiring notifications and Natara's claim/ack worker. |
 | [Signed exports](docs/signed-exports.md) | Optional export attestation, keys and offline verification; no import feature. |
+| [Device analytics](docs/device-analytics.md) | Optional period-scoped collection and thresholded device reports. |
 | [Logging and analytics](docs/analytics.md) | Basic Docker logs and optional Grafana/Loki/Alloy monitoring. |
 | [Validation](docs/validation.md) and [client simulation](docs/web-login-simulation.md) | Completed checks and remaining provider/client acceptance. |
 

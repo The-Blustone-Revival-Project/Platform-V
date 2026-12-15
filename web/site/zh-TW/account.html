@@ -1,13 +1,13 @@
 <!doctype html>
-<html lang="zh-TW" class="account-theme"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#edf6ff"><title>我的資訊 · Blustone</title><link rel="icon" href="/site-assets/mark.svg" type="image/svg+xml"><link rel="stylesheet" href="/site-assets/site.css"><link rel="stylesheet" href="/site-assets/account.css"><link rel="stylesheet" href="/site-assets/locale.css"><script src="/site-assets/app.js" defer></script></head>
-<body data-page="account"><a class="skip" href="#main">跳至主要內容</a><div class="shell"><header class="top"><a class="brand" href="/zh-TW/login.html"><img src="/site-assets/mark.svg" alt="" width="36" height="36"><span>BLUSTONE<small>PLATFORM V</small></span></a><a class="quiet" href="/zh-TW/support.html">需要幫忙嗎？ <span aria-hidden="true">↗</span></a></header>
+<html lang="zh-TW" class="account-theme"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#edf6ff"><title>我的資訊 · Blustone</title><link rel="icon" href="/site-assets/blustone-icon.png" type="image/png"><link rel="stylesheet" href="/site-assets/site.css"><link rel="stylesheet" href="/site-assets/account.css"><link rel="stylesheet" href="/site-assets/locale.css"><script src="/site-assets/app.js" defer></script></head>
+<body data-page="account"><a class="skip" href="#main">跳至主要內容</a><div class="shell"><header class="top"><a class="brand" href="/zh-TW/login.html"><img src="/site-assets/blustone-icon.png" alt="" width="36" height="36"><span>BLUSTONE</span></a><a class="quiet" href="/zh-TW/support.html">需要幫忙嗎？ <span aria-hidden="true">↗</span></a></header>
 <nav class="languages" aria-label="顯示語言"><a href="/en/account.html" lang="en">English</a><a href="/ko/account.html" lang="ko">한국어</a><a href="/ja/account.html" lang="ja">日本語</a><a href="/zh-CN/account.html" lang="zh-CN">简体中文</a><a href="/zh-TW/account.html" lang="zh-TW" aria-current="page">繁體中文</a></nav><main id="main"><section class="page-heading"><p class="eyebrow">你的冒險小天地</p><h1>我的資訊<span class="dot">.</span></h1><p class="lede">記下走過的路，迎接更多故事。</p></section><p id="status" class="status" role="status" aria-live="polite">正在讀取帳號資訊…</p>
 <div id="account-content" hidden><section class="card identity"><div id="avatar-fallback" class="avatar">✧</div><img id="avatar" class="avatar" alt="你的頭像" hidden><div><span id="account-kind" class="pill">訪客冒險者</span><h2 id="display-name"></h2><p class="fine">玩家ID <span id="pvid" class="mono"></span></p></div></section>
 <section class="stats" aria-label="冒險統計"><article class="card stat"><span class="stat-label">帳號建立天數</span><strong id="account-age">—</strong><span id="joined-date" class="fine"></span></article><article class="card stat"><span class="stat-label">冒險天數</span><strong id="days-adventuring">—</strong><span class="fine">新的一天，新的冒險。</span></article><article class="card stat"><span class="stat-label">造訪過的世界</span><strong id="world-count">—</strong><span class="fine">不同的世界，同樣屬於你的故事。</span></article></section>
 <div class="columns"><section class="card"><p class="eyebrow">曾經走過的地方</p><h2>你的世界足跡</h2><ol id="world-timeline" class="timeline"></ol><p id="history-note" class="fine"></p></section><section class="card"><p class="eyebrow">很高興再次見到你</p><h2 id="welcome-heading">歡迎你，冒險者。</h2><p id="previous-login" class="muted"></p><p id="discord-anniversary" class="fine"></p><p id="tracking-note" class="fine"></p></section></div>
 <section id="link-card" class="card link-card"><div><p class="eyebrow">讓冒險一直相伴</p><h2>為帳號找到歸屬。</h2><p>將這個訪客帳號連結至Discord，重新安裝後也能登入。你的玩家ID和既有紀錄會保留。</p><p class="fine">連結後，請返回標題畫面，透過Discord重新登入。</p></div><button id="link-discord" class="primary">連結Discord →</button></section>
-<section class="card"><p class="eyebrow">你的帳號，由你決定</p><h2>帳號與資料</h2><p>遊戲進度由各遊戲伺服器獨立保存。Platform-V匯出僅包含帳號資料，不含遊戲資料。</p><div class="actions"><button id="prepare-export" class="secondary">匯出我的PV資料</button><button id="show-delete" class="danger">刪除帳號</button><button id="sign-out" class="quiet-button">結束網頁登入</button></div><div id="export-ready" class="notice" hidden><p>此私人連結的有效期限為5分鐘，僅能使用一次。若遊戲內無法下載，請在一般瀏覽器中開啟。</p><a id="export-link" href="/zh-TW/export.html">開啟資料下載頁面</a><button id="copy-export" class="quiet-button">複製私人連結</button><input id="export-url" readonly aria-label="私人下載連結"><p class="fine">請勿分享此連結。在有效期限內，任何持有此連結的人都能下載這份PV資料。</p></div></section>
-<section id="delete-panel" class="card destructive" hidden><p class="eyebrow">此操作無法復原</p><h2>確定要刪除這個帳號嗎？</h2><p>這會刪除PV帳號及認證資訊，並提交其餘PV清理作業。你擁有的伺服器紀錄將移除個人識別資料，但保留ID。遊戲伺服器的資料獨立保存，不會透過此操作刪除。日誌依其保存政策處理。</p><label for="confirm-pvid">請輸入玩家ID以確認</label><input id="confirm-pvid" inputmode="numeric" autocomplete="off"><div class="actions"><button id="confirm-delete" class="danger">永久刪除帳號</button><button id="cancel-delete" class="secondary">保留我的帳號</button></div></section></div></main><footer><span>一個帳號，無數段冒險。</span><a href="/zh-TW/support.html">帳號協助</a></footer></div><noscript><p class="notice">帳號操作需要啟用JavaScript。 <a href="/zh-TW/maintenance.html">維護公告頁面</a>也可以單獨瀏覽。</p></noscript>
+<section class="card"><p class="eyebrow">你的帳號，由你決定</p><h2>帳號與資料</h2><p>遊戲進度由各遊戲伺服器獨立保存。Blustone匯出僅包含帳號資料，不含遊戲資料。</p><div class="actions"><button id="prepare-export" class="secondary">匯出我的Blustone資料</button><button id="show-delete" class="danger">刪除帳號</button><button id="sign-out" class="quiet-button">結束網頁登入</button></div><div id="export-ready" class="notice" hidden><p>此私人連結的有效期限為5分鐘，僅能使用一次。若遊戲內無法下載，請在一般瀏覽器中開啟。</p><a id="export-link" href="/zh-TW/export.html">開啟資料下載頁面</a><button id="copy-export" class="quiet-button">複製私人連結</button><input id="export-url" readonly aria-label="私人下載連結"><p class="fine">請勿分享此連結。在有效期限內，任何持有此連結的人都能下載這份Blustone資料。</p></div></section>
+<section id="delete-panel" class="card destructive" hidden><p class="eyebrow">此操作無法復原</p><h2>確定要刪除這個帳號嗎？</h2><p>這會刪除Blustone帳號及認證資訊，並提交其餘Blustone清理作業。你擁有的伺服器紀錄將移除個人識別資料，但保留ID。遊戲伺服器的資料獨立保存，不會透過此操作刪除。日誌依其保存政策處理。</p><label for="confirm-pvid">請輸入玩家ID以確認</label><input id="confirm-pvid" inputmode="numeric" autocomplete="off"><div class="actions"><button id="confirm-delete" class="danger">永久刪除帳號</button><button id="cancel-delete" class="secondary">保留我的帳號</button></div></section></div></main><footer><span>一個帳號，無數段冒險。</span><a href="/zh-TW/support.html">帳號協助</a></footer></div><noscript><p class="notice">帳號操作需要啟用JavaScript。 <a href="/zh-TW/maintenance.html">維護公告頁面</a>也可以單獨瀏覽。</p></noscript>
 <!-- Runtime states belong to this page, not a global translation dictionary. -->
 <template id="page-messages">
   <span data-message="missing_date">尚無紀錄</span>
@@ -15,7 +15,7 @@
   <span data-message="csrf_required">請重新開啟「我的資訊」後再試。</span>
   <span data-message="origin_required">請透過已設定的帳號網站開啟此頁面。</span>
   <span data-message="operation_unavailable">此操作或下載連結已過期，或已經使用。</span>
-  <span data-message="transfer_platform_ownership_first">刪除最後一位PV擁有者的帳號前，請先移轉平台擁有權。</span>
+  <span data-message="transfer_platform_ownership_first">刪除最後一位Blustone擁有者的帳號前，請先移轉平台擁有權。</span>
   <span data-message="invalid_request">請檢查確認資料後再試。</span>
   <span data-message="service_unavailable">帳號服務暫時無法使用，請稍後再試。</span>
   <span data-message="generic_error">無法完成要求，請再試一次。</span>
@@ -30,7 +30,7 @@
   <span data-message="world">世界{id}</span>
   <span data-message="first_visit">首次造訪：{date}</span>
   <span data-message="no_worlds">第一個世界正等著你。</span>
-  <span data-message="history_complete">這裡記錄了帳號建立以來的PV世界造訪情形。</span>
+  <span data-message="history_complete">這裡記錄了帳號建立以來的Blustone世界造訪情形。</span>
   <span data-message="history_incomplete">這裡顯示現有的造訪紀錄，更早的歷史可能不完整。</span>
   <span data-message="welcome_back">歡迎回來。</span>
   <span data-message="welcome_first">歡迎你，冒險者。</span>
@@ -44,11 +44,11 @@
   <span data-message="routing_error">網站設定有誤，請聯絡服務營運者。</span>
   <span data-message="authorization_error">無法驗證登入網址。</span>
   <span data-message="export_destination_error">無法驗證下載網址。</span>
-  <span data-message="export_ready">PV資料已準備好。私人下載連結僅能使用一次。</span>
+  <span data-message="export_ready">Blustone資料已準備好。私人下載連結僅能使用一次。</span>
   <span data-message="link_copied">已複製私人連結。</span>
   <span data-message="link_copy_manual">請選取並複製上方的私人連結。</span>
   <span data-message="confirm_error">請正確輸入玩家ID以確認刪除。</span>
-  <span data-message="account_deleted">PV帳號已刪除，請返回遊戲標題畫面。此操作不會刪除獨立保管的遊戲伺服器資料。</span>
+  <span data-message="account_deleted">Blustone帳號已刪除，請返回遊戲標題畫面。此操作不會刪除獨立保管的遊戲伺服器資料。</span>
   <span data-message="web_closed">網頁登入已結束，可以返回遊戲了。</span>
   <span data-message="completion_cancelled_title">已取消登入。</span>
   <span data-message="completion_error_title">請再試一次。</span>

@@ -67,6 +67,17 @@ func main() {
 		os.Exit(1)
 	}
 	h := httpapi.Handler{Service: accounts.Service{Repo: store, OTPTTL: otpTTL}, Config: config, Log: log}
+	deviceAnalytics, err := deviceAnalyticsRuntime()
+	if err != nil {
+		log.Error("configuration_error", "code", "device_analytics")
+		os.Exit(1)
+	}
+	if deviceAnalytics != nil {
+		defer deviceAnalytics.Close()
+		if os.Getenv("DEVICE_ANALYTICS_ENABLED") == "true" {
+			h.DeviceObservation = deviceAnalytics.Enqueue
+		}
+	}
 	server := &http.Server{Addr: env("LISTEN_ADDR", ":8090"), Handler: h, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
 	cert, keyFile, ca := os.Getenv("TLS_CERT_FILE"), os.Getenv("TLS_KEY_FILE"), os.Getenv("TLS_CLIENT_CA_FILE")
 	if cert != "" || keyFile != "" || ca != "" {
@@ -84,6 +95,11 @@ func main() {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	var analyticsDone chan struct{}
+	if deviceAnalytics != nil {
+		analyticsDone = make(chan struct{})
+		go func() { defer close(analyticsDone); deviceAnalytics.Run(ctx, log) }()
+	}
 	reg, management, closeRegistry, err := registryRuntime(log)
 	if err != nil {
 		log.Error("configuration_error", "code", "natara_registry")
@@ -216,6 +232,9 @@ func main() {
 		}
 	}
 	log.Info("service_stopped")
+	if analyticsDone != nil {
+		<-analyticsDone
+	}
 	if failed {
 		closeRegistry()
 		_ = store.Close()

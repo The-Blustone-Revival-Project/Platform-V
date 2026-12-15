@@ -58,6 +58,8 @@ type Handler struct {
 	LoginDenied  func(context.Context, int32, uint32, string) error
 	WebOrigin    string
 	SNSList      func(context.Context, uint32) (map[string]string, error)
+	// DeviceObservation intentionally receives no account identity or credentials.
+	DeviceObservation func(context.Context, string, string) error
 }
 
 func (h Handler) server(ctx context.Context, id int32) (Server, bool, error) {
@@ -244,6 +246,14 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		data["sns_list"] = sns
+	}
+	if h.DeviceObservation != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), 200*time.Millisecond)
+		err := h.DeviceObservation(ctx, r.PostForm.Get("device_id"), r.PostForm.Get("extra_data"))
+		cancel()
+		if err != nil {
+			h.Log.Warn("device_analytics_collection_failed")
+		}
 	}
 	reply(w, code, data)
 }

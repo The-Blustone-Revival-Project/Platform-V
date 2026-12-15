@@ -1,0 +1,9 @@
+apiVersion: 1
+datasources:
+  - name: PV Device Aggregates
+    uid: platformv-device-aggregates
+    type: yesoreyeram-infinity-datasource
+    access: proxy
+    editable: false
+    jsonData:
+      allowedHosts: [http://device-reports:8093]

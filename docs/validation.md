@@ -162,3 +162,44 @@ Discord-provider acceptance, gameplay or long-duration log-retention enforcement
 ## Publication clarity and licensing review (2026-12-15)
 
 Confirmed the complete GPLv3 license and GPL-3.0-only headers on all 56 Go files. The README now states the license scope and points to dependency/asset notices; the static-web image also includes `/LICENSE`. Refreshed stale feature/deployment descriptions, removed residual mail-worker references, clarified transaction/deletion boundaries, and repaired legacy text encoding. All 21 Markdown documents passed local file-link checks, and source text passed strict UTF-8 decoding. `go test ./...`, `go vet ./...`, the static-web Docker build and the in-image license check passed. This pass changes documentation, comments, formatting and license packaging.
+
+## Period-scoped device analytics (2026-12-15)
+
+Full Go tests and vet pass. Linux race tests passed for the collector, account HTTP layer and runtime configuration. Tests exercise identifier deduplication, encrypted observations, whole-calendar startup gating, configurable thresholds, all-or-nothing breakdown suppression, independent period keys, expiry/disable cleanup, reporting failures, corrupt records, restart recovery, immutable policy snapshots, schedule changes, read-only API access, bounded asynchronous collection and stale queued observations. A discovery-specific debug-log regression covers successful forms and rejected query inputs.
+
+Built and ran the account and aggregate-reporter Docker images with standalone Grafana/Infinity 4.0.0 in an isolated QA project. Before publication, the API and all five Grafana queries returned zero rows/points. An opt-in Go test generated three completed synthetic periods with 40 observed identifiers each; the reporter and dashboard returned exactly 21 approved category datapoints with the expected timestamps/counts. Chromium rendered the dashboard without page errors. Reporter mounts were verified read-only and contained no collection/key volumes. Query attempts to lower minimums or access collection records were rejected. Live synthetic registration, vs_token login and credential denial passed, with device/credential canaries absent from Docker logs. No original client/device records were used.
+
+The Caddy configuration validates with defensive access-log suppression for misrouted bootstrap/account paths. These checks do not establish formal anonymity or long-duration production coverage. Collection remains opt-in, and operator disclosure, retention/backups and infrastructure logging responsibilities are documented in device-analytics.md.
+
+## Real Discord OAuth inside BlueStacks — 2026-12-16
+
+The separate installed `com.vshower.prd_sr.pvaccountlab` client loaded the temporary Azure HTTPS login site in its embedded WebView (Chrome 103). The user completed real Discord authentication and consent, then selected Return to game. The native WebView closed and the client submitted `/v2/account/Login` through the real shared-key transport. The private observer recorded only credential-field presence and provider type 0; PVID/vs_token were both present. No credential values were logged by that observer.
+
+This run deliberately stopped at native handoff: the observer returned code 3 instead of forwarding credentials to the live account service. The adapter recorded an authenticated request and protected response; the client displayed Session has expired / Error 2005 PV_ACCOUNT_INVALID_ACCOUNT. That screen is the controlled rejection, not evidence that Discord issued an invalid token. The run establishes real embedded OAuth and native credential submission; it does not establish live backend credential acceptance, OTP issuance or gameplay. Exact credential equality was not asserted by the presence-only observer.
+
+Private evidence: `.tools/discord-live/native_lab.py`, `run-e7tw249p/events.jsonl`, and the adapter log. The lab uses loopback services and test-owned ADB reverse mappings. The original game installation and recovered account data were not modified. The temporary Azure site remains a separate paid test deployment; full native backend acceptance requires connecting its account service and admitting a test world.
+
+## Live PV acceptance of embedded Discord credentials — 2026-12-16
+
+Completed the follow-up with the same disposable BlueStacks account-test client and real Discord identity. A pinned SSH tunnel connected the local fixture to the isolated Azure PV native listener; a loopback-only Go proxy negotiated the required hybrid mTLS with the existing test adapter identity. No decoded account endpoint was exposed publicly. A temporary registry world (ID 1) was admitted after two successful mTLS health checks against the test account service readiness endpoint. This is an account-test readiness substitute, not a functioning game world's health test.
+
+The observer forwarded the native Login form to the actual deployed PV service, mapping fixture world ID 30 to test registry ID 1. PV returned `result_code:1`; returned PVID matched the submitted PVID and a nonempty OTP was issued. The real transport adapter returned a protected success response, and the native client advanced to data loading. A synthetic invalid-credential control against the same private route returned code 3. Observer evidence contains only success/presence/equality booleans, provider 0 and route names, without credential values.
+
+After backend validation the fixture rewrote only game-routing/resource fields (server URL to loopback, selected ID back to 30, resource version to 0 and removal of the CDN entry), keeping all subsequent activity inside the non-gameplay fixture. The latest observed follow-up was `/pv_tracker/MarkAP`, deliberately answered with authenticated code 3. The screen remained at Downloading data: 99%. That position is outside the completed OAuth/account acceptance boundary; the precise loading dependency was not traced. No game backend, resource update or gameplay success is asserted, and OTP validation by a game service was not exercised.
+
+Private evidence: `.tools/discord-live/run-syw5mtv_/events.jsonl`, adapter log, `native_lab.py` and `native-proxy.go`. This supersedes the previous run's remaining live credential acceptance/OTP-issuance gap, while retaining its controlled-stop evidence. The temporary Azure deployment remains running for further user-directed testing.
+
+## Temporary OAuth apparatus closeout — 2026-12-16
+
+At the user's request, stopped the loopback native fixture and its child account/transport/session processes, private hybrid-mTLS proxy and pinned SSH forwarding session. Verified no test listeners remained on ports 8080, 18081–18083, 18443, 19090–19091 and 19094–19096. BlueStacks was already closed; ADB reconnect cleared its offline transport and no devices remained, so the test reverse mappings no longer had a live transport. No original game data was cleared.
+
+Removed the isolated `pv-discord-live` Docker containers, network and disposable data volume. Retained ignored local evidence/tooling and the separately configured Discord application. Requested deletion of the dedicated Azure resource group `blustone-pv-oauth-test-20261216`, including test account databases, VM, disk and networking. The retired Azure callback must be removed from the Discord application's allowed Redirects before the public DNS name can be reused by another tenant. Do not reuse the retired deployment URLs.
+Azure resource group absence was subsequently confirmed with `az group exists` returning false; teardown completed.
+
+## Shared bright account palette — 2026-12-16
+
+Updated the shared account stylesheet and browser theme colors for login, completion, export and support, including localized and legacy entry documents. My Info retains its specialized light accents. Rendered all five account page types in all five languages at 390px and 1280px (50 static renders, JavaScript disabled): HTTP 200, light native-control scheme and no horizontal overflow. Visually inspected phone login and desktop completion screenshots. This styling-only check does not repeat OAuth acceptance. Private screenshots and results: `.tools/web-preview/bright-*`.
+
+## Player-facing account-site branding — 2026-12-16
+
+Removed Platform-V/PV labels from static player-facing text in all five locales and legacy entry documents, preserving account-versus-game-data scope explanations. Replaced the diamond header/favicon references with the supplied original 512px Blustone app icon and recorded artwork provenance separately from software licensing. Verified 50 desktop/mobile localized renders, header labels, successful icon decoding at its original dimensions, light color scheme and no horizontal overflow. Visually inspected the phone login header. Private evidence: `.tools/web-preview/branding-*`.

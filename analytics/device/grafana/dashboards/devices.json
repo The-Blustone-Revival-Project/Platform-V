@@ -1,0 +1,421 @@
+{
+  "uid": "blustone-device-aggregates",
+  "title": "Blustone Device Aggregates",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "refresh": "1h",
+  "timezone": "utc",
+  "time": {
+    "from": "now-1y",
+    "to": "now"
+  },
+  "tags": [
+    "blustone",
+    "privacy",
+    "devices"
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "devices",
+        "label": "Released aggregate datasource",
+        "type": "datasource",
+        "query": "yesoreyeram-infinity-datasource",
+        "current": {
+          "text": "PV Device Aggregates",
+          "value": "platformv-device-aggregates"
+        },
+        "refresh": 1,
+        "options": []
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Operating system",
+      "type": "timeseries",
+      "description": "One released point per category and completed period. Suppressed breakdowns have no data, not zero.",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "${devices}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "${devices}"
+          },
+          "type": "json",
+          "source": "url",
+          "url": "http://device-reports:8093/reports",
+          "url_options": {
+            "method": "GET"
+          },
+          "parser": "backend",
+          "format": "timeseries",
+          "root_selector": "$append([], $[dimension = 'os_family'])",
+          "columns": [
+            {
+              "selector": "period_end",
+              "text": "Time",
+              "type": "timestamp"
+            },
+            {
+              "selector": "category",
+              "text": "Category",
+              "type": "string"
+            },
+            {
+              "selector": "count",
+              "text": "Devices",
+              "type": "number"
+            }
+          ]
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "min": 0,
+          "custom": {
+            "drawStyle": "points",
+            "showPoints": "always",
+            "pointSize": 7,
+            "lineWidth": 0
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "title": "Device manufacturer",
+      "type": "timeseries",
+      "description": "One released point per category and completed period. Suppressed breakdowns have no data, not zero.",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "${devices}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "${devices}"
+          },
+          "type": "json",
+          "source": "url",
+          "url": "http://device-reports:8093/reports",
+          "url_options": {
+            "method": "GET"
+          },
+          "parser": "backend",
+          "format": "timeseries",
+          "root_selector": "$append([], $[dimension = 'manufacturer'])",
+          "columns": [
+            {
+              "selector": "period_end",
+              "text": "Time",
+              "type": "timestamp"
+            },
+            {
+              "selector": "category",
+              "text": "Category",
+              "type": "string"
+            },
+            {
+              "selector": "count",
+              "text": "Devices",
+              "type": "number"
+            }
+          ]
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "min": 0,
+          "custom": {
+            "drawStyle": "points",
+            "showPoints": "always",
+            "pointSize": 7,
+            "lineWidth": 0
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "title": "Client language",
+      "type": "timeseries",
+      "description": "One released point per category and completed period. Suppressed breakdowns have no data, not zero.",
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "${devices}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "${devices}"
+          },
+          "type": "json",
+          "source": "url",
+          "url": "http://device-reports:8093/reports",
+          "url_options": {
+            "method": "GET"
+          },
+          "parser": "backend",
+          "format": "timeseries",
+          "root_selector": "$append([], $[dimension = 'language'])",
+          "columns": [
+            {
+              "selector": "period_end",
+              "text": "Time",
+              "type": "timestamp"
+            },
+            {
+              "selector": "category",
+              "text": "Category",
+              "type": "string"
+            },
+            {
+              "selector": "count",
+              "text": "Devices",
+              "type": "number"
+            }
+          ]
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "min": 0,
+          "custom": {
+            "drawStyle": "points",
+            "showPoints": "always",
+            "pointSize": 7,
+            "lineWidth": 0
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "title": "Screen size",
+      "type": "timeseries",
+      "description": "One released point per category and completed period. Suppressed breakdowns have no data, not zero.",
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "${devices}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "${devices}"
+          },
+          "type": "json",
+          "source": "url",
+          "url": "http://device-reports:8093/reports",
+          "url_options": {
+            "method": "GET"
+          },
+          "parser": "backend",
+          "format": "timeseries",
+          "root_selector": "$append([], $[dimension = 'screen'])",
+          "columns": [
+            {
+              "selector": "period_end",
+              "text": "Time",
+              "type": "timestamp"
+            },
+            {
+              "selector": "category",
+              "text": "Category",
+              "type": "string"
+            },
+            {
+              "selector": "count",
+              "text": "Devices",
+              "type": "number"
+            }
+          ]
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "min": 0,
+          "custom": {
+            "drawStyle": "points",
+            "showPoints": "always",
+            "pointSize": 7,
+            "lineWidth": 0
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "title": "Network connection",
+      "type": "timeseries",
+      "description": "One released point per category and completed period. Suppressed breakdowns have no data, not zero.",
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "${devices}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "${devices}"
+          },
+          "type": "json",
+          "source": "url",
+          "url": "http://device-reports:8093/reports",
+          "url_options": {
+            "method": "GET"
+          },
+          "parser": "backend",
+          "format": "timeseries",
+          "root_selector": "$append([], $[dimension = 'network'])",
+          "columns": [
+            {
+              "selector": "period_end",
+              "text": "Time",
+              "type": "timestamp"
+            },
+            {
+              "selector": "category",
+              "text": "Category",
+              "type": "string"
+            },
+            {
+              "selector": "count",
+              "text": "Devices",
+              "type": "number"
+            }
+          ]
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "min": 0,
+          "custom": {
+            "drawStyle": "points",
+            "showPoints": "always",
+            "pointSize": 7,
+            "lineWidth": 0
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "title": "Reading this dashboard",
+      "type": "text",
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "Only completed, released aggregates are available. The datasource has no access to device records, identifiers or keys.\n\nBlank panels mean no released data, possibly because a category was too small. Counts are observed device identifiers, not verified people or physical devices. Dashboard settings cannot lower the threshold. Operational diagnostics remain on the separate PV dashboard."
+      }
+    }
+  ]
+}

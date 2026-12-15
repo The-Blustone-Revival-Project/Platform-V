@@ -187,6 +187,13 @@ available. Loki outages, collector restarts or exhausted disks can lose logs;
 this is diagnostic storage, not a guaranteed delivery or audit system. Avoid
 `docker compose down -v` on the PV project: it also deletes account volumes.
 
+## Optional device analytics
+
+[Device analytics](device-analytics.md) implements separate pseudonymised collection,
+configurable completed reporting periods/minimum counts, and a read-only aggregate
+reporter/dashboard. It never writes device observations to Loki. Operational
+request/error diagnostics remain available in real time.
+
 ## Component licensing
 
 Repository-authored monitoring configuration/dashboard code uses GPL-3.0-only,

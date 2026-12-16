@@ -6,6 +6,7 @@ package httpapi
 
 import (
 	"blustone-platformv/internal/accounts"
+	"blustone-platformv/internal/nicknames"
 	"blustone-platformv/internal/observability"
 	"context"
 	"encoding/json"
@@ -29,8 +30,10 @@ type Server struct {
 }
 type Config struct {
 	AppCode           string   `json:"app_code"`
+	DefaultProfileURL string   `json:"-"`
 	Servers           []Server `json:"servers"`
-	NicknameConfirmed bool     `json:"nickname_confirmed"`
+	// Deprecated: accepted for config compatibility, ignored in favor of per-account claims.
+	NicknameConfirmed bool `json:"nickname_confirmed"`
 }
 
 func (c Config) Validate() error {
@@ -60,6 +63,9 @@ type Handler struct {
 	SNSList      func(context.Context, uint32) (map[string]string, error)
 	// DeviceObservation intentionally receives no account identity or credentials.
 	DeviceObservation func(context.Context, string, string) error
+	Nicknames         *nicknames.Policy
+	ConfirmName       func(context.Context, string, uint32, string, string, *nicknames.Policy, time.Time) (string, error)
+	NameConfirmed     func(context.Context, uint32) (bool, error)
 }
 
 func (h Handler) server(ctx context.Context, id int32) (Server, bool, error) {
@@ -112,7 +118,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		observability.Result(r.Context(), code)
 		h.Log.Info("account_request", "route", route, "request_id", safeRequestID(r.Header.Get("X-Request-ID")), "result_code", code, "duration_ms", time.Since(start).Milliseconds())
 	}()
-	if r.URL.Path != "/v2/account/RegisterGuest" && r.URL.Path != "/v2/account/Login" {
+	if r.URL.Path != "/v2/account/RegisterGuest" && r.URL.Path != "/v2/account/Login" && r.URL.Path != "/account/ConfirmNickname" {
 		w.WriteHeader(404)
 		return
 	}
@@ -151,6 +157,39 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.PostForm.Get("app_code") != h.Config.AppCode || r.PostForm.Get("app_ver") == "" || r.PostForm.Get("platform") != "1" {
 		fail(2)
+		return
+	}
+	if route == "/account/ConfirmNickname" {
+		id, e := strconv.ParseUint(r.PostForm.Get("pvid"), 10, 32)
+		if e != nil || id == 0 || r.PostForm.Get("otp") == "" || len(r.PostForm.Get("otp")) > 255 {
+			fail(3)
+			return
+		}
+		if h.ConfirmName == nil || h.Nicknames == nil {
+			fail(14)
+			return
+		}
+		name, e := h.ConfirmName(r.Context(), h.Config.AppCode, uint32(id), r.PostForm.Get("otp"), r.PostForm.Get("nick_name"), h.Nicknames, time.Now().UTC())
+		if e != nil {
+			switch {
+			case errors.Is(e, accounts.ErrCredentials), errors.Is(e, accounts.ErrFrozen):
+				code = 3
+			case errors.Is(e, nicknames.ErrTaken):
+				code = 2017
+			case errors.Is(e, nicknames.ErrConfirmed):
+				code = 2027
+			case errors.Is(e, nicknames.ErrLength):
+				code = 2012
+			case errors.Is(e, nicknames.ErrInvalid), errors.Is(e, nicknames.ErrBlocked), errors.Is(e, nicknames.ErrReserved):
+				code = 2011
+			default:
+				code = 14
+			}
+			reply(w, code, map[string]any{})
+			return
+		}
+		code = 1
+		reply(w, code, map[string]string{"nick_name": name})
 		return
 	}
 	// Only echo an unambiguous uint32 identity submitted for login. No lookup,
@@ -209,7 +248,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pvid = uint64(result.Account.PVID)
-	profile := ""
+	profile := h.Config.DefaultProfileURL
 	if h.ProfileURL != nil {
 		profile, err = h.ProfileURL(r.Context(), result.Account.PVID)
 		if err != nil {
@@ -218,10 +257,20 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if profile == "" {
+		profile = h.Config.DefaultProfileURL
+	}
 	code = 1
 	confirmed := 0
-	if h.Config.NicknameConfirmed {
-		confirmed = 1
+	if h.NameConfirmed != nil {
+		named, e := h.NameConfirmed(r.Context(), result.Account.PVID)
+		if e != nil {
+			fail(14)
+			return
+		}
+		if named {
+			confirmed = 1
+		}
 	}
 	// These are the fields consumed by the native account parser. Empty optional
 	// values are deliberate; this service does not invent a game inventory.

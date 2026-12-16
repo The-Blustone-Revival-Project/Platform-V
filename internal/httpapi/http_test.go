@@ -24,7 +24,7 @@ func TestRegistrationLoginFormsAndCredentialRedaction(t *testing.T) {
 	}
 	defer s.Close()
 	var logs bytes.Buffer
-	h := Handler{Service: accounts.Service{Repo: s}, Config: Config{AppCode: "_SR", Servers: []Server{{ID: 1, PublicURL: "http://game.invalid", ResourceVersion: 77}}}, Log: slog.New(slog.NewJSONHandler(&logs, nil))}
+	h := Handler{Service: accounts.Service{Repo: s}, Config: Config{AppCode: "_SR", DefaultProfileURL: "https://accounts.invalid/profiles/default-v1.png", Servers: []Server{{ID: 1, PublicURL: "http://game.invalid", ResourceVersion: 77}}}, Log: slog.New(slog.NewJSONHandler(&logs, nil))}
 	post := func(path string, form url.Values) map[string]any {
 		r := httptest.NewRequest("POST", path, strings.NewReader(form.Encode()))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -42,6 +42,9 @@ func TestRegistrationLoginFormsAndCredentialRedaction(t *testing.T) {
 		t.Fatal(registered)
 	}
 	data := registered["ret_data"].(map[string]any)
+	if data["profile_url"] != "https://accounts.invalid/profiles/default-v1.png" {
+		t.Fatal("guest default photo omitted")
+	}
 	if data["new_res_ver"] != float64(77) {
 		t.Fatal("registration lost selected world resource version")
 	}

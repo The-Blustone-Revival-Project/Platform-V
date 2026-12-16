@@ -1,0 +1,41 @@
+{
+  "repository": "https://github.com/coffee-and-fun/google-profanity-words",
+  "commit": "0ae3460863120bc671361b9403cc65d5f2075b89",
+  "license": "MIT",
+  "files": {
+    "LICENSE": {
+      "sha256": "97dff83e870287e40743494cff542d698e8121f2e09066d7af091e6c67503238",
+      "bytes": 1091
+    },
+    "data/ar.txt": {
+      "sha256": "aabed7cb3027c330b948fb8e3b216a9a3a51efd721f507f02471348f7b6437f5",
+      "bytes": 264,
+      "nonempty_lines": 24
+    },
+    "data/en.txt": {
+      "sha256": "ea16a22f12b4fb9d32747b8fc7af21b90ce59df7313f6275ce1ef17d746b0dfe",
+      "bytes": 8406,
+      "nonempty_lines": 962
+    },
+    "data/es.txt": {
+      "sha256": "e8d45a5b3cb6b312e64d632a11f910e0202db80d95d27e4983d9e261b3d81c59",
+      "bytes": 5867,
+      "nonempty_lines": 564
+    },
+    "data/fr.txt": {
+      "sha256": "3fcad1e07e467f660e4d061771573c44e6a6d234973a5de05485d115d30e2547",
+      "bytes": 210,
+      "nonempty_lines": 24
+    },
+    "data/ga.txt": {
+      "sha256": "6e739aab62cac19403b8896431a026628d95379521f5fbfab5eab84651c06e31",
+      "bytes": 136,
+      "nonempty_lines": 16
+    },
+    "data/zh.txt": {
+      "sha256": "66f8f2ede8fc4b50cd6498409538239c43053a25ca245f155881f8dfc5933bc6",
+      "bytes": 222,
+      "nonempty_lines": 30
+    }
+  }
+}

@@ -2,10 +2,12 @@
 package player
 
 import (
+	"blustone-platformv/internal/avatar"
 	"context"
 	"database/sql"
 	"errors"
 	"image"
+	"strconv"
 
 	_ "image/gif"
 	_ "image/jpeg"
@@ -26,30 +28,35 @@ var photoPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43}\.png$`)
 // redirects and credentials are not accepted. Static PNG avoids animated-image
 // dependencies in the old native image loader and strips source metadata.
 func (s *Service) RefreshPhoto(ctx context.Context, actor, hash string, client *http.Client) error {
-	if hash == "" {
-		return s.change(ctx, func(st *State, _ *sql.Tx) error {
-			v, ok := st.Links[actor]
-			if !ok {
-				return ErrNotLinked
-			}
-			v.Photo = ""
-			v.AvatarHash = ""
-			v.PhotoRevision++
-			st.Links[actor] = v
-			return nil
-		})
-	}
-	if !validActor(actor) || !avatarPattern.MatchString(hash) {
+	if !validActor(actor) || (hash != "" && !avatarPattern.MatchString(hash)) {
 		return errors.New("invalid_avatar")
 	}
 	identity, e := s.Linked(ctx, actor)
 	if e != nil {
 		return e
 	}
-	if identity.AvatarHash == hash && identity.Photo != "" {
-		return nil
+	if hash != "" && identity.AvatarHash == hash && photoPattern.MatchString(identity.Photo) {
+		if info, err := os.Stat(filepath.Join(s.PhotoDir, identity.Photo)); err == nil && info.Mode().IsRegular() {
+			return nil
+		}
 	}
-	req, e := http.NewRequestWithContext(ctx, "GET", "https://cdn.discordapp.com/avatars/"+actor+"/"+hash+".png?size=256", nil)
+	remote := "https://cdn.discordapp.com/avatars/" + actor + "/" + hash + ".png?size=256"
+	if hash == "" {
+		id, _ := strconv.ParseUint(actor, 10, 64)
+		index := (id >> 22) % 6
+		if identity.DiscordDiscriminator != "" && identity.DiscordDiscriminator != "0" {
+			d, err := strconv.ParseUint(identity.DiscordDiscriminator, 10, 16)
+			if err != nil || d > 9999 {
+				return errors.New("invalid_avatar")
+			}
+			index = d % 5
+		}
+		remote = "https://cdn.discordapp.com/embed/avatars/" + strconv.FormatUint(index, 10) + ".png"
+	}
+	if client == nil {
+		return errors.New("avatar_unavailable")
+	}
+	req, e := http.NewRequestWithContext(ctx, "GET", remote, nil)
 	if e != nil {
 		return e
 	}
@@ -142,6 +149,10 @@ func (s *Service) RefreshPhoto(ctx context.Context, actor, hash string, client *
 	return e
 }
 func (s *Service) ServePhoto(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == avatar.Path {
+		avatar.Serve(w, r)
+		return
+	}
 	if r.Method != "GET" && r.Method != "HEAD" {
 		w.WriteHeader(405)
 		return
@@ -167,6 +178,11 @@ func (s *Service) ServePhoto(w http.ResponseWriter, r *http.Request) {
 	}
 	if !active {
 		http.NotFound(w, r)
+		return
+	}
+	if info, err := os.Stat(filepath.Join(s.PhotoDir, name)); err != nil || !info.Mode().IsRegular() {
+		// An unavailable copied photo still renders an image; refresh can repair it.
+		avatar.Serve(w, r)
 		return
 	}
 	w.Header().Set("Content-Type", "image/png")
@@ -209,4 +225,12 @@ func (s *Service) CleanPhotos(ctx context.Context) error {
 		}
 		return nil
 	})
+}
+
+// profileURL is the shared projection used by native, browser and private APIs.
+func (s *Service) profileURL(v Identity) string {
+	if v.Photo != "" {
+		return s.PublicURL + "/profiles/" + v.Photo
+	}
+	return s.PublicURL + avatar.Path
 }

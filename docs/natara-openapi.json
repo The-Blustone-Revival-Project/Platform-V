@@ -2938,7 +2938,7 @@
     },
     "/internal/natara/v1/players/me/display-name": {
       "put": {
-        "summary": "Set a display-name override or reset to Discord",
+        "summary": "Assign nickname with normal content filtering (legacy route)",
         "description": "Own linked Discord identity, or own retained requests after deletion. No registry If-Match header. See player-services.md.",
         "security": [
           {
@@ -2979,12 +2979,20 @@
                     "data": {
                       "type": "object",
                       "properties": {
+                        "nickname": {
+                          "type": "string"
+                        },
                         "display_name": {
                           "type": "string"
+                        },
+                        "nickname_confirmed": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
-                        "display_name"
+                        "nickname",
+                        "display_name",
+                        "nickname_confirmed"
                       ],
                       "additionalProperties": false
                     }
@@ -3030,21 +3038,272 @@
                 "type": "object",
                 "properties": {
                   "display_name": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 64,
-                        "description": "Nonblank Unicode without control characters. Null resets to last observed Discord name."
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "description": "Trimmed Unicode nickname, maximum 254 UTF-8 bytes; no control, formatting, or replacement characters. Full Unicode case-folded NFC key must be unique."
                   }
                 },
                 "required": [
                   "display_name"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/natara/v1/players/me/nickname/availability": {
+      "post": {
+        "summary": "Check a nickname against normal filters and existing claims",
+        "description": "Own linked Discord identity, or own retained requests after deletion. No registry If-Match header. See player-services.md.",
+        "security": [
+          {
+            "mutualTLS": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Discord-User-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$",
+              "description": "Canonical uint64 Discord snowflake; never convert to a JavaScript number."
+            },
+            "description": "Actor asserted by trusted Natara from the authenticated Discord interaction."
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+            },
+            "description": "Stable per-mutation operation ID; preserve exact JSON bytes on retries. Receipts retained seven days."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; original command receipt may contain an earlier progress snapshot.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "nickname": {
+                          "type": "string"
+                        },
+                        "available": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "nickname",
+                        "available"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "403": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "404": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "409": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "413": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "415": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "422": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "503": {
+            "description": "Request refused or unavailable; see player-services.md."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "nickname": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "description": "Trimmed Unicode nickname, maximum 254 UTF-8 bytes; no control, formatting, or replacement characters. Full Unicode case-folded NFC key must be unique."
+                  }
+                },
+                "required": [
+                  "nickname"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/natara/v1/players/me/nickname": {
+      "put": {
+        "summary": "Assign a Natara-reviewed nickname",
+        "description": "Own linked Discord identity, or own retained requests after deletion. No registry If-Match header. See player-services.md. Requires BOTH manage and nickname_approve certificate scopes. Bypasses only the combined bad-word substring filter; exact reserved names, format and atomic uniqueness always apply. Natara must obtain its approval before calling. This endpoint does not call an LLM.",
+        "security": [
+          {
+            "mutualTLS": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Discord-User-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$",
+              "description": "Canonical uint64 Discord snowflake; never convert to a JavaScript number."
+            },
+            "description": "Actor asserted by trusted Natara from the authenticated Discord interaction."
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+            },
+            "description": "Stable per-mutation operation ID; preserve exact JSON bytes on retries. Receipts retained seven days."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; original command receipt may contain an earlier progress snapshot.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "nickname": {
+                          "type": "string"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "nickname_confirmed": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "nickname",
+                        "display_name",
+                        "nickname_confirmed"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "403": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "404": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "409": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "413": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "415": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "422": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "503": {
+            "description": "Request refused or unavailable; see player-services.md."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "nickname": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "description": "Trimmed Unicode nickname, maximum 254 UTF-8 bytes; no control, formatting, or replacement characters. Full Unicode case-folded NFC key must be unique."
+                  },
+                  "approval": {
+                    "type": "object",
+                    "properties": {
+                      "decision_id": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                      },
+                      "model": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      "policy_version": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      }
+                    },
+                    "required": [
+                      "decision_id",
+                      "model",
+                      "policy_version"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "nickname",
+                  "approval"
                 ],
                 "additionalProperties": false
               }
@@ -3595,7 +3854,7 @@
     },
     "/internal/natara/v1/players/me/photo": {
       "put": {
-        "summary": "Explicitly refresh or clear Discord photo",
+        "summary": "Explicitly refresh the copied Discord photo",
         "description": "Own linked Discord identity, or own retained requests after deletion. No registry If-Match header. See player-services.md.",
         "security": [
           {
@@ -3627,7 +3886,10 @@
                       "type": "object",
                       "properties": {
                         "profile_url": {
-                          "type": "string"
+                          "type": "string",
+                          "format": "uri",
+                          "minLength": 1,
+                          "description": "Public local-copy or shared default image URL; never empty on success."
                         }
                       },
                       "required": [
@@ -3678,7 +3940,7 @@
                 "properties": {
                   "avatar_hash": {
                     "type": "string",
-                    "description": "Fresh global Discord avatar hash, or explicit empty string for default."
+                    "description": "Fresh global Discord avatar hash, or explicit empty string to copy the default Discord avatar. Existing copy is retained on failure."
                   }
                 },
                 "required": [
@@ -3893,7 +4155,10 @@
                       "type": "string"
                     },
                     "profile_url": {
-                      "type": "string"
+                      "type": "string",
+                      "format": "uri",
+                      "minLength": 1,
+                      "description": "Public local-copy or shared default image URL; never empty on success."
                     }
                   },
                   "required": [
@@ -5233,7 +5498,10 @@
             "description": "Canonical uint64 Discord snowflake; never convert to a JavaScript number."
           },
           "profile_url": {
-            "type": "string"
+            "type": "string",
+            "format": "uri",
+            "minLength": 1,
+            "description": "Public local-copy or shared default image URL; never empty on success."
           },
           "frozen": {
             "type": "boolean"

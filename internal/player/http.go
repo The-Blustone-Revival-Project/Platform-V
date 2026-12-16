@@ -2,6 +2,7 @@
 package player
 
 import (
+	"blustone-platformv/internal/nicknames"
 	"blustone-platformv/internal/observability"
 	"blustone-platformv/internal/registry"
 	"database/sql"
@@ -44,6 +45,15 @@ func failure(w http.ResponseWriter, e error) {
 	if e.Error() == "idempotency_conflict" {
 		status = 409
 		code = "idempotency_conflict"
+	}
+	for _, ne := range []error{nicknames.ErrInvalid, nicknames.ErrLength, nicknames.ErrBlocked, nicknames.ErrReserved, nicknames.ErrTaken, nicknames.ErrConfirmed} {
+		if errors.Is(e, ne) {
+			status = 422
+			code = ne.Error()
+			if errors.Is(e, nicknames.ErrTaken) || errors.Is(e, nicknames.ErrConfirmed) {
+				status = 409
+			}
+		}
 	}
 	if e == sql.ErrNoRows {
 		status = 404
@@ -124,12 +134,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			failure(w, e)
 			return
 		}
-		send(w, 200, map[string]any{"data": map[string]any{"profile_url": func() string {
-			if linked.Photo == "" {
-				return ""
-			}
-			return h.Service.PublicURL + "/profiles/" + linked.Photo
-		}()}})
+		send(w, 200, map[string]any{"data": map[string]any{"profile_url": h.Service.profileURL(linked)}})
 		return
 	}
 	key := r.Header.Get("Idempotency-Key")
@@ -155,21 +160,50 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			e := h.Service.setNotificationPreferences(r.Context(), tx, actor, v)
 			return v, e
 		}
-	case path == "me/display-name" && r.Method == "PUT":
+	case (path == "me/nickname" || path == "me/display-name" || path == "me/nickname/availability") && (r.Method == "PUT" || r.Method == "POST"):
 		var v struct {
-			Name *string `json:"display_name"`
+			Name     *string `json:"display_name"`
+			Nickname *string `json:"nickname"`
+			Approval *struct {
+				DecisionID    string `json:"decision_id"`
+				Model         string `json:"model"`
+				PolicyVersion string `json:"policy_version"`
+			} `json:"approval"`
 		}
-		var fields map[string]json.RawMessage
-		if decode(body, &v) != nil || json.Unmarshal(body, &fields) != nil {
+		if decode(body, &v) != nil {
 			send(w, 400, map[string]string{"error": "invalid_json"})
 			return
 		}
-		if _, ok := fields["display_name"]; !ok {
-			send(w, 400, map[string]string{"error": "display_name_required"})
+		var name *string
+		if path == "me/display-name" {
+			name = v.Name
+			if v.Nickname != nil || v.Approval != nil || r.Method != "PUT" {
+				send(w, 400, map[string]string{"error": "invalid_request"})
+				return
+			}
+		} else {
+			name = v.Nickname
+			if v.Name != nil || (path == "me/nickname" && r.Method != "PUT") || (path == "me/nickname/availability" && r.Method != "POST") {
+				send(w, 400, map[string]string{"error": "invalid_request"})
+				return
+			}
+		}
+		if name == nil {
+			send(w, 422, map[string]string{"error": "nickname_required"})
 			return
 		}
-		if v.Name != nil && !validDisplayName(*v.Name) {
-			send(w, 422, map[string]string{"error": "invalid_display_name"})
+		approved := v.Approval != nil
+		if path == "me/nickname" {
+			if !h.Identities.Allows(r.TLS, "nickname_approve") {
+				send(w, 403, map[string]string{"error": "nickname_approval_scope_required"})
+				return
+			}
+			if !approved || !validKey(v.Approval.DecisionID) || !validDisplayName(v.Approval.Model) || !validDisplayName(v.Approval.PolicyVersion) {
+				send(w, 422, map[string]string{"error": "approval_required"})
+				return
+			}
+		} else if approved {
+			send(w, 400, map[string]string{"error": "invalid_request"})
 			return
 		}
 		fn = func(st *State, tx *sql.Tx) (any, error) {
@@ -177,13 +211,31 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				return nil, ErrNotLinked
 			}
-			identity.DisplayNameOverride = v.Name
-			st.Links[actor] = identity
-			var nickname string
-			if e := tx.QueryRowContext(r.Context(), "SELECT nickname FROM accounts WHERE pvid=?", identity.PVID).Scan(&nickname); e != nil {
+			policy := h.Service.Nicknames
+			if policy == nil {
+				policy = nicknames.Default(nil)
+			}
+			clean, e := policy.Check(*name, approved)
+			if e != nil {
 				return nil, e
 			}
-			return map[string]any{"display_name": displayName(identity, nickname)}, nil
+			if path == "me/nickname/availability" {
+				var occupied bool
+				e := tx.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM nickname_claims WHERE name_key=? AND pvid<>?)", nicknames.Key(clean), identity.PVID).Scan(&occupied)
+				return map[string]any{"nickname": clean, "available": !occupied}, e
+			}
+			approval := ""
+			if approved {
+				b, _ := json.Marshal(v.Approval)
+				approval = string(b)
+			}
+			if e := h.Service.Store.AssignNicknameTx(r.Context(), tx, identity.PVID, clean, false, "natara", approval, h.Service.now()); e != nil {
+				return nil, e
+			}
+			// Keep the historical override field inert: all consumers use accounts.nickname.
+			identity.DisplayNameOverride = nil
+			st.Links[actor] = identity
+			return map[string]any{"nickname": clean, "display_name": clean, "nickname_confirmed": true}, nil
 		}
 	case path == "me/revoke" && r.Method == "POST":
 		var empty struct{}

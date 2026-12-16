@@ -9,13 +9,14 @@ Implemented routes:
 | `POST /launcher/GetBaseInfo` | Echoes the installed resource version and publishes the current server catalog/platform entry points. |
 | `POST /v2/account/RegisterGuest` | Creates a new guest and returns account credentials and the selected game server URL. |
 | `POST /v2/account/Login` | Validates PVID and `vs_token`, rotates OTP, and returns the selected game server configuration. |
+| `POST /account/ConfirmNickname` | Validates PVID/OTP and atomically confirms a unique filtered nickname. |
 | `POST /account/Unregister` | With player services enabled, validates PVID/OTP and deletes the account through the durable privacy workflow. |
 | `GET /healthz` | Process liveness. |
 | `GET /readyz` | SQLite availability. |
 
-Gameplay login/backends, generic SNS binding, nickname management, direct photo uploads remain outside this service. The optional player iteration adds Discord login/linking, copied Discord photos, freeze/revocation, PV export/deletion and PV-only data requests. Other unpopulated native account fields retain explicit empty or zero defaults.
+Gameplay login/backends, generic SNS binding and direct photo uploads remain outside this service. Native nickname confirmation and trusted Natara nickname assignment are implemented; see [nickname API and policy](docs/nicknames.md). The optional player iteration adds Discord login/linking, copied Discord photos, the shared recovered guest avatar, freeze/revocation, PV export/deletion and PV-only data requests. Other unpopulated native account fields retain explicit empty or zero defaults.
 
-Discord and Natara player-account functions are implemented behind the optional `compose.players.yaml` configuration; see [player services and deployment](docs/player-services.md) and [credential lifecycle](docs/account-lifecycle.md). The portable [static account pages and Caddy deployment](docs/web-hosting.md) are implemented. Login, My Info, completion, export, support and maintenance each have independent static HTML in English, Korean, Japanese and both Chinese variants. Real Discord/provider and native My Info acceptance remain outstanding. The **server registry management API is also implemented**: [Natara integration guide](docs/natara-api.md), [OpenAPI contract](docs/natara-openapi.json).
+Discord and Natara player-account functions are implemented behind the optional `compose.players.yaml` configuration; see [player services and deployment](docs/player-services.md) and [credential lifecycle](docs/account-lifecycle.md). The portable [static account pages and Caddy deployment](docs/web-hosting.md) are implemented. Login, My Info, completion, export, support and maintenance each have independent static HTML in English, Korean, Japanese and both Chinese variants. Real Discord browser/embedded login and live PV credential acceptance passed in the temporary test environment; native My Info and gameplay acceptance remain separate checks. The **server registry management API is also implemented**: [Natara integration guide](docs/natara-api.md), [OpenAPI contract](docs/natara-openapi.json).
 
 [Player self-service planning](docs/player-self-service-plan.md) records account ownership, lifecycle and PV-only data-request scope. Partner-server cooperation is deferred to a future authenticated API; no email subsystem is included.
 
@@ -27,7 +28,9 @@ See [service discovery and transport deployment](docs/discovery.md) for GetBaseI
 
 ## Run with Docker
 
-1. Edit [config/servers.json](config/servers.json). Set each server's public **transport** URL and resource version. The example URL must be replaced. `nickname_confirmed` defaults to false; nickname confirmation itself is not implemented yet.
+For image hosting, unlinked accounts use `/profiles/default-v1.png` from the static site or public player listener. Guest-only deployments without discovery or `PLAYER_PUBLIC_URL` must set `DEFAULT_PROFILE_URL` to the public HTTPS asset URL. Shared artwork is never part of account photo cleanup. See [photo policy](docs/player-services.md#photos-and-retention).
+
+1. Edit [config/servers.json](config/servers.json). Set each server's public **transport** URL and resource version. The example URL must be replaced. Nickname confirmation is stored per account; the legacy `nickname_confirmed` configuration flag is ignored.
 2. Provision `.secrets/pki/accounts.crt`, `.secrets/pki/accounts.key`, and `.secrets/pki/ca.crt`. The server certificate must cover DNS name `accounts`; the CA bundle trusts authorized adapters. For local testing only, transport's updated `devcert` tool generates these files alongside its adapter identities (run from the transport repository):
 
    ```sh

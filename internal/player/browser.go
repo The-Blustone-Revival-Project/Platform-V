@@ -254,10 +254,7 @@ func (p Public) browserAPI(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return err
 			}
-			profile := ""
-			if identity.Photo != "" {
-				profile = p.Service.PublicURL + "/profiles/" + identity.Photo
-			}
+			profile := p.Service.profileURL(identity)
 			worldNames := map[int32]string{}
 			if p.Service.Registry != nil {
 				if catalog, err := p.Service.Registry.Repo.Read(r.Context()); err == nil {

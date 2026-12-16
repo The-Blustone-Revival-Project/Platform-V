@@ -15,5 +15,8 @@ COPY --from=build --chown=65532:65532 /empty /device-analytics/collection
 COPY --from=build --chown=65532:65532 /empty /device-analytics/keys
 COPY --from=build --chown=65532:65532 /empty /device-analytics/reports
 COPY LICENSE /LICENSE
+COPY internal/avatar/NOTICE.md /licenses/default-avatar-NOTICE
+COPY config/nicknames/google-profanity-words/LICENSE /licenses/google-profanity-words-MIT
+COPY internal/nicknames/NOTICE.md /licenses/nickname-data-NOTICE
 USER 65532:65532
 ENTRYPOINT ["/service"]

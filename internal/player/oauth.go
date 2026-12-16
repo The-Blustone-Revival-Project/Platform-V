@@ -23,10 +23,11 @@ import (
 )
 
 type DiscordUser struct {
-	ID         string `json:"id"`
-	Avatar     string `json:"avatar"`
-	Username   string `json:"username"`
-	GlobalName string `json:"global_name"`
+	ID            string `json:"id"`
+	Discriminator string `json:"discriminator"`
+	Avatar        string `json:"avatar"`
+	Username      string `json:"username"`
+	GlobalName    string `json:"global_name"`
 }
 
 // Discord abstracts the remote provider so callback semantics can be exercised
@@ -260,7 +261,7 @@ func (p Public) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Image failure never prevents account access; an explicit Natara refresh can retry.
-	if p.PhotoClient != nil && identity.Initial && user.Avatar != "" {
+	if p.PhotoClient != nil && identity.Initial {
 		_ = p.Service.RefreshPhoto(r.Context(), user.ID, user.Avatar, p.PhotoClient)
 	}
 	payload := map[string]any{"result_code": 1, "action_type": 1, "ret_data": map[string]any{"sns_type": 0, "pvid": identity.PVID, "vs_token": identity.Token, "email": "", "sns_id": user.ID, "sns_email": ""}}
@@ -351,6 +352,9 @@ func (s *Service) Complete(ctx context.Context, a Attempt, user DiscordUser) (Id
 			if _, e = tx.ExecContext(ctx, "INSERT INTO accounts(pvid,app_code,nickname,created_at,vs_hash,otp_cipher,otp_expires_at) VALUES(?,?,?,?,?,?,0)", v.PVID, s.AccountsApp(), "Player"+strconv.FormatUint(uint64(v.PVID), 10), s.now().Unix(), h[:], blob); e != nil {
 				return e
 			}
+			if e = s.Store.RegisterNicknameTx(ctx, tx, v.PVID, "Player"+strconv.FormatUint(uint64(v.PVID), 10)); e != nil {
+				return e
+			}
 			if _, e = tx.ExecContext(ctx, "INSERT INTO account_coverage VALUES(?,?)", v.PVID, s.now().Unix()); e != nil {
 				return e
 			}
@@ -385,6 +389,7 @@ func (s *Service) Complete(ctx context.Context, a Attempt, user DiscordUser) (Id
 			v.DiscordName = user.Username
 		}
 		v.DiscordID = user.ID
+		v.DiscordDiscriminator = user.Discriminator
 		if initial {
 			v.AvatarHash = user.Avatar
 		}

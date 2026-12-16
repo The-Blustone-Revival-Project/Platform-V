@@ -1,5 +1,11 @@
 {
   "app_code": "_SR",
-  "nickname_confirmed": false,
-  "servers": [{"id": 1, "name": "Blustone", "public_url": "https://game.example.invalid", "resource_version": 0}]
+  "servers": [
+    {
+      "id": 1,
+      "name": "Blustone",
+      "public_url": "https://game.example.invalid",
+      "resource_version": 0
+    }
+  ]
 }

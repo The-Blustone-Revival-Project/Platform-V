@@ -2,6 +2,7 @@
 package player
 
 import (
+	"blustone-platformv/internal/nicknames"
 	"blustone-platformv/internal/registry"
 	"bytes"
 	"context"
@@ -17,6 +18,7 @@ import (
 
 func TestValidationIncludesDisplayIdentityAndRequiresOwnScope(t *testing.T) {
 	s := fixture(t)
+	s.Nicknames = nicknames.New(nil, nil)
 	ctx := context.Background()
 	v, e := s.Complete(ctx, Attempt{}, DiscordUser{ID: "2001", Username: "discord-user", GlobalName: "Discord Display"})
 	if e != nil {
@@ -47,7 +49,7 @@ func TestValidationIncludesDisplayIdentityAndRequiresOwnScope(t *testing.T) {
 	request.Body = io.NopCloser(bytes.NewReader(body))
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, request)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "Discord Display") || !strings.Contains(w.Body.String(), "/profiles/") || strings.Contains(w.Body.String(), "discord_id") {
+	if w.Code != 200 || strings.Contains(w.Body.String(), "Discord Display") || !strings.Contains(w.Body.String(), "/profiles/") || strings.Contains(w.Body.String(), "discord_id") {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	natara := Handler{Service: s, Identities: registry.Identities{"spiffe://blustone.local/natara": {"manage"}}}
@@ -74,11 +76,11 @@ func TestValidationIncludesDisplayIdentityAndRequiresOwnScope(t *testing.T) {
 	reset.Header.Set("Idempotency-Key", "reset")
 	w = httptest.NewRecorder()
 	natara.ServeHTTP(w, reset)
-	if w.Code != 200 {
+	if w.Code != 422 {
 		t.Fatal(w.Body.String())
 	}
 	result, _ = s.Validate(ctx, v.PVID, login.OTP)
-	if result.DisplayName != "Changed Discord" {
+	if result.DisplayName != "Chosen Name" {
 		t.Fatal(result)
 	}
 	command(t, s, "1001", "freeze", func(_ *State, tx *sql.Tx) (any, error) { return nil, s.Freeze(ctx, tx, v.PVID, true, nil) })

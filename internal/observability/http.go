@@ -152,7 +152,7 @@ func (t *Tracker) Wrap(surface string, next http.Handler) http.Handler {
 // Literal templates prevent account IDs, photo names and unknown URLs becoming
 // log content or unbounded labels. Query strings never enter this function.
 var routes = strings.Fields(`
-/healthz /readyz /v2/account/RegisterGuest /v2/account/Login /account/Unregister
+/healthz /readyz /v2/account/RegisterGuest /v2/account/Login /account/Unregister /account/ConfirmNickname
 /pv_account/get_token /launcher/GetBaseInfo /web/login /web/account
 /oauth/discord/start /oauth/discord/callback /web-api/me /web-api/complete
 /web-api/link /web-api/delete /web-api/export /web-api/export/redeem
@@ -164,6 +164,7 @@ var routes = strings.Fields(`
 /internal/natara/v1/servers/{id}/maintenance /internal/natara/v1/servers/{id}/crowded
 /internal/natara/v1/servers/{id}/new /internal/natara/v1/settings /internal/natara/v1/catalog
 /internal/natara/v1/players/me /internal/natara/v1/players/me/display-name
+/internal/natara/v1/players/me/nickname /internal/natara/v1/players/me/nickname/availability
 /internal/natara/v1/players/me/revoke /internal/natara/v1/players/me/requests
 /internal/natara/v1/players/me/requests/{request_id}
 /internal/natara/v1/players/me/requests/{request_id}/export

@@ -6,6 +6,7 @@ package player
 import (
 	"blustone-platformv/internal/accounts"
 	"blustone-platformv/internal/exportsign"
+	"blustone-platformv/internal/nicknames"
 	"blustone-platformv/internal/registry"
 	"blustone-platformv/internal/storage"
 	"bytes"
@@ -26,17 +27,18 @@ import (
 var ErrNotLinked = errors.New("Discord identity is not linked")
 
 type Identity struct {
-	PVID                uint32    `json:"pvid"`
-	DiscordID           string    `json:"discord_id"`
-	Token               string    `json:"-"`
-	Initial             bool      `json:"-"`
-	StoredToken         string    `json:"credential,omitempty"`
-	AvatarHash          string    `json:"avatar_hash,omitempty"`
-	Photo               string    `json:"photo,omitempty"`
-	PhotoRevision       int64     `json:"photo_revision"`
-	LinkedAt            time.Time `json:"linked_at"`
-	DiscordName         string    `json:"discord_display_name"`
-	DisplayNameOverride *string   `json:"display_name_override"`
+	PVID                 uint32    `json:"pvid"`
+	DiscordID            string    `json:"discord_id"`
+	Token                string    `json:"-"`
+	Initial              bool      `json:"-"`
+	StoredToken          string    `json:"credential,omitempty"`
+	AvatarHash           string    `json:"avatar_hash,omitempty"`
+	Photo                string    `json:"photo,omitempty"`
+	PhotoRevision        int64     `json:"photo_revision"`
+	LinkedAt             time.Time `json:"linked_at"`
+	DiscordName          string    `json:"discord_display_name"`
+	DiscordDiscriminator string    `json:"discord_discriminator,omitempty"`
+	DisplayNameOverride  *string   `json:"display_name_override"`
 }
 type Visit struct {
 	ServerID int32     `json:"server_id"`
@@ -88,6 +90,7 @@ type State struct {
 // erasure and filesystem cleanup have separate durability boundaries; pending
 // deletion requests bridge those boundaries and survive process restarts.
 type Service struct {
+	Nicknames                                            *nicknames.Policy
 	Store                                                *storage.SQLite
 	Accounts                                             accounts.Service
 	Registry                                             *registry.Service
@@ -183,10 +186,7 @@ func (s *Service) ProfileURL(ctx context.Context, pvid uint32) (string, error) {
 		}
 		return nil
 	})
-	if photo != "" {
-		photo = s.PublicURL + "/profiles/" + photo
-	}
-	return photo, e
+	return s.profileURL(Identity{Photo: photo}), e
 }
 func visits(ctx context.Context, tx *sql.Tx, id uint32) ([]Visit, error) {
 	rows, e := tx.QueryContext(ctx, "SELECT server_id,first_at,last_at FROM account_visits WHERE pvid=? ORDER BY server_id", id)
@@ -368,10 +368,7 @@ func (s *Service) dataRequestIdentity(ctx context.Context, tx *sql.Tx, st *State
 			}
 		}
 		sort.Slice(ownedServers, func(i, j int) bool { return ownedServers[i].ID < ownedServers[j].ID })
-		profileURL := ""
-		if v.Photo != "" {
-			profileURL = s.PublicURL + "/profiles/" + v.Photo
-		}
+		profileURL := s.profileURL(v)
 		var preferences NotificationPreferences
 		notices := []map[string]any{}
 		if e = s.noticeTx(ctx, tx, func(ns *noticeState) error {
@@ -389,7 +386,27 @@ func (s *Service) dataRequestIdentity(ctx context.Context, tx *sql.Tx, st *State
 		if err != nil {
 			return r, err
 		}
-		r.Export, e = json.Marshal(map[string]any{"scope": "platform-v", "game_data_included": false, "statistics": stats, "notification_preferences": preferences, "notifications": notices, "owned_servers": ownedServers, "display_name": displayName(v, nickname), "discord_display_name": v.DiscordName, "display_name_override": v.DisplayNameOverride, "frozen": frozen, "resume_at": resumeAt, "avatar_hash": v.AvatarHash, "prior_requests": prior, "platform_role": servers.Roles[actor], "profile_photo_png_base64": photoData, "pvid": v.PVID, "app_code": app, "nickname": nickname, "created_at": time.Unix(created, 0).UTC(), "discord_id": actor, "linked_at": v.LinkedAt, "profile_url": profileURL, "server_access": history, "account_login_history_since_creation": !unknown})
+		// Export assignment provenance alongside the chosen spelling. Zero time
+		// denotes an unconfirmed placeholder, rather than a real confirmation.
+		var nameKey, nameSource, approvalJSON string
+		var nameAt int64
+		var nameConfirmed bool
+		if e = tx.QueryRowContext(ctx, `SELECT name_key,confirmed_at,source,approval_id,nickname_confirmed FROM nickname_claims JOIN accounts USING(pvid) WHERE pvid=?`, v.PVID).Scan(&nameKey, &nameAt, &nameSource, &approvalJSON, &nameConfirmed); e != nil {
+			return r, e
+		}
+		var confirmedAt *time.Time
+		if nameAt != 0 {
+			at := time.Unix(nameAt, 0).UTC()
+			confirmedAt = &at
+		}
+		var approval any
+		if approvalJSON != "" {
+			if e = json.Unmarshal([]byte(approvalJSON), &approval); e != nil {
+				return r, e
+			}
+		}
+		assignment := map[string]any{"normalized_key": nameKey, "confirmed_at": confirmedAt, "source": nameSource, "approval": approval}
+		r.Export, e = json.Marshal(map[string]any{"scope": "platform-v", "game_data_included": false, "nickname_confirmed": nameConfirmed, "nickname_assignment": assignment, "discord_discriminator": v.DiscordDiscriminator, "profile_photo_revision": v.PhotoRevision, "statistics": stats, "notification_preferences": preferences, "notifications": notices, "owned_servers": ownedServers, "display_name": displayName(v, nickname), "discord_display_name": v.DiscordName, "display_name_override": v.DisplayNameOverride, "frozen": frozen, "resume_at": resumeAt, "avatar_hash": v.AvatarHash, "prior_requests": prior, "platform_role": servers.Roles[actor], "profile_photo_png_base64": photoData, "pvid": v.PVID, "app_code": app, "nickname": nickname, "created_at": time.Unix(created, 0).UTC(), "discord_id": actor, "linked_at": v.LinkedAt, "profile_url": profileURL, "server_access": history, "account_login_history_since_creation": !unknown})
 		if e != nil {
 			return r, e
 		}

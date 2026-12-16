@@ -21,6 +21,8 @@ services:
       SERVERS_FILE: /config/servers.json
       DISCOVERY_FILE: /config/discovery.json
       OTP_TTL: ${OTP_TTL:-720h}
+      DEFAULT_PROFILE_URL: ${DEFAULT_PROFILE_URL:-}
+      NICKNAME_RESERVED_FILE: ${NICKNAME_RESERVED_FILE:-}
       TLS_CERT_FILE: /run/secrets/accounts_cert
       TLS_KEY_FILE: /run/secrets/accounts_tls_key
       TLS_CLIENT_CA_FILE: /run/secrets/adapters_ca

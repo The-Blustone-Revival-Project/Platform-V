@@ -15,8 +15,7 @@ import (
 	"unicode/utf8"
 )
 
-// Native game nicknames can be game-owned. This is the PV display identity
-// supplied by account validation, with an optional player-selected override.
+// Discord profile metadata never replaces the explicitly chosen account nickname.
 func validDisplayName(name string) bool {
 	if !utf8.ValidString(name) || utf8.RuneCountInString(name) > 64 || strings.TrimSpace(name) == "" {
 		return false
@@ -28,18 +27,7 @@ func validDisplayName(name string) bool {
 	}
 	return true
 }
-func displayName(v Identity, fallback string) string {
-	if v.DisplayNameOverride != nil {
-		return *v.DisplayNameOverride
-	}
-	if validDisplayName(v.DiscordName) {
-		return v.DiscordName
-	}
-	if fallback != "" {
-		return fallback
-	}
-	return "Player"
-}
+func displayName(_ Identity, fallback string) string { return fallback }
 
 type ValidationResult struct {
 	Valid       bool   `json:"valid"`
@@ -60,13 +48,11 @@ func (s *Service) Validate(ctx context.Context, id uint32, otp string) (Validati
 		if e := tx.QueryRowContext(ctx, "SELECT nickname FROM accounts WHERE pvid=?", id).Scan(&nickname); e != nil {
 			return e
 		}
-		result = ValidationResult{Valid: true, PVID: id, DisplayName: nickname}
+		result = ValidationResult{Valid: true, PVID: id, DisplayName: nickname, ProfileURL: s.profileURL(Identity{})}
 		for _, v := range st.Links {
 			if v.PVID == id {
 				result.DisplayName = displayName(v, nickname)
-				if v.Photo != "" {
-					result.ProfileURL = s.PublicURL + "/profiles/" + v.Photo
-				}
+				result.ProfileURL = s.profileURL(v)
 				break
 			}
 		}

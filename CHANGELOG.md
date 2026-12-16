@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Give unlinked accounts the recovered shared default photo; copy Discord custom/default avatars for linked accounts, support explicit Natara refresh and keep the shared asset outside user-photo cleanup.
+
+- Implement authenticated native nickname confirmation and trusted Natara assignment with Unicode-normalized atomic uniqueness, combined bad-word substring filtering, mandatory exact reservations, per-account confirmation and documented migration.
+
 - Use the original Blustone app icon in account-site headers and browser tabs; replace internal Platform-V/PV names with Blustone in all player-facing localized pages.
 
 - Brighten login, completion, export and support pages across all five languages to match the My Info palette, including light browser controls and theme colors.

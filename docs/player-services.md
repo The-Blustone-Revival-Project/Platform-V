@@ -72,13 +72,15 @@ Player mutations do **not** use registry `If-Match`: they have account-specific 
 | Method | Suffix | Actor/body |
 | --- | --- | --- |
 | GET | `me` | Linked player summary: PVID, Discord ID, profile URL, effective freeze, resume time, support contact. |
-| PUT | `me/display-name` | Linked player, `{"display_name":"Chosen name"}` or `{"display_name":null}` to reset to Discord. Requires Idempotency-Key. |
+| PUT | `me/display-name` | Legacy name-assignment route with ordinary substring filtering; null/reset-to-Discord is rejected. |
+| POST | `me/nickname/availability` | Check normal filters and availability; this does not reserve the name. |
+| PUT | `me/nickname` | Assign a Natara-approved name; also requires `nickname_approve` certificate scope and approval metadata. Mandatory reserved names and uniqueness still apply. |
 | POST | `me/revoke` | Linked player, `{}`. Revokes vs_token and OTP; next Discord login supplies a new vs_token. |
 | POST | `me/requests` | Linked player, `{"kind":"export"}` or `{"kind":"deletion","confirm_pvid":123}`. Deletion must confirm the same player's PVID. |
 | GET | `me/requests` | All retained requests belonging to this Discord actor, even after account deletion. |
 | GET | `me/requests/{request_id}` | One owned request's PV progress. |
 | GET | `me/requests/{request_id}/export` | Owned PV export as JSON, including base64 PNG when present; never credentials. Download is mTLS-only for Natara to deliver privately. |
-| PUT | `me/photo` | Linked player, `{"avatar_hash":"<fresh global Discord avatar hash>"}`. An explicit empty string clears to the client's default. Uses natural PUT refresh semantics, not durable command receipts. |
+| PUT | `me/photo` | Linked player, `{"avatar_hash":"<fresh global Discord avatar hash>"}`. An explicit empty string copies the player's default Discord avatar. Uses natural PUT refresh semantics, not durable command receipts. |
 | PUT | `{pvid}/freeze` | PV Owner only, `{"frozen":true,"resume_at":null}` or future RFC3339 timestamp; `{"frozen":false,"resume_at":null}` clears. |
 
 Successful responses use `{"data":...}` without a registry revision. An unlinked summary is 404. Wrong certificate/role is 403; malformed request is 400/415/422, idempotency conflict 409, missing record 404. Keep the request ID from a creation response and poll progress; the creation receipt may show Pending even after PV cleanup completes.
@@ -103,9 +105,13 @@ Server registration requires no email address. Ownership history stores Discord 
 
 ## Photos and retention
 
-PV copies the global Discord avatar at initial creation/linking, then only on explicit Natara refresh. Ordinary login does not silently import later changes. The downloader requests a 256px static PNG, bounds input bytes/dimensions and re-encodes it; this is an implementation default, not a recovered native size requirement. The original Discord image can be animated, but the game copy is static. Every actual refresh publishes a new opaque filename/URL, retaining the prior copy on failure. Concurrent refresh conflicts require retry instead of overwriting another completed refresh. No arbitrary URL fetch or upload website is exposed.
+Every account receives a photo URL. Unlinked accounts use the recovered blue abstract-person image at `/profiles/default-v1.png`. It is embedded read-only in the service and also included at that exact path in the static site, so it can be hosted by Caddy, Azure Storage or a CDN. Caddy serves it before the browser proxy and does not require the API/database to be available. It is outside `PROFILE_DIR`, never a per-account object, and is never deleted during account deletion, photo refresh or cleanup.
 
-The client caches images; accumulation is an accepted assumption. PV's older unreferenced files are cleaned hourly. Deletion removes credentials/link/history immediately and makes the URL unavailable at origin; completion is recorded after file cleanup. Previously generated PV export contents are also removed on deletion. Request/progress records and administrative retry receipts remain for their configured handling period; PVID reservations remain permanently. This is operational deletion behavior, not a claim of legal compliance or forensic erasure. Operator backups, logs, Discord-delivered exports, infrastructure CDN caches and external servers have their own retention responsibilities. Public image cache lifetime is one hour unless infrastructure overrides it.
+Native guest-only deployments derive its absolute URL from `PLAYER_PUBLIC_URL` or discovery's `pv_url`. When neither is configured, set `DEFAULT_PROFILE_URL` to an absolute HTTPS URL hosting this asset; startup refuses to advertise an empty image URL. The base Compose stack already configures discovery. Infra must route `/profiles/default-v1.png` to the static site/CDN or the public player listener; it is an image, not an encrypted Transport API route.
+
+PV copies the global Discord avatar at initial creation/linking, then only on explicit Natara refresh. Ordinary login does not silently import later changes. An empty custom-avatar hash copies Discord's own default avatar from its fixed CDN endpoint; it does not remove the shared guest image. Discord's documented index is `(user_id >> 22) % 6` for migrated usernames and `discriminator % 5` for legacy names ([Discord image reference](https://docs.discord.com/developers/reference#image-formatting)). The downloader requests a 256px static PNG, bounds input bytes/dimensions and re-encodes it; this is an implementation default, not a recovered native size requirement. The original Discord image can be animated, but the game copy is static. Every actual refresh publishes a new opaque filename/URL, retaining the prior copy on failure. Concurrent refresh conflicts require retry instead of overwriting another completed refresh. No arbitrary URL fetch or upload website is exposed.
+
+The client caches images; accumulation is an accepted assumption. PV's older unreferenced files are cleaned hourly. Deletion removes credentials/link/history immediately and makes the URL unavailable at origin; completion is recorded after file cleanup. Previously generated PV export contents are also removed on deletion. Request/progress records and administrative retry receipts remain for their configured handling period; PVID reservations remain permanently. This is operational deletion behavior, not a claim of legal compliance or forensic erasure. Operator backups, logs, Discord-delivered exports, infrastructure CDN caches and external servers have their own retention responsibilities. Per-user image cache lifetime is one hour unless infrastructure overrides it; the shared versioned default uses one day. If a copied file is missing, image retrieval returns the shared default and Natara can repair it on request. A failed refresh retains the prior copy; an unavailable initial copy falls back to the shared image until retry.
 
 Exports include PV-owned identity/profile information, current owned server records (including Disabled records), and observed server history, excluding vs_token, OTP, provider tokens and keys. This is a PV data export, not a merged game export. No partner requests are created by export or deletion. Game-server data remains separately hosted; API-based partner cooperation is deferred.
 
@@ -124,7 +130,7 @@ Service/server audit logs are not erased with operational rows: they follow the 
 
 ## Display name and game credential validation
 
-On verified Discord login, PV records `global_name`, falling back to `username`. The default effective display name follows the latest name observed at Discord login. A player may set a Natara override (1–64 Unicode codepoints, nonblank, no control characters); subsequent logins retain that override. Resetting with explicit null returns to the most recently observed Discord name. The chosen name, source name and override are included in the PV export. This identity is separate from a game's own character nickname.
+The [nickname API](nicknames.md) and [unique nickname policy](nickname-policy.md) govern the implemented name authority. Accounts use one explicitly selected nickname across native Login, My Info, exports and game credential validation. Discord profile display names may be retained as source metadata but never select or replace that nickname. Legacy display-name overrides are inert metadata; resetting to Discord is rejected. Natara may suggest a Discord name, check availability and assign after its own review. Assignment never calls an LLM from PV.
 
 Game services use **POST `/internal/accounts/v1/validate`** on the private `8091` listener. Provision each trusted game service its own client certificate and give its exact URI SAN the `validate` scope in `NATARA_IDENTITIES_FILE`, for example:
 
@@ -150,7 +156,7 @@ Successful HTTP 200 response:
 {"valid":true,"pvid":123456789,"display_name":"Chosen display name","profile_url":"https://accounts.example.org/profiles/opaque-version.png"}
 ```
 
-Wrong/expired/revoked/frozen/deleted credentials return HTTP 401 `{"valid":false}`, without identity metadata. Unauthorized certificates return 403; malformed JSON 400; unavailable authority 503. A game must fail closed on unavailable validation and must not continue using an indefinitely cached successful check. Responses use `Cache-Control: no-store`. Guests return their PV nickname and an empty photo URL; linked players return their current effective name/photo. Discord IDs, vs_token and provider tokens are never included.
+Wrong/expired/revoked/frozen/deleted credentials return HTTP 401 `{"valid":false}`, without identity metadata. Unauthorized certificates return 403; malformed JSON 400; unavailable authority 503. A game must fail closed on unavailable validation and must not continue using an indefinitely cached successful check. Responses use `Cache-Control: no-store`. Guests return their chosen nickname and the shared recovered default-photo URL; linked players return their chosen nickname and a locally hosted Discord photo. The recovered default remains a fallback while a Discord copy is unavailable. Discord IDs, vs_token and provider tokens are never included.
 
 ## Natara notifications
 
@@ -197,3 +203,5 @@ Activity updates commit in the same SQLite transaction as registration or OTP ro
 ## Independent localized static pages
 
 All account pages and maintenance have independent English, Korean, Japanese, Simplified Chinese and Traditional Chinese HTML documents. GetBaseInfo expands `{locale}` in configured URL-list addresses; native language codes `zh`/`zh-hant` map to `zh-CN`/`zh-TW`. My Info consumes its ticket at `/web/account?lang=...` and redirects to the localized page. The browser session and OAuth attempt preserve this selection through linking, completion and export. Page headings and maintenance explanations are not rewritten by JavaScript. Runtime account data/errors use messages already present in each page's HTML. See [web hosting](web-hosting.md) for paths and editing guidance.
+
+New PV export snapshots include nickname confirmation, normalized uniqueness key, assignment time/source and structured Natara approval metadata, plus retained Discord discriminator and profile photo revision. Both guest browser exports and linked-account exports use this snapshot builder. Credentials and browser capabilities remain excluded; existing signed snapshots are unchanged.

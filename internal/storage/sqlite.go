@@ -89,6 +89,10 @@ func Open(path string, key []byte) (*SQLite, error) {
 		db.Close()
 		return nil, err
 	}
+	if err = s.ensureNicknameSchema(); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return s, nil
 }
 
@@ -175,6 +179,12 @@ func (s *SQLite) Insert(ctx context.Context, record accounts.Record) error {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, "INSERT INTO account_coverage VALUES(?,?)", record.Account.PVID, record.Account.CreatedAt.Unix()); err != nil {
+		return err
+	}
+	if err = s.RegisterNicknameTx(ctx, tx, record.Account.PVID, record.Account.Nickname); err != nil {
+		if constraint(err) {
+			return accounts.ErrConflict
+		}
 		return err
 	}
 	if err = recordActivity(ctx, tx, record.Account.PVID, record.Account.CreatedAt); err != nil {

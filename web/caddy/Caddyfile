@@ -29,6 +29,11 @@
 		Permissions-Policy "camera=(), microphone=(), geolocation=()"
 		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
 	}
+	# Shared deployment asset: available even if the account backend is down.
+	handle /profiles/default-v1.png {
+		header Cache-Control "public, max-age=86400"
+		file_server
+	}
 	@backend path /oauth/* /web/* /web-api/* /profiles/* /exports/signing-key /support
 	handle @backend {
 		header Cache-Control "no-store"

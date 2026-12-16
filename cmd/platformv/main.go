@@ -6,6 +6,7 @@ import (
 	"blustone-platformv/internal/accounts"
 	"blustone-platformv/internal/discovery"
 	"blustone-platformv/internal/httpapi"
+	"blustone-platformv/internal/nicknames"
 	"blustone-platformv/internal/observability"
 	"blustone-platformv/internal/registry"
 	"blustone-platformv/internal/storage"
@@ -66,7 +67,24 @@ func main() {
 		log.Error("configuration_error", "code", "otp_ttl")
 		os.Exit(1)
 	}
+	config.DefaultProfileURL, err = defaultProfileURL()
+	if err != nil {
+		log.Error("configuration_error", "code", "default_profile_url")
+		os.Exit(1)
+	}
 	h := httpapi.Handler{Service: accounts.Service{Repo: store, OTPTTL: otpTTL}, Config: config, Log: log}
+	var reserved []string
+	if path := os.Getenv("NICKNAME_RESERVED_FILE"); path != "" {
+		raw, e := os.ReadFile(path)
+		if e != nil || json.Unmarshal(raw, &reserved) != nil {
+			log.Error("configuration_error", "code", "nickname_reserved")
+			os.Exit(1)
+		}
+	}
+	h.Nicknames = nicknames.Default(reserved)
+	h.ConfirmName = store.ConfirmNickname
+	h.NameConfirmed = store.NicknameConfirmed
+
 	deviceAnalytics, err := deviceAnalyticsRuntime()
 	if err != nil {
 		log.Error("configuration_error", "code", "device_analytics")
@@ -128,6 +146,7 @@ func main() {
 	if players != nil {
 		h.LoginDenied = players.NotifyEntryDenied
 		h.ProfileURL = players.ProfileURL
+		players.Nicknames = h.Nicknames
 		h.WebOrigin = players.PublicURL
 		h.SNSList = players.SNSList
 		server.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

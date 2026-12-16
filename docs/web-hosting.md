@@ -115,3 +115,13 @@ go test ./internal/player -run TestStaticPagesWithLiveBrowser -v
 This verifies a Japanese-language flow with Secure cookies, the native ticket bootstrap, CSRF, download in a separate browser, guest linking with the same PVID, completion and confirmed deletion. The self-signed certificate is accepted only by the test browser context; no CA is installed in the OS. Caddy serving/proxy failure behavior is checked separately.
 
 Real Discord authorization/MFA, actual client web-view cookies/bridge, and saving an export from the APK remain operator acceptance checks. Headless Chromium is not a substitute for those checks. See [validation](validation.md).
+
+## Maintenance asset paths and animation checks
+
+Canonical localized maintenance pages and their fallback/alias pages use document-relative static resources and language links. They work both at the site root and under a release-directory prefix without root-level duplicate files or rewrite rules. The shared module resolves images/configuration relative to its own URL.
+
+The animation retains four image layers for each background region, changes only visibility and skips initially failed frames. It never reassigns an image source on animation ticks. This avoids cache-eviction reload/cancellation loops inherited from the earlier shim implementation. Motion-preference changes share one initialization promise and cancel stale starts; the no-JavaScript HTML still displays its first background image.
+
+Run `npm --prefix web run test:maintenance`. The regression covers all eleven maintenance documents at both hosting depths, styling, images, timer, locale navigation and animation. It also clears the browser cache, forces garbage collection, makes subsequent image requests fail, and verifies zero post-load frame requests. Set `MAINTENANCE_SOAK_SECONDS=90` with `test:maintenance:soak` for an extended check. The routine fast test reproduces the cache-loss condition without waiting for a browser's natural eviction interval.
+
+These checks cover maintenance pages; do not assume that they validate every account page under an arbitrary prefix. Always inspect the actual published URL after deployment as well as verifying uploaded file hashes.

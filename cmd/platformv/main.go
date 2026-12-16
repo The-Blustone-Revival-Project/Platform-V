@@ -58,7 +58,11 @@ func main() {
 	if err == nil {
 		err = json.Unmarshal(data, &config)
 	}
-	if err != nil || config.Validate() != nil {
+	validateConfig := config.Validate
+	if os.Getenv("NATARA_LISTEN_ADDR") != "" {
+		validateConfig = config.ValidateRegistry
+	}
+	if err != nil || validateConfig() != nil {
 		log.Error("configuration_error", "code", "servers")
 		os.Exit(1)
 	}

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Fix maintenance animation cache-eviction reload loops with persistent image layers and a regression covering cache loss, unavailable image origins and motion preferences.
+- Make all localized/fallback maintenance resource and language links work under nested static-hosting prefixes; add a root/prefix browser regression.
+- Accept nickname approval in registry startup scope validation, allow an empty registry-backed directory without weakening static configuration checks, and add an mTLS readiness probe command.
+- Add a comprehensive Natara chatbot implementation handoff covering existing APIs, workflows, permissions, retries and integration boundaries.
+
 - Give unlinked accounts the recovered shared default photo; copy Discord custom/default avatars for linked accounts, support explicit Natara refresh and keep the shared asset outside user-photo cleanup.
 
 - Implement authenticated native nickname confirmation and trusted Natara assignment with Unicode-normalized atomic uniqueness, combined bad-word substring filtering, mandatory exact reservations, per-account confirmation and documented migration.

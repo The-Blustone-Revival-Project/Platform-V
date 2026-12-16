@@ -97,21 +97,70 @@ const updateTimer = () => {
   }
 };
 
-const preloadFrames = () => Promise.all(frameSources.map((source) => new Promise((resolve) => {
-  const image = new Image();
-  image.onload = resolve;
-  image.onerror = resolve;
-  image.src = source;
-})));
+// Keep each decoded frame attached to a stable image element. Reassigning src
+// every animation tick can trigger revalidation once the browser evicts its
+// temporary preload cache, and the next tick then aborts that in-flight load.
+let frameGroups;
+let frameLoadPromise;
+let availableFrames = [];
+let motionGeneration = 0;
+
+const imageLoaded = (image) => new Promise((resolve) => {
+  if (image.complete) {
+    resolve(image.naturalWidth > 0);
+    return;
+  }
+  const finish = (loaded) => {
+    image.removeEventListener("load", success);
+    image.removeEventListener("error", failure);
+    resolve(loaded);
+  };
+  const success = () => finish(true);
+  const failure = () => finish(false);
+  image.addEventListener("load", success);
+  image.addEventListener("error", failure);
+});
+
+const prepareFrames = () => {
+  if (frameLoadPromise) return frameLoadPromise;
+  frameGroups = [...backgroundFrames].map((first) => frameSources.map((source, index) => {
+    const image = index === 0 ? first : document.createElement("img");
+    image.className = first.className;
+    image.alt = "";
+    image.dataset.frame = String(index);
+    image.dataset.active = String(index === 0);
+    image.style.opacity = index === 0 ? "1" : "0";
+    if (index !== 0) {
+      image.src = source; // Assigned once; animation never changes image URLs.
+      first.parentElement.appendChild(image);
+    }
+    return image;
+  }));
+  frameLoadPromise = Promise.all(frameGroups.map((group) => Promise.all(group.map(imageLoaded))))
+    .then((loaded) => {
+      availableFrames = frameSources.map((_, index) => index)
+        .filter((index) => loaded.every((group) => group[index]));
+      // Skip a frame that failed its initial load instead of retrying it each tick.
+      return availableFrames;
+    });
+  return frameLoadPromise;
+};
 
 const showFrame = (index) => {
-  backgroundFrames.forEach((frame) => { frame.src = frameSources[index]; });
+  frameGroups.forEach((group) => group.forEach((image, frame) => {
+    const active = frame === index;
+    if (image.dataset.active !== String(active)) {
+      image.dataset.active = String(active);
+      image.style.opacity = active ? "1" : "0";
+    }
+  }));
 };
 
 const drawFrame = (time) => {
   const duration = Math.max(50, Number(config.frameDurationMs) || 140);
   if (time - lastFrameTime >= duration) {
-    currentFrame = (currentFrame + 1) % frameSources.length;
+    const next = (availableFrames.indexOf(currentFrame) + 1) % availableFrames.length;
+    currentFrame = availableFrames[next];
     showFrame(currentFrame);
     lastFrameTime = time;
   }
@@ -119,19 +168,18 @@ const drawFrame = (time) => {
 };
 
 const updateMotion = async () => {
+  const generation = ++motionGeneration;
   cancelAnimationFrame(animationId);
-  if (reduceMotion.matches) {
-    currentFrame = 0;
-    showFrame(currentFrame);
-    return;
-  }
-  await preloadFrames();
+  const frames = await prepareFrames();
+  if (generation !== motionGeneration) return;
+  currentFrame = frames[0];
+  showFrame(currentFrame);
+  if (frames.length < 2 || reduceMotion.matches) return;
   lastFrameTime = performance.now();
   animationId = requestAnimationFrame(drawFrame);
 };
 
 const start = async () => {
-  showFrame(0);
   config = await loadConfig();
   applyConfig();
   timerId = setInterval(updateTimer, 1000);

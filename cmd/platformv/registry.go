@@ -48,7 +48,7 @@ func registryRuntime(log *slog.Logger) (*registry.Service, *http.Server, func(),
 			return nil, nil, nil, bad
 		}
 		for _, scope := range scopes {
-			if scope != "manage" && scope != "catalog" && scope != "validate" && scope != "notifications" {
+			if !validRegistryScope(scope) {
 				return nil, nil, nil, bad
 			}
 		}
@@ -99,4 +99,14 @@ func registryRuntime(log *slog.Logger) (*registry.Service, *http.Server, func(),
 	handler := registry.Handler{Service: service, Identities: identities, Log: log}
 	server := &http.Server{Addr: os.Getenv("NATARA_LISTEN_ADDR"), Handler: handler, TLSConfig: backendTLS(pair, roots), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
 	return service, server, func() { _ = store.Close() }, nil
+}
+
+// Keep startup validation aligned with the independently enforced handler scopes.
+func validRegistryScope(scope string) bool {
+	switch scope {
+	case "manage", "catalog", "validate", "notifications", "nickname_approve":
+		return true
+	default:
+		return false
+	}
 }

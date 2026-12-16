@@ -36,8 +36,14 @@ type Config struct {
 	NicknameConfirmed bool `json:"nickname_confirmed"`
 }
 
-func (c Config) Validate() error {
-	if c.AppCode == "" || len(c.Servers) == 0 {
+func (c Config) Validate() error { return c.validate(false) }
+
+// ValidateRegistry permits an initially empty directory. Registry mode never
+// routes accounts through startup-file rows; discovery reports maintenance.
+func (c Config) ValidateRegistry() error { return c.validate(true) }
+
+func (c Config) validate(registry bool) error {
+	if c.AppCode == "" || (!registry && len(c.Servers) == 0) {
 		return errors.New("app code and servers required")
 	}
 	seen := map[int32]bool{}

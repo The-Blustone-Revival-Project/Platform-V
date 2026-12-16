@@ -115,6 +115,7 @@ See [initial validation and its boundaries](docs/validation.md) for the native c
 | [Discovery](docs/discovery.md) and [transport](docs/transport.md) | Public routes, private backend connectivity and resource-version handling. |
 | [Player services](docs/player-services.md) | Discord login/linking, lifecycle, photos, statistics and PV-only privacy requests. |
 | [Discord application setup](docs/discord-app-setup.md) | Register and configure the OAuth application. |
+| [Natara implementation handoff](docs/natara-implementation-handoff.md) | End-to-end brief for implementing the separate Discord chatbot. |
 | [Natara API](docs/natara-api.md) and [OpenAPI](docs/natara-openapi.json) | Internal server/player management contracts. |
 | [Game-server validation](docs/game-server-validation.md) | PVID/OTP validation, mTLS certificates and failure handling. |
 | [Static web hosting](docs/web-hosting.md) | Localized account/maintenance pages, browser authorization and Caddy/CDN deployment. |
@@ -135,3 +136,5 @@ Retain third-party notices and licenses when distributing dependencies or contai
 images. Maintenance artwork provenance and licensing are recorded in
 [ASSETS.md](web/site/maintenance/ASSETS.md). Optional monitoring components retain
 their upstream licenses, as described in [analytics](docs/analytics.md).
+
+Maintenance pages support both site-root and nested-prefix static hosting. Their animation keeps persistent image layers instead of repeatedly changing image URLs. Run `npm --prefix web run test:maintenance` to check page paths, locale navigation and cache-eviction resilience. Production-specific configuration, custom artwork and operator records are maintained separately from this public application repository.

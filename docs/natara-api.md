@@ -2,13 +2,15 @@
 
 This is the implementation contract for the Natara Discord bot's **server-management** integration with Platform-V. The API and health worker are implemented in this repository. Player-account operations share the internal listener and are documented separately in [Player services](player-services.md). Discord OAuth and the browser account flow use the separate public web listener.
 
+For bot workflows and an AI implementation brief, start with [Natara implementation handoff](natara-implementation-handoff.md).
+
 Machine-readable contract: [natara-openapi.json](natara-openapi.json). Approved policy: [server-registry-decisions.md](server-registry-decisions.md). Do not expose these routes through the public transport adapter.
 
 ## Connection and identity
 
 The private origin is normally `https://accounts:8091`, with route prefix `/internal/natara/v1`. It requires TLS 1.3, hybrid P-384 + ML-KEM-1024 (`SecP384r1MLKEM1024`) and a trusted client certificate. There is no insecure management mode. X.509 certificate signatures remain conventional; see [cryptographic policy](cryptography.md).
 
-PV checks both the verified certificate chain and an exact URI SAN allowlist. The supplied identity file gives `spiffe://blustone.local/natara` the `manage` and `catalog` scopes; `spiffe://blustone.local/discovery` has only `catalog`. A transport adapter certificate is not a management identity, even if its chain is trusted. Identity-file changes require restarting PV; role changes through the API take effect immediately. Removing Natara's entry revokes its access without requiring removal of catalog-only clients. An explicit empty `{}` allowlist denies all API identities but still permits existing account routing and health checks to run.
+PV checks both the verified certificate chain and an exact URI SAN allowlist. The supplied identity file gives `spiffe://blustone.local/natara` the `manage`, `catalog`, `notifications` and `nickname_approve` scopes; `spiffe://blustone.local/discovery` has only `catalog`. A transport adapter certificate is not a management identity, even if its chain is trusted. Identity-file changes require restarting PV; role changes through the API take effect immediately. Removing Natara's entry revokes its access without requiring removal of catalog-only clients. An explicit empty `{}` allowlist denies all API identities but still permits existing account routing and health checks to run.
 
 All management requests include **`X-Discord-User-ID`**, the initiating user's canonical decimal Discord ID as a string. Only the catalog route does not require an actor. Natara must obtain this ID from the authenticated Discord interaction, never from an editable command parameter. mTLS proves Natara's identity, not the human's: PV trusts Natara's actor assertion and then independently enforces the stored permissions. Do not convert snowflakes to JavaScript numbers.
 

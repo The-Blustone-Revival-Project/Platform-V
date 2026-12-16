@@ -3,6 +3,9 @@
 // account data and selects local runtime messages; it never translates markup.
 (function () {
   'use strict';
+  // Resolve static configuration beside the site, including prefixed CDN releases.
+  // API and OAuth routes intentionally remain at their same-origin root.
+  const publicConfigUrl = new URL('../config.json', document.currentScript.src);
   const $ = id => document.getElementById(id);
   const locale = ['en','ko','ja','zh-CN','zh-TW'].includes(document.documentElement.lang) ? document.documentElement.lang : 'en';
   const messages = $('page-messages').content;
@@ -95,7 +98,7 @@
     $('tracking-note').textContent=s.tracking_since ? m('tracking_note',{date:date(s.tracking_since)}) : m('tracking_pending');
   }
   async function init() {
-    const response=await fetch('/config.json',{cache:'no-store'});
+    const response=await fetch(publicConfigUrl,{cache:'no-store'});
     if (!response.ok) throw new Error(m('config_error'));
     config=await response.json();
     if (config.apiBase!=='/web-api') throw new Error(m('routing_error'));

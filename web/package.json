@@ -8,7 +8,8 @@
     "test": "node ../tools/test_web.cjs",
     "test:locales": "node ../tools/test_web_locales.cjs",
     "test:maintenance": "node ../tools/test_maintenance_paths.cjs && node ../tools/test_maintenance_soak.cjs",
-    "test:maintenance:soak": "node ../tools/test_maintenance_soak.cjs"
+    "test:maintenance:soak": "node ../tools/test_maintenance_soak.cjs",
+    "test:paths": "node ../tools/test_account_paths.cjs"
   },
   "devDependencies": {
     "playwright": "1.63.0"

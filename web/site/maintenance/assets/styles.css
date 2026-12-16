@@ -5,6 +5,9 @@
   background: #b7c4d2;
   --accent: #f53257;
   --ink: #505050;
+  /* One percent of the fitted 640 x 1136 artwork width. Chrome/WebView 103
+     cannot parse cqw; keep a viewport-based fallback before each cqw rule. */
+  --maintenance-unit: min(1vw, 6.4px, 0.5633802817vh);
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -73,20 +76,25 @@ button, a { font: inherit; }
 .page { z-index: 1; }
 .alert {
   position: absolute;
+  top: calc(var(--maintenance-unit) * 19.17);
   top: 19.17cqw;
   left: 0;
   display: grid;
   width: 100%;
+  height: calc(var(--maintenance-unit) * 23.33);
   height: 23.33cqw;
   place-items: center;
+  padding: 0 calc(var(--maintenance-unit) * 4);
   padding: 0 4cqw;
   color: #fff;
   background: rgb(245 50 87 / 0.88);
   text-align: center;
 }
 .alert__title {
+  max-width: calc(var(--maintenance-unit) * 86);
   max-width: 86cqw;
   margin: 0;
+  font-size: calc(var(--maintenance-unit) * 5.55);
   font-size: 5.55cqw;
   font-weight: 800;
   line-height: 1.16;
@@ -95,10 +103,14 @@ button, a { font: inherit; }
 .content { position: absolute; inset: 0; text-align: center; }
 .message {
   position: absolute;
+  top: calc(var(--maintenance-unit) * 52.6);
   top: 52.6cqw;
+  left: calc(var(--maintenance-unit) * 6);
   left: 6cqw;
+  width: calc(var(--maintenance-unit) * 88);
   width: 88cqw;
   margin: 0;
+  font-size: calc(var(--maintenance-unit) * 3.8);
   font-size: 3.8cqw;
   font-weight: 700;
   line-height: 1.18;
@@ -106,12 +118,16 @@ button, a { font: inherit; }
 
 .countdown-section {
   position: absolute;
+  top: calc(var(--maintenance-unit) * 81.9);
   top: 81.9cqw;
+  left: calc(var(--maintenance-unit) * 2);
   left: 2cqw;
+  width: calc(var(--maintenance-unit) * 96);
   width: 96cqw;
 }
 .section-title {
   margin: 0;
+  font-size: calc(var(--maintenance-unit) * 4.15);
   font-size: 4.15cqw;
   font-weight: 800;
   line-height: 1.1;
@@ -124,6 +140,7 @@ button, a { font: inherit; }
   min-height: 1.2em;
   margin: 0.42em 0 0;
   color: var(--accent);
+  font-size: calc(var(--maintenance-unit) * 8.9);
   font-size: 8.9cqw;
   font-variant-numeric: tabular-nums;
   font-weight: 500;
@@ -133,23 +150,32 @@ button, a { font: inherit; }
 }
 .countdown__days { display: inline-flex; align-items: baseline; gap: 0.08em; }
 .countdown__unit { font-size: 0.65em; }
+.status { margin: 0; font-size: calc(var(--maintenance-unit) * 3); font-weight: 700; }
 .status { margin: 0; font-size: 3cqw; font-weight: 700; }
+.status:not(:empty) { margin-top: calc(var(--maintenance-unit) * 2); }
 .status:not(:empty) { margin-top: 2cqw; }
 
 .community-link {
   position: absolute;
+  top: calc(var(--maintenance-unit) * 110.8);
   top: 110.8cqw;
   left: 50%;
   display: inline-flex;
+  min-width: calc(var(--maintenance-unit) * 45.2);
   min-width: 45.2cqw;
+  min-height: calc(var(--maintenance-unit) * 10.9);
   min-height: 10.9cqw;
   align-items: center;
   justify-content: center;
+  padding: calc(var(--maintenance-unit) * 2.55) calc(var(--maintenance-unit) * 4.1);
   padding: 2.55cqw 4.1cqw;
+  border-radius: calc(var(--maintenance-unit) * 2.45);
   border-radius: 2.45cqw;
   color: #fff;
   background: var(--accent);
+  box-shadow: 0 calc(var(--maintenance-unit) * 0.6) calc(var(--maintenance-unit) * 1.2) rgb(76 24 38 / 0.12);
   box-shadow: 0 0.6cqw 1.2cqw rgb(76 24 38 / 0.12);
+  font-size: calc(var(--maintenance-unit) * 4.15);
   font-size: 4.15cqw;
   font-weight: 800;
   line-height: 1;
@@ -160,29 +186,39 @@ button, a { font: inherit; }
 }
 .community-link:hover { background: #df2448; translate: 0 -2px; }
 .community-link:focus-visible, .promo-card:focus-visible {
+  outline: calc(var(--maintenance-unit) * 0.35) solid #fff;
   outline: 0.35cqw solid #fff;
+  outline-offset: calc(var(--maintenance-unit) * 0.35);
   outline-offset: 0.35cqw;
 }
 
 .promos {
   position: absolute;
+  top: calc(var(--maintenance-unit) * 130.8);
   top: 130.8cqw;
+  left: calc(var(--maintenance-unit) * 2);
   left: 2cqw;
+  width: calc(var(--maintenance-unit) * 96);
   width: 96cqw;
 }
 .promos__grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: calc(var(--maintenance-unit) * 4);
   gap: 4cqw;
+  margin-top: calc(var(--maintenance-unit) * 3.5);
   margin-top: 3.5cqw;
 }
 .promo-card {
   position: relative;
   display: flex;
+  min-height: calc(var(--maintenance-unit) * 14.5);
   min-height: 14.5cqw;
   align-items: flex-end;
   overflow: hidden;
+  padding: calc(var(--maintenance-unit) * 2);
   padding: 2cqw;
+  border-radius: calc(var(--maintenance-unit) * 1.2);
   border-radius: 1.2cqw;
   color: #fff;
   background: linear-gradient(135deg, rgb(29 45 67 / 0.35), rgb(16 25 39 / 0.93)),
@@ -195,20 +231,27 @@ button, a { font: inherit; }
     url("./frame-4.png") center 35% / cover;
 }
 .promo-card__title {
+  max-width: calc(100% - calc(var(--maintenance-unit) * 7));
   max-width: calc(100% - 7cqw);
+  font-size: calc(var(--maintenance-unit) * 2.5);
   font-size: 2.5cqw;
   font-weight: 800;
 }
 .promo-card__arrow {
   position: absolute;
+  right: calc(var(--maintenance-unit) * 1.5);
   right: 1.5cqw;
+  bottom: calc(var(--maintenance-unit) * 1.5);
   bottom: 1.5cqw;
   display: grid;
+  width: calc(var(--maintenance-unit) * 5.5);
   width: 5.5cqw;
+  height: calc(var(--maintenance-unit) * 5.5);
   height: 5.5cqw;
   place-items: center;
   border-radius: 50%;
   background: var(--accent);
+  font-size: calc(var(--maintenance-unit) * 3.2);
   font-size: 3.2cqw;
   font-weight: 800;
 }

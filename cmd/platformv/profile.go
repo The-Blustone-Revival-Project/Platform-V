@@ -14,7 +14,10 @@ import (
 func defaultProfileURL() (string, error) {
 	value := os.Getenv("DEFAULT_PROFILE_URL")
 	if value == "" {
-		origin := os.Getenv("PLAYER_PUBLIC_URL")
+		origin := os.Getenv("PROFILE_PUBLIC_URL")
+		if origin == "" {
+			origin = os.Getenv("PLAYER_PUBLIC_URL")
+		}
 		if origin == "" && os.Getenv("DISCOVERY_FILE") != "" {
 			config, e := discovery.Load(os.Getenv("DISCOVERY_FILE"))
 			if e != nil {

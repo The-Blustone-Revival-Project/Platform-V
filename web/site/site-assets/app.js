@@ -73,7 +73,8 @@
     $('link-card').hidden=me.discord_linked;
     if (me.profile_url) {
       const photo=new URL(me.profile_url,location.origin);
-      if (photo.origin===location.origin && photo.pathname.startsWith('/profiles/')) {
+      const profileOrigin=me.profile_origin || location.origin;
+      if ((photo.origin===location.origin || (photo.protocol==='https:' && photo.origin===profileOrigin)) && photo.pathname.startsWith('/profiles/')) {
         $('avatar').src=photo.href; $('avatar').hidden=false; $('avatar-fallback').hidden=true;
       }
     }

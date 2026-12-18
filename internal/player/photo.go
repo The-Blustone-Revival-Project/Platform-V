@@ -128,6 +128,14 @@ func (s *Service) RefreshPhoto(ctx context.Context, actor, hash string, client *
 		os.Remove(dest + ".incoming")
 		return e
 	}
+	// Publish before committing the new URL; an upload failure preserves the
+	// previous avatar. The local copy remains available to exports and backups.
+	if s.PhotoPublisher != nil {
+		if e = s.PhotoPublisher.Put(ctx, name, dest+".incoming"); e != nil {
+			os.Remove(dest + ".incoming")
+			return e
+		}
+	}
 	e = s.change(ctx, func(st *State, _ *sql.Tx) error {
 		v, ok := st.Links[actor]
 		if !ok || v.PVID != identity.PVID || v.PhotoRevision != identity.PhotoRevision {
@@ -143,6 +151,16 @@ func (s *Service) RefreshPhoto(ctx context.Context, actor, hash string, client *
 		return nil
 	})
 	if e != nil {
+		if s.PhotoPublisher != nil {
+			if cleanupErr := s.PhotoPublisher.Delete(ctx, name); cleanupErr != nil {
+				// Keep an unreferenced local marker so hourly cleanup can retry the
+				// blob deletion after an outage or a failed account transaction.
+				if _, statErr := os.Stat(dest); os.IsNotExist(statErr) {
+					_ = os.Rename(dest+".incoming", dest)
+				}
+				return e
+			}
+		}
 		os.Remove(dest)
 		os.Remove(dest + ".incoming")
 	}
@@ -191,8 +209,9 @@ func (s *Service) ServePhoto(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, filepath.Join(s.PhotoDir, name))
 }
 
-// Public URLs stop serving immediately when unlinked/deleted. Files no longer
-// referenced are collected hourly; active files are never removed by age alone.
+// Files no longer referenced are collected hourly; active files are never
+// removed by age alone. External blobs are deleted first so a storage outage
+// leaves a local marker for retry. The shared default is outside this directory.
 func (s *Service) CleanPhotos(ctx context.Context) error {
 	return s.change(ctx, func(st *State, _ *sql.Tx) error {
 		active := map[string]bool{}
@@ -219,6 +238,11 @@ func (s *Service) CleanPhotos(ctx context.Context) error {
 			if f.IsDir() || !photoPattern.MatchString(f.Name()) || active[f.Name()] {
 				continue
 			}
+			if s.PhotoPublisher != nil {
+				if e = s.PhotoPublisher.Delete(ctx, f.Name()); e != nil {
+					return e
+				}
+			}
 			if e = os.Remove(filepath.Join(s.PhotoDir, f.Name())); e != nil && !os.IsNotExist(e) {
 				return e
 			}
@@ -229,8 +253,12 @@ func (s *Service) CleanPhotos(ctx context.Context) error {
 
 // profileURL is the shared projection used by native, browser and private APIs.
 func (s *Service) profileURL(v Identity) string {
-	if v.Photo != "" {
-		return s.PublicURL + "/profiles/" + v.Photo
+	origin := s.ProfileOrigin
+	if origin == "" {
+		origin = s.PublicURL
 	}
-	return s.PublicURL + avatar.Path
+	if v.Photo != "" {
+		return origin + "/profiles/" + v.Photo
+	}
+	return origin + avatar.Path
 }

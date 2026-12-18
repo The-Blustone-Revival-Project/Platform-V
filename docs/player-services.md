@@ -25,10 +25,23 @@ The configured support contact is published at `/support`; it is also returned t
 
 ### Configuration
 
+Profiles can be hosted independently from account pages. With Azure publication
+enabled, PV uploads normalized images before committing their URLs, retains local
+copies for exports/backups, and removes unreferenced blobs during photo cleanup.
+Failed deletions retain local files for retry. Map `/profiles/<filename>` on the
+public image origin to the configured container. Publish the embedded shared
+default as `default-v1.png`; per-account cleanup never modifies it. Give the VM
+managed identity **Storage Blob Data Contributor** on that container only.
+No storage account key is required. Browser APIs and CSRF validation remain on
+the browser origin; image embedding does not require shared cookies or API CORS.
+Disable caching for user images so cleanup is not defeated by stale copies.
+
 | Setting | Meaning |
 | --- | --- |
 | `PLAYER_FEATURES` | `true` enables this optional iteration; requires Natara registry configuration. |
-| `PLAYER_PUBLIC_URL` | HTTPS origin, no path/query/credentials; used in callbacks and image URLs. |
+| `PLAYER_PUBLIC_URL` | HTTPS browser origin, no path/query/credentials; used in callbacks and browser operations. |
+| `PROFILE_PUBLIC_URL` | Optional independent HTTPS image origin. Defaults to `PLAYER_PUBLIC_URL`; applies to all profile URL projections including the shared default. |
+| `PROFILE_BLOB_CONTAINER_URL` | Optional Azure Blob container URL, such as `https://storageaccount.blob.core.windows.net/profiles`. Enables managed-identity publication; requires `PROFILE_PUBLIC_URL`. |
 | `PUBLIC_LISTEN_ADDR` | Internal web/image listener, default `:8092`. |
 | `SUPPORT_CONTACT` | Required `mailto:` or HTTPS contact. |
 | `DISCORD_CLIENT_ID` | Canonical Discord application ID. |

@@ -90,6 +90,12 @@ type State struct {
 // erasure and filesystem cleanup have separate durability boundaries; pending
 // deletion requests bridge those boundaries and survive process restarts.
 type Service struct {
+	// ProfileOrigin separates public image URLs from browser/account origins.
+	ProfileOrigin  string
+	PhotoPublisher interface {
+		Put(context.Context, string, string) error
+		Delete(context.Context, string) error
+	}
 	Nicknames                                            *nicknames.Policy
 	Store                                                *storage.SQLite
 	Accounts                                             accounts.Service

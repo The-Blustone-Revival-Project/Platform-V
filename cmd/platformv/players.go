@@ -3,6 +3,7 @@ package main
 
 import (
 	"blustone-platformv/internal/accounts"
+	"blustone-platformv/internal/blobphotos"
 	"blustone-platformv/internal/exportsign"
 	"blustone-platformv/internal/player"
 	"blustone-platformv/internal/registry"
@@ -64,6 +65,23 @@ func playerRuntime(log *slog.Logger, store *storage.SQLite, account accounts.Ser
 		return nil, nil, bad
 	}
 	service := &player.Service{Store: store, Accounts: account, Registry: reg, PublicURL: origin, SupportContact: contact, PhotoDir: dir, AppCode: app, Retention: retention}
+	if profileOrigin := strings.TrimSuffix(os.Getenv("PROFILE_PUBLIC_URL"), "/"); profileOrigin != "" {
+		parsed, err := url.Parse(profileOrigin)
+		if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || parsed.Path != "" || parsed.RawQuery != "" || parsed.Fragment != "" {
+			return nil, nil, bad
+		}
+		service.ProfileOrigin = profileOrigin
+	}
+	if container := os.Getenv("PROFILE_BLOB_CONTAINER_URL"); container != "" {
+		if service.ProfileOrigin == "" {
+			return nil, nil, bad
+		}
+		publisher, err := blobphotos.New(container)
+		if err != nil {
+			return nil, nil, bad
+		}
+		service.PhotoPublisher = publisher
+	}
 	for key, target := range map[string]*time.Duration{"NOTIFICATION_TTL": &service.NotificationTTL, "NOTIFICATION_LEASE": &service.NotificationLease, "NOTIFICATION_REMINDER_LEAD": &service.NotificationLead} {
 		fallback := "5m"
 		if key == "NOTIFICATION_LEASE" {

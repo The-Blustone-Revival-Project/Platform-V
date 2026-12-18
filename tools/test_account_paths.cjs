@@ -21,11 +21,12 @@ const pages=fs.readdirSync(site,{recursive:true}).filter(p=>p.endsWith('.html')&
    const page=await context.newPage(),errors=[],configs=[];
    page.on('pageerror',e=>errors.push(e.message));
    page.on('response',r=>{if(r.status()>=400)errors.push(r.status()+' '+r.url());if(r.url().endsWith('/config.json'))configs.push(r.url());});
+   await page.route('https://profiles.example.invalid/**',route=>route.fulfill({status:200,contentType:'image/png',body:fs.readFileSync(path.resolve(__dirname,'../internal/avatar/default-profile.png'))}));
    await page.route('**/web-api/**',route=>{
     assert(new URL(route.request().url()).pathname.startsWith('/web-api/'),'API must retain same-origin root');
     const name=new URL(route.request().url()).pathname;
     const statistics={joined_at:'2026-12-01T00:00:00Z',account_age_days:15,days_adventuring:2,worlds_visited:0,world_timeline:[],world_history_since_creation:true};
-    const data=name.endsWith('/me')?{pvid:123456789,display_name:'Aster',profile_url:'',discord_linked:false,statistics,csrf_token:'synthetic'}:name.endsWith('/support')?{support_contact:'mailto:support@example.invalid'}:{result_code:1,action_type:1,ret_data:{pvid:123456789,vs_token:'synthetic'}};
+    const data=name.endsWith('/me')?{pvid:123456789,display_name:'Aster',profile_url:'https://profiles.example.invalid/profiles/default-v1.png',profile_origin:'https://profiles.example.invalid',discord_linked:false,statistics,csrf_token:'synthetic'}:name.endsWith('/support')?{support_contact:'mailto:support@example.invalid'}:{result_code:1,action_type:1,ret_data:{pvid:123456789,vs_token:'synthetic'}};
     return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});
    });
    for(const filename of pages){
@@ -34,7 +35,11 @@ const pages=fs.readdirSync(site,{recursive:true}).filter(p=>p.endsWith('.html')&
      const u=new URL(ref);if(u.origin===base&&!u.hash)assert(u.pathname.startsWith(prefix),'static link escaped prefix: '+ref);
     }
     assert(await page.locator('.brand img').evaluate(i=>i.complete&&i.naturalWidth>0),filename+' icon');
-    if(await page.locator('body').getAttribute('data-page')==='account')await page.locator('#account-content').waitFor({state:'visible'});
+    if(await page.locator('body').getAttribute('data-page')==='account'){
+     await page.locator('#account-content').waitFor({state:'visible'});
+     assert.equal(await page.locator('#avatar').getAttribute('src'),'https://profiles.example.invalid/profiles/default-v1.png');
+     assert(await page.locator('#avatar').evaluate(i=>i.complete&&i.naturalWidth>0),'external profile image');
+    }
    }
    assert.equal(configs.length,pages.length);assert(configs.every(u=>u===base+prefix+'config.json'));
    assert.deepEqual(errors,[]);console.log('PASS '+prefix+': '+pages.length+' account pages; assets, config, navigation and synthetic My Info.');

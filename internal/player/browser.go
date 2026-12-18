@@ -274,7 +274,7 @@ func (p Public) browserAPI(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 			}
-			result = map[string]any{"pvid": session.PVID, "display_name": displayName(identity, nickname), "profile_url": profile, "discord_linked": linked, "statistics": stats, "world_names": worldNames, "csrf_token": session.CSRF, "expires_at": session.Expires, "support_contact": p.Service.SupportContact}
+			result = map[string]any{"pvid": session.PVID, "display_name": displayName(identity, nickname), "profile_url": profile, "profile_origin": p.Service.ProfileOrigin, "discord_linked": linked, "statistics": stats, "world_names": worldNames, "csrf_token": session.CSRF, "expires_at": session.Expires, "support_contact": p.Service.SupportContact}
 		case "/web-api/complete":
 			if r.Method != "POST" {
 				return errBrowserMethod

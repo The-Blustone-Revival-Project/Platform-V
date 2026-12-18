@@ -8,6 +8,7 @@ import (
 
 func TestDefaultProfilePublicURL(t *testing.T) {
 	t.Setenv("DISCOVERY_FILE", "")
+	t.Setenv("PROFILE_PUBLIC_URL", "")
 	t.Setenv("DEFAULT_PROFILE_URL", "")
 	t.Setenv("PLAYER_PUBLIC_URL", "")
 	t.Setenv("ALLOW_INSECURE_HTTP", "")

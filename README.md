@@ -110,6 +110,9 @@ See [initial validation and its boundaries](docs/validation.md) for the native c
 
 ## Documentation
 
+See the [project TODO](TODO.md) for requested follow-up work, including the export
+signing review and reusable [service-policy drafting](docs/policy-planning.md).
+
 | Guide | Purpose |
 | --- | --- |
 | [Discovery](docs/discovery.md) and [transport](docs/transport.md) | Public routes, private backend connectivity and resource-version handling. |
@@ -131,6 +134,12 @@ Platform-V's repository-authored code, documentation and configuration are licen
 under the **GNU General Public License, version 3 only (GPL-3.0-only)**. You may
 redistribute and modify them under those terms. The software is provided without
 warranty; see the complete [license](LICENSE).
+
+Exception: the adapted [service-policy templates and operator guide](docs/policies/README.md)
+are **CC BY-SA 4.0**, with Automattic attribution and their own license notice.
+The policy text in their [static HTML versions](web/site/policies/terms.html)
+uses that same license; the renderer and styling remain GPL-3.0-only. These are
+review drafts, not the published policies of any deployment.
 
 Retain third-party notices and licenses when distributing dependencies or container
 images. Maintenance artwork provenance and licensing are recorded in

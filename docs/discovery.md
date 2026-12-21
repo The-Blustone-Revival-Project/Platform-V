@@ -62,4 +62,15 @@ Add `compose.natara.yaml` and optionally `compose.players.yaml` on the PV comman
 
 ## Localized web addresses
 
+The example also includes `rules_service` (Terms) and `rules_privacy` (Privacy)
+under `/policies/{locale}/terms.html` and `/policies/{locale}/privacy.html`. The native client looks
+up these records and appends `param_format` formatted with its language string.
+Our examples use an empty format: discovery has already selected the language
+path. All five language paths exist as independent static pages. Missing
+translations explicitly display the English policy with a notice; no translation
+is implied. These are visibly marked templates, not any operator's active policies.
+Replace them with the operator's completed documents before deployment. See
+[the policy guide](policies/README.md). Policy pages need no account credentials,
+browser API or application JavaScript. Their HTML routes must reach static hosting.
+
 Configured `url_list` addresses may contain `{locale}`. GetBaseInfo replaces it per request with `en`, `ko`, `ja`, `zh-CN` or `zh-TW`, mapping native `zh` and `zh-hant` to the last two. The default login/maintenance entries point directly to independent static HTML files. Addresses without the placeholder are preserved, including externally hosted maintenance sites. `pv_url` remains the service origin. Existing query `param_format` values remain compatible; static-page language comes from its path, not runtime rewriting.

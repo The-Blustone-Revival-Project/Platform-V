@@ -1,0 +1,19 @@
+{
+  "repository": "https://github.com/Automattic/legalmattic",
+  "commit": "79db26dbedd0d7fc61f55b0f730f9f06898fbc65",
+  "license": "CC-BY-SA-4.0",
+  "sources": {
+    "terms": {
+      "url": "https://raw.githubusercontent.com/Automattic/legalmattic/79db26dbedd0d7fc61f55b0f730f9f06898fbc65/Terms%20of%20Service/WordPress.com/EN-Terms-of-Service.md",
+      "sha256": "804a2aa001948f0400497c80c90848605423b41d893d343ad9602eaeb106d04e"
+    },
+    "privacy": {
+      "url": "https://raw.githubusercontent.com/Automattic/legalmattic/79db26dbedd0d7fc61f55b0f730f9f06898fbc65/Privacy-Policy.md",
+      "sha256": "4c4c15e441dd88955c1b5e64e995f949e3b0d2e89d224cb00a5e9de682656a94"
+    },
+    "license": {
+      "url": "https://raw.githubusercontent.com/Automattic/legalmattic/79db26dbedd0d7fc61f55b0f730f9f06898fbc65/LICENSE.txt",
+      "sha256": "8d98a5c0b2c4d5fbf046b8ef9da2308dd1c1ffcc3c8c97c4da70f6b7d78ebe19"
+    }
+  }
+}

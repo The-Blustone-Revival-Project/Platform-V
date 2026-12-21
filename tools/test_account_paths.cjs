@@ -3,7 +3,9 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),http=require('node:http'),path=require('node:path');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||require.resolve('playwright',{paths:[path.resolve(__dirname,'../web')]}));
 const site=path.resolve(__dirname,'../web/site');
-const pages=fs.readdirSync(site,{recursive:true}).filter(p=>p.endsWith('.html')&&!p.includes('maintenance'));
+// Policy documents are intentionally script-free and never load account config.
+// This check exercises the account application's config/API/navigation contract.
+const pages=fs.readdirSync(site,{recursive:true}).filter(p=>p.endsWith('.html')&&!p.includes('maintenance')&&!p.replaceAll(path.sep,'/').startsWith('policies/'));
 (async()=>{
  const browser=await chromium.launch();
  try{for(const prefix of ['/','/platformv/releases/test/']){

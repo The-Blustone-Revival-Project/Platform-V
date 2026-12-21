@@ -1,0 +1,74 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Deliberately simple layout for older embedded Android WebViews, with no fonts,
+   scripts or styles fetched from external providers. */
+* { box-sizing: border-box; }
+html { color: #293b59; background: #f7f8fc; -webkit-text-size-adjust: 100%; color-scheme: light; }
+body { margin: 0; font-family: Georgia, "Palatino Linotype", "Book Antiqua", serif; font-size: 18px; line-height: 1.8; }
+a { color: #285d9b; text-decoration: underline; text-underline-offset: .16em; }
+a:hover { color: #934264; }
+a:focus, summary:focus { outline: 3px solid #397ac0; outline-offset: 4px; }
+.page { width: 92%; max-width: 1020px; margin: 0 auto; }
+.masthead { padding: 28px 0; border-bottom: 1px solid #d6e0ec; font-family: "Segoe UI", Arial, sans-serif; overflow: hidden; }
+.brand { display: inline-block; color: #2d4166; text-decoration: none; font-size: 16px; font-weight: 750; letter-spacing: .14em; line-height: 1.5; }
+.brand img { vertical-align: middle; border-radius: 12px; margin-right: 12px; }
+.brand span { display: inline-block; vertical-align: middle; }
+.brand small { display: block; font-size: 9px; letter-spacing: .15em; font-weight: 500; margin-top: 3px; }
+.masthead nav { float: right; padding-top: 9px; font-size: 14px; }
+.masthead nav a { display: inline-block; margin-left: 24px; }
+.masthead nav a[aria-current] { color: #293b59; font-weight: bold; }
+.policy-languages { padding: 16px 0 0; font: 13px/1.8 "Segoe UI", Arial, sans-serif; }
+.policy-languages a { display: inline-block; margin: 0 18px 5px 0; }
+.policy-languages a[aria-current] { color: #293b59; font-weight: bold; }
+.heading { padding: 56px 0 25px; max-width: 820px; }
+.eyebrow { font-family: "Segoe UI", Arial, sans-serif; text-transform: uppercase; letter-spacing: .16em; font-size: 11px; font-weight: 700; color: #766099; margin: 0 0 12px; }
+h1 { font-size: 54px; line-height: 1.12; letter-spacing: -.035em; margin: 0 0 22px; color: #2f456d; font-weight: normal; }
+h1 span { color: #ca5f85; }
+.lead { font-size: 22px; color: #61718a; margin: 0 0 24px; }
+.draft { font-family: "Segoe UI", Arial, sans-serif; font-size: 13px; line-height: 1.65; background: #fff5da; border-left: 3px solid #dfb34e; padding: 13px 17px; border-radius: 0 9px 9px 0; }
+.contents { background: #edf3fa; border: 1px solid #d8e4f1; border-radius: 12px; padding: 18px 24px; margin: 0 0 28px; font-family: "Segoe UI", Arial, sans-serif; font-size: 14px; }
+.contents summary { font-weight: 650; cursor: pointer; }
+.contents ol { padding-left: 20px; margin: 12px 0 0; }
+.contents li { padding: 3px 0; }
+.document { background: #fff; border: 1px solid #dfe6ef; border-top: 4px solid #9ccdf0; border-radius: 14px; padding: 38px 58px; box-shadow: 0 12px 40px rgba(48,73,110,.04); }
+.document h2 { font-family: "Segoe UI", Arial, sans-serif; font-size: 23px; line-height: 1.4; font-weight: 650; margin: 42px 0 16px; color: #2e466b; }
+.document p { margin: 0 0 20px; }
+.document li { padding-left: 3px; margin: 10px 0; }
+.document ul { padding-left: 25px; }
+.document strong { color: #2c4164; }
+.document a, .placeholder { overflow-wrap: anywhere; word-wrap: break-word; }
+.placeholder { background: #fff0b9; color: #705117; border-radius: 3px; padding: 1px 3px; font-family: "Segoe UI", Arial, sans-serif; font-size: .82em; }
+.document table { width: 100%; table-layout: fixed; border-collapse: collapse; font-family: "Segoe UI", Arial, sans-serif; font-size: 14px; line-height: 1.65; margin-bottom: 24px; }
+.document th, .document td { border: 1px solid #dce5ef; padding: 12px; text-align: left; vertical-align: top; overflow-wrap: anywhere; word-wrap: break-word; }
+.document th { background: #edf4fb; }
+.document th:first-child { width: 34%; }
+.document hr { margin: 36px 0 25px; border: 0; border-top: 1px solid #dce5ef; }
+.document hr ~ p { font-size: 14px; line-height: 1.7; color: #61718a; }
+footer { font-family: "Segoe UI", Arial, sans-serif; font-size: 12px; padding: 28px 0 44px; color: #61718a; }
+footer p { margin: 8px 0; }
+.skip { position: absolute; left: -9999px; top: 10px; background: #fff; padding: 10px; }
+.skip:focus { left: 10px; z-index: 10; }
+@media (max-width: 620px) {
+ body { font-size: 17px; line-height: 1.75; }
+ .page { width: 93%; }
+ .masthead { padding: 20px 0; }
+ .brand { font-size: 14px; letter-spacing: .1em; }
+ .brand small { font-size: 8px; letter-spacing: .06em; }
+ .masthead nav { float: none; display: block; padding-top: 15px; }
+ .masthead nav a { margin: 0 23px 0 0; }
+ .heading { padding: 35px 3px 18px; }
+ h1 { font-size: 40px; }
+ .lead { font-size: 19px; }
+ .document { padding: 23px 20px; }
+ .document h2 { font-size: 21px; margin-top: 34px; }
+ .contents { padding: 16px 20px; }
+ .document td, .document th { padding: 9px; font-size: 13px; }
+}
+@media print {
+ html { background: #fff; color: #000; }
+ .page { width: 100%; max-width: none; }
+ .contents, .skip, .masthead nav { display: none; }
+ .heading { padding-top: 20px; }
+ .document { border: 0; box-shadow: none; padding: 0; }
+ a { color: #000; }
+ h2 { page-break-after: avoid; }
+}

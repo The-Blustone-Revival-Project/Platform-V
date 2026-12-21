@@ -1,5 +1,10 @@
 # Signed player exports
 
+Requested follow-up: the operator wants to revisit the signing design before
+settling long-term use across independently operated services. Combined PV/game
+exports are a future goal; current scope remains PV-only. See the
+[project TODO](../TODO.md) and [policy drafting notes](policy-planning.md).
+
 PV can attest that it issued an export and that its bytes have not changed. This feature provides authenticity only: it adds no import endpoint, recovery workflow, proof of current account ownership or promise that an export is a restorable backup.
 
 ## Enable signing

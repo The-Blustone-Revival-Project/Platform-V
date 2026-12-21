@@ -7,6 +7,8 @@
     {"url_key":"Main","address":"https://accounts.example.invalid","param_format":""},
     {"url_key":"auth","address":"https://accounts.example.invalid","param_format":""},
     {"url_key":"maintenance","address":"https://accounts.example.invalid/{locale}/maintenance.html","param_format":""},
-    {"url_key":"email_login","address":"https://accounts.example.invalid/{locale}/login.html","param_format":"?app_code=%s&market=%d&lang=%s"}
+    {"url_key":"email_login","address":"https://accounts.example.invalid/{locale}/login.html","param_format":"?app_code=%s&market=%d&lang=%s"},
+    {"url_key":"rules_service","address":"https://accounts.example.invalid/policies/{locale}/terms.html","param_format":""},
+    {"url_key":"rules_privacy","address":"https://accounts.example.invalid/policies/{locale}/privacy.html","param_format":""}
   ]
 }

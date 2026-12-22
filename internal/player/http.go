@@ -62,11 +62,15 @@ func failure(w http.ResponseWriter, e error) {
 	send(w, status, map[string]any{"error": map[string]string{"code": code, "message": "Request could not be completed"}})
 }
 func cleanRequest(r Request) any {
+	services := r.Services
+	if services == nil {
+		services = []ServiceProgress{}
+	}
 	ext := []map[string]any{}
 	for _, v := range r.External {
 		ext = append(ext, map[string]any{"server_id": v.ServerID, "status": v.Status})
 	}
-	return map[string]any{"id": r.ID, "pvid": r.PVID, "kind": r.Kind, "created_at": r.CreatedAt, "pv_status": r.PVStatus, "external": ext}
+	return map[string]any{"id": r.ID, "pvid": r.PVID, "kind": r.Kind, "created_at": r.CreatedAt, "pv_status": r.PVStatus, "external": ext, "service_messages": services}
 }
 
 type Handler struct {

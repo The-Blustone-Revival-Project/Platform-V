@@ -233,3 +233,11 @@ Production startup closeout: registry configuration accepts its implemented nick
 Stock BlueStacks uses Chrome WebView 103.0.5060.129, which ignores the maintenance page's cqw-based sizes. Added viewport-derived fallback dimensions before the existing modern declarations, plus a stylesheet query version in all 12 maintenance entry pages. Artwork, animation, timer and localization content remain unchanged. The compatibility regression checks five languages at three viewport sizes with modern and older-parser-compatible CSS, verifies equivalent geometry and rejects overlapping alert/message/timer regions. Existing root/release-prefix maintenance resource, navigation and four-frame animation checks passed.
 
 The static production update was deployed separately without changing backend code or Front Door routing. The operator confirmed correct rendering on both Samsung Galaxy and stock BlueStacks before approving this commit.
+
+## Cross-project Chat erasure acceptance — December 22, 2026
+
+The [local integration report](chat-erasure-acceptance.md) records successful real
+private mTLS/Go-bridge delivery to the new Chat worker, partial cleanup followed
+by restart/redelivery, completion acknowledgement, audience isolation and
+preservation of other users/newer activity. This used synthetic temporary state;
+no production rollout, provider calls or full-stack restore was performed.

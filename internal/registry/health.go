@@ -165,7 +165,13 @@ func (s *Service) CheckHealth(ctx context.Context, log *slog.Logger) error {
 	wg.Wait()
 	return nil
 }
+
+// RunHealth also maintains audit retention at startup and hourly, independently
+// of administrative traffic and the configured health-probe interval.
 func (s *Service) RunHealth(ctx context.Context, log *slog.Logger) {
+	housekeeping := time.NewTicker(time.Hour)
+	defer housekeeping.Stop()
+	s.cleanAudit(ctx, log)
 	for ctx.Err() == nil {
 		if e := s.CheckHealth(ctx, log); e != nil && ctx.Err() == nil {
 			log.Error("registry_health_round_failed")
@@ -176,11 +182,34 @@ func (s *Service) RunHealth(ctx context.Context, log *slog.Logger) {
 			delay = time.Duration(st.Settings.Health.IntervalSeconds) * time.Second
 		}
 		timer := time.NewTimer(delay)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return
-		case <-timer.C:
+	wait:
+		for {
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			case <-housekeeping.C:
+				s.cleanAudit(ctx, log)
+			case <-timer.C:
+				break wait
+			}
 		}
 	}
+}
+
+const DefaultAuditRetention = 365 * 24 * time.Hour
+
+func (s *Service) cleanAudit(ctx context.Context, log *slog.Logger) {
+	retention := s.AuditRetention
+	if retention <= 0 {
+		retention = DefaultAuditRetention
+	}
+	count, err := s.Repo.PurgeAudit(ctx, s.now().Add(-retention))
+	if err != nil {
+		if ctx.Err() == nil {
+			log.Error("registry_audit_cleanup_failed")
+		}
+		return
+	}
+	log.Info("registry_audit_cleanup", "removed", count)
 }

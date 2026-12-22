@@ -149,3 +149,19 @@ The software remains GPL-3.0-only.
 ## Implementation audit gate
 
 Read the [player privacy audit](../policy-audit.md) before adopting these documents. Intended feedback confidentiality/deletion and ordinary-conversation handling do not currently match all Chat behavior. Do not turn desired protections into published factual claims until the relevant implementation is corrected or a different policy is expressly approved.
+
+## Support email and export scope
+
+If the operator offers email, complete `SUPPORT_MAILBOX_ACCESS_AND_RETENTION`,
+including who may read it and whether expiry is based on message date or case
+closure. Keep deployment-specific addresses and periods out of the reusable
+edition. See [the manual procedure](../support-mailbox.md). No Outlook integration
+is required or implemented. Do not present the PV JSON export as a complete
+mailbox/Chat export. Check effective mailbox/provider retention before publishing
+claims about automated or permanent deletion.
+
+## Current closeout review
+
+The [refreshed review](../policy-closeout.md) supersedes earlier audit findings
+where noted. Distinguish tested source fixes from production before adopting
+policy text. The operator edition remains private and undeployed.

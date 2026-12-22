@@ -1,0 +1,489 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Platform-V private service-message API",
+    "version": "1.0.0",
+    "description": "Source implementation; not an assertion of deployed availability. Claims are recipient-scoped by exact mTLS identity. Ack reason is required only for blocked; retry_after_seconds is allowed only for retry. Renew accepts no outcome. Administrative cancellation reason is required only for cancel. See service-message-queue.md."
+  },
+  "servers": [
+    {
+      "url": "https://accounts:8091",
+      "description": "Operator-supplied private mTLS origin; same listener as credential validation"
+    }
+  ],
+  "paths": {
+    "/internal/services/v1/messages/claim": {
+      "post": {
+        "summary": "Claim only this certificate recipient's deliveries",
+        "security": [
+          {
+            "mutualTLS": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Claim"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Delivery"
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed or inconsistent input"
+          },
+          "403": {
+            "description": "Certificate has no subscription"
+          },
+          "404": {
+            "description": "Unknown delivery or another recipient"
+          },
+          "409": {
+            "description": "Stale or conflicting lease"
+          },
+          "413": {
+            "description": "Body exceeds 16 KiB"
+          },
+          "415": {
+            "description": "JSON required"
+          },
+          "503": {
+            "description": "Queue unavailable"
+          }
+        }
+      }
+    },
+    "/internal/services/v1/messages/ack": {
+      "post": {
+        "summary": "Acknowledge durable completion, retry or blocked work",
+        "security": [
+          {
+            "mutualTLS": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Ack"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "acknowledged": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "acknowledged"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed or inconsistent input"
+          },
+          "403": {
+            "description": "Certificate has no subscription"
+          },
+          "404": {
+            "description": "Unknown delivery or another recipient"
+          },
+          "409": {
+            "description": "Stale or conflicting lease"
+          },
+          "413": {
+            "description": "Body exceeds 16 KiB"
+          },
+          "415": {
+            "description": "JSON required"
+          },
+          "503": {
+            "description": "Queue unavailable"
+          }
+        }
+      }
+    },
+    "/internal/services/v1/messages/renew": {
+      "post": {
+        "summary": "Extend an active lease",
+        "security": [
+          {
+            "mutualTLS": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Renew"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "lease_until": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "lease_until"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed or inconsistent input"
+          },
+          "403": {
+            "description": "Certificate has no subscription"
+          },
+          "404": {
+            "description": "Unknown delivery or another recipient"
+          },
+          "409": {
+            "description": "Stale or conflicting lease"
+          },
+          "413": {
+            "description": "Body exceeds 16 KiB"
+          },
+          "415": {
+            "description": "JSON required"
+          },
+          "503": {
+            "description": "Queue unavailable"
+          }
+        }
+      }
+    },
+    "/internal/natara/v1/service-messages/list": {
+      "post": {
+        "summary": "PV-owner-only queue list",
+        "security": [
+          {
+            "mutualTLS": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Discord-User-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/List"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Metadata page with data/next, or updated:true; never contains raw subjects"
+          },
+          "403": {
+            "description": "Management scope and PV Owner required"
+          },
+          "409": {
+            "description": "Resolution conflicts with current state"
+          }
+        }
+      }
+    },
+    "/internal/natara/v1/service-messages/resolve": {
+      "post": {
+        "summary": "PV-owner-only queue resolve",
+        "security": [
+          {
+            "mutualTLS": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Discord-User-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Resolve"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Metadata page with data/next, or updated:true; never contains raw subjects"
+          },
+          "403": {
+            "description": "Management scope and PV Owner required"
+          },
+          "409": {
+            "description": "Resolution conflicts with current state"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "mutualTLS": {
+        "type": "mutualTLS"
+      }
+    },
+    "schemas": {
+      "Claim": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "default": 20
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "Ack": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 43,
+            "maxLength": 43
+          },
+          "lease_token": {
+            "type": "string",
+            "minLength": 43,
+            "maxLength": 43
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "completed",
+              "retry",
+              "blocked"
+            ]
+          },
+          "retry_after_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 86400
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "manual_review_required",
+              "retained_evidence",
+              "unsupported_scope"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "lease_token",
+          "outcome"
+        ],
+        "additionalProperties": false
+      },
+      "Renew": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 43,
+            "maxLength": 43
+          },
+          "lease_token": {
+            "type": "string",
+            "minLength": 43,
+            "maxLength": 43
+          }
+        },
+        "required": [
+          "id",
+          "lease_token"
+        ],
+        "additionalProperties": false
+      },
+      "GamePayload": {
+        "type": "object",
+        "properties": {
+          "pvid": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,9}$"
+          }
+        },
+        "required": [
+          "pvid"
+        ],
+        "additionalProperties": false
+      },
+      "ChatPayload": {
+        "type": "object",
+        "properties": {
+          "discord_user_id": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]*$"
+          }
+        },
+        "required": [
+          "discord_user_id"
+        ],
+        "additionalProperties": false
+      },
+      "Delivery": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 43,
+            "maxLength": 43
+          },
+          "type": {
+            "enum": [
+              "player.erasure_requested.v1",
+              "discord_user.erasure_requested.v1"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payload": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GamePayload"
+              },
+              {
+                "$ref": "#/components/schemas/ChatPayload"
+              }
+            ]
+          },
+          "lease_until": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lease_token": {
+            "type": "string",
+            "minLength": 43,
+            "maxLength": 43
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "created_at",
+          "payload",
+          "lease_until",
+          "lease_token"
+        ],
+        "additionalProperties": false
+      },
+      "List": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "after": {
+            "type": "string"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "Resolve": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 43,
+            "maxLength": 43
+          },
+          "action": {
+            "enum": [
+              "resume",
+              "cancel"
+            ]
+          },
+          "reason": {
+            "enum": [
+              "recipient_retired",
+              "request_withdrawn",
+              "manual_resolution"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "action"
+        ],
+        "additionalProperties": false
+      }
+    }
+  }
+}

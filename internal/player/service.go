@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Package player coordinates linked identities and PV-owned privacy requests.
-// Game databases remain independent; current privacy operations are PV-only.
+// Game databases remain independent; private erasure tasks require configured consumers.
 package player
 
 import (
@@ -53,17 +53,18 @@ type External struct {
 	Status   string `json:"status"`
 }
 type Request struct {
-	ID           string          `json:"id"`
-	Actor        string          `json:"-"`
-	Owner        string          `json:"owner"`
-	PVID         uint32          `json:"pvid"`
-	Kind         string          `json:"kind"`
-	CreatedAt    time.Time       `json:"created_at"`
-	PVStatus     string          `json:"pv_status"`
-	RegistryDone bool            `json:"registry_done"`
-	External     []External      `json:"external"`
-	Export       json.RawMessage `json:"export,omitempty"`
-	SignedExport json.RawMessage `json:"signed_export,omitempty"`
+	ID           string            `json:"id"`
+	Actor        string            `json:"-"`
+	Owner        string            `json:"owner"`
+	PVID         uint32            `json:"pvid"`
+	Kind         string            `json:"kind"`
+	CreatedAt    time.Time         `json:"created_at"`
+	PVStatus     string            `json:"pv_status"`
+	RegistryDone bool              `json:"registry_done"`
+	External     []External        `json:"external"`
+	Export       json.RawMessage   `json:"export,omitempty"`
+	SignedExport json.RawMessage   `json:"signed_export,omitempty"`
+	Services     []ServiceProgress `json:"service_messages,omitempty"`
 }
 type Receipt struct {
 	Hash   string          `json:"hash"`
@@ -104,6 +105,8 @@ type Service struct {
 	Now                                                  func() time.Time
 	Retention                                            time.Duration
 	NotificationTTL, NotificationLease, NotificationLead time.Duration
+	Messages                                             *MessageSubscriptions
+	MessageLease, MessageRetention                       time.Duration
 	ExportSigner                                         *exportsign.Signer
 }
 
@@ -423,6 +426,9 @@ func (s *Service) dataRequestIdentity(ctx context.Context, tx *sql.Tx, st *State
 			}
 		}
 	} else {
+		if e = s.enqueueErasures(ctx, tx, &r, actor, history, unknown || coverage > created); e != nil {
+			return r, e
+		}
 		// Keep permanent ID reservations. Remove credentials, linkage and PV visit
 		// data atomically; minimal request records remain until configured expiry.
 		for _, table := range []string{"account_visits", "account_coverage", "accounts"} {

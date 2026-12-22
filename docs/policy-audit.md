@@ -27,7 +27,7 @@ Relevant source: `player_feedback.py`, Chat `discord_service.py` (`feedback_inst
 
 ## Other retention and access findings
 
-- **PV registry audit records:** administrator actor identifiers, actions and targets have no automated expiry found. Preserving audit history can be reasonable; indefinite identifiable history without a chosen purpose and period is not an adequate policy.
+- **PV registry audit records — source remediation implemented, not deployed:** automatic expiry now defaults to 365 days, configurable with `REGISTRY_AUDIT_RETENTION`, with startup/hourly cleanup. Records survive account deletion until expiry. Production remains as observed in the original audit until this change is deployed.
 - **Assistant operation receipts:** Chat `pv_commands.py` stores actor, method, path, request body, revision and outcome. It removes records older than seven days only when preparing another operation. This is not guaranteed seven-day deletion; idle installations retain older rows. It does not store the full backend response in this table. PV registry receipts have similar opportunistic cleanup; do not confuse these with regularly cleaned player receipts.
 - **Remembered facts:** authorized administrators can persist facts indefinitely. This is not automatic player profiling, but personal information entered there has no identified player self-service removal/export path. Establish a rule against unnecessary personal facts and a correction/deletion mechanism.
 - **Device aggregates:** released reports have no storage expiry found. Returning only the latest 240 reports is an API limit, not deletion. Choose a retention period. Monthly minimum-count suppression and period-specific pseudonyms are useful protections, not a proof of irreversible anonymity. No individual collection opt-out was identified; enabling collection is currently an operator decision.
@@ -76,3 +76,23 @@ A useful backup-deletion design reference is keeping erased information beyond u
 ## Recommended order
 
 First resolve feedback attribution, collection and deletion; then choose transcript handling and coordinate Chat privacy requests. Establish deletion reconciliation before relying on disaster restores. Set remaining retention periods and a private request channel. Only then finalize and publish the policies. Signed-export redesign remains a separate, already recorded task.
+
+## Follow-up: support mailbox
+
+The operator has supplied support@vshower.com as a private fallback to Discord,
+with two authorized volunteers, and chosen one-year message-age deletion across
+folders regardless of case status. See [the manual procedure](support-mailbox.md).
+Mailbox configuration and recoverable-copy behavior await operator confirmation.
+Policy drafts and Natara implementation guidance now distinguish PV application
+exports from manual correspondence requests. Production links and bot replies were
+not changed by this documentation update; do not treat those deployment steps as
+completed.
+
+### Support-email retention decision supersedes automation proposal
+
+The operator selected manual cleanup rather than Purview/MRM automation. The
+current target is the most recently requested 356-day message age, reviewed
+periodically rather than guaranteed exact-time expiry. The support address is a
+group; subscriber copies need separate attention. The two-volunteer manual
+request-handling process remains in place. This resolves the proposed tooling
+choice without asserting that mailbox settings were configured.

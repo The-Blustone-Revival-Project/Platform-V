@@ -21,6 +21,7 @@ import (
 // Alternative adapters must commit state, audit and idempotency atomically.
 type Repository interface {
 	Read(context.Context) (State, error)
+	PurgeAudit(context.Context, time.Time) (int64, error)
 	Change(context.Context, Command, func(*State) (any, error)) (Reply, error)
 	System(context.Context, func(*State) error) error
 	EraseOwner(context.Context, string, time.Time) error
@@ -216,4 +217,14 @@ func (s *SQLite) System(ctx context.Context, change func(*State) error) error {
 }
 func Fingerprint(method, path string, body []byte) [32]byte {
 	return sha256.Sum256(append([]byte(method+"\n"+path+"\n"), body...))
+}
+
+// PurgeAudit removes expired identifying history without changing catalog state
+// or creating another audit row. Backups follow their own expiry schedule.
+func (s *SQLite) PurgeAudit(ctx context.Context, cutoff time.Time) (int64, error) {
+	result, err := s.db.ExecContext(ctx, "DELETE FROM registry_audit WHERE at<=?", cutoff.Unix())
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

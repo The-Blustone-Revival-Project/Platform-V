@@ -163,3 +163,21 @@ Use a fake Discord gateway/sender and an isolated PV fixture first. Do not send 
 - Document remaining live-client checks separately: native My Info linking, native unregister/export download and gameplay are not proven by bot unit tests. Real Discord login acceptance has already passed in a temporary test environment; a new deployment still needs its own configured OAuth redirect and integration check.
 
 Deliver the bot code, configurable deployment, operator setup, command/help inventory, tests and an implementation report identifying any unsupported workflows. Keep production rollout as a separate deliberate action.
+
+## Support correspondence and broader privacy requests
+
+Follow [the manual mailbox procedure](support-mailbox.md). Automatic exports cover
+PV application data and exclude support email, Chat records and independent game
+data. In export delivery and broader privacy-request replies, give the published
+support contact for correspondence requests; Blustone Revival uses
+`support@vshower.com`. Do not imply the request has been forwarded automatically.
+There is no Outlook integration or mailbox notification workflow. Two volunteers
+currently handle the operator's shared mailbox, independently of this API.
+
+The operator reports configuring Outlook's 1 Year Delete option, described as
+deletion with temporary recovery one year after receipt. The supplied available-
+policy screenshot does not establish complete group/folder/item coverage. Manual
+review of uncovered group/subscriber copies remains necessary. Do not promise
+exact-time permanent erasure or automatic mailbox export alerts. No Purview policy
+or Outlook integration was deployed by this project. PV, Chat and backup retention
+remain separate.

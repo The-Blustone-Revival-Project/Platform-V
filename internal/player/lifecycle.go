@@ -8,8 +8,11 @@ import (
 )
 
 // Run maintains PV-owned lifecycle work and the separate Natara notification
-// queue. Partner privacy operations require a future API; nothing is emailed.
+// queue and private service-message tasks. Nothing is emailed.
 func (s *Service) Run(ctx context.Context, log *slog.Logger) {
+	if err := s.CleanServiceMessages(ctx); err != nil {
+		log.Error("service_message_cleanup_failed")
+	}
 	notifications := time.NewTicker(15 * time.Second)
 	defer notifications.Stop()
 	deletions := time.NewTicker(time.Minute)
@@ -30,6 +33,14 @@ func (s *Service) Run(ctx context.Context, log *slog.Logger) {
 			}
 		case <-cleanup.C:
 			started := time.Now()
+			if err := s.CleanServiceMessages(ctx); err != nil {
+				log.Error("service_message_cleanup_failed")
+			}
+			if pending, blocked, oldest, err := s.QueueSummary(ctx); err != nil {
+				log.Error("service_message_summary_failed")
+			} else {
+				log.Info("service_message_summary", "pending", pending, "blocked", blocked, "oldest_pending_seconds", int64(oldest.Seconds()))
+			}
 			ok := true
 			if err := s.Cleanup(ctx); err != nil {
 				ok = false

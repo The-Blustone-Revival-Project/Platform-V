@@ -122,6 +122,7 @@ signing review and reusable [service-policy drafting](docs/policy-planning.md).
 | [Natara API](docs/natara-api.md) and [OpenAPI](docs/natara-openapi.json) | Internal server/player management contracts. |
 | [Game-server validation](docs/game-server-validation.md) | PVID/OTP validation, mTLS certificates and failure handling. |
 | [Static web hosting](docs/web-hosting.md) | Localized account/maintenance pages, browser authorization and Caddy/CDN deployment. |
+| [Service messages](docs/service-message-queue.md) | Audience-isolated Chat/game erasure tasks and the shared queue engine. |
 | [Notifications](docs/natara-notifications.md) | Consent, expiring notifications and Natara's claim/ack worker. |
 | [Signed exports](docs/signed-exports.md) | Optional export attestation, keys and offline verification; no import feature. |
 | [Device analytics](docs/device-analytics.md) | Optional period-scoped collection and thresholded device reports. |

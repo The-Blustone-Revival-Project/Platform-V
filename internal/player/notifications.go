@@ -3,6 +3,7 @@ package player
 
 import (
 	"blustone-platformv/internal/accounts"
+	"blustone-platformv/internal/messagequeue"
 	"blustone-platformv/internal/registry"
 	"context"
 	"database/sql"
@@ -14,8 +15,8 @@ import (
 	"time"
 )
 
-var ErrNotificationConflict = errors.New("notification_lease_conflict")
-var ErrNotificationExpired = errors.New("notification_expired")
+var ErrNotificationConflict = messagequeue.ErrConflict
+var ErrNotificationExpired = messagequeue.ErrExpired
 
 type NotificationPreferences struct {
 	Account   bool    `json:"account_notices"`
@@ -37,13 +38,8 @@ type Notice struct {
 	ResumeAt   *time.Time `json:"resume_at,omitempty"`
 	Created    time.Time  `json:"created_at"`
 	Expires    time.Time  `json:"expires_at"`
-	Status     string     `json:"status"`
-	Attempts   int        `json:"attempts"`
-	Next       time.Time  `json:"next_attempt_at"`
 	Incident   string     `json:"incident"`
-	Worker     string     `json:"worker,omitempty"`
-	LeaseHash  string     `json:"lease_hash,omitempty"`
-	LeaseUntil time.Time  `json:"lease_until,omitempty"`
+	messagequeue.Lease
 }
 type NoticeDelivery struct {
 	Delivery   string     `json:"delivery"`
@@ -371,17 +367,9 @@ func (s *Service) ClaimNotices(ctx context.Context, worker string, limit int) ([
 			if s.now().Before(n.Next) || (n.Status == "leased" && s.now().Before(n.LeaseUntil)) {
 				continue
 			}
-			lease, e := token()
+			lease, e := n.Lease.Claim(s.now(), s.notificationLease(), n.Expires, worker)
 			if e != nil {
 				return e
-			}
-			n.Status = "leased"
-			n.Worker = worker
-			n.LeaseHash = digest(lease)
-			n.Attempts++
-			n.LeaseUntil = s.now().Add(s.notificationLease())
-			if n.Expires.Before(n.LeaseUntil) {
-				n.LeaseUntil = n.Expires
 			}
 			st.Events[id] = n
 			out = append(out, NoticeDelivery{Delivery: "dm", ID: n.ID, Recipient: n.Recipient, PVID: n.PVID, Kind: n.Kind, ServerID: n.ServerID, ServerName: n.ServerName, StartsAt: n.StartsAt, ResumeAt: n.ResumeAt, Created: n.Created, Expires: n.Expires, LeaseUntil: n.LeaseUntil, LeaseToken: lease})
@@ -404,37 +392,18 @@ func (s *Service) AckNotice(ctx context.Context, worker, id, lease, outcome stri
 		if !ok {
 			return sql.ErrNoRows
 		}
-		if n.Worker != worker || n.LeaseHash != digest(lease) {
+		if !n.Lease.Matches(worker, lease) {
 			return ErrNotificationConflict
 		}
 		if n.Status == "expired" {
 			result = ErrNotificationExpired
 			return nil
 		}
-		if n.Status == "delivered" || n.Status == "undeliverable" {
-			if n.Status == outcome {
-				return nil
-			}
-			return ErrNotificationConflict
-		}
-		if n.Status != "leased" || !s.now().Before(n.LeaseUntil) {
-			return ErrNotificationConflict
-		}
-		switch outcome {
-		case "delivered", "undeliverable":
-			n.Status = outcome
-		case "retry":
-			n.Status = "pending"
-			delay := time.Duration(1<<min(n.Attempts, 6)) * time.Second
-			if retry > delay {
-				delay = retry
-			}
-			n.Next = s.now().Add(delay)
-			n.Worker = ""
-			n.LeaseHash = ""
-			n.LeaseUntil = time.Time{}
-		default:
+		if outcome != "delivered" && outcome != "undeliverable" && outcome != "retry" {
 			return errors.New("invalid_notification_outcome")
+		}
+		if err := n.Lease.Ack(s.now(), worker, lease, outcome, retry, outcome != "retry"); err != nil {
+			return err
 		}
 		st.Events[id] = n
 		return nil

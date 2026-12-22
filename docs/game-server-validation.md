@@ -132,3 +132,12 @@ Its exit code is nonzero for connection/configuration/response-format errors. A 
 Log timing, HTTP status, operation correlation and sanitized error categories. Do not log OTPs, credential request bodies, private keys or provider credentials. Existing service/server logs remain governed by their retention policy; a player-row deletion does not bypass that policy.
 
 Before deployment, verify: valid credential gives matching PVID/name/photo; wrong and superseded OTPs fail; freeze/revocation/deletion fail; a non-validation certificate is refused; wrong server hostname/CA and expired certificates fail; authority outages do not allow a mutation; and name/photo changes appear on subsequent successful validation. See [validation evidence](validation.md) for checks already run against the PV implementation.
+
+## Account erasure messages
+
+A game server can poll the [service-message queue](service-message-queue.md) using
+this same private HTTPS/mTLS origin. Validation authority alone grants no queue
+access: the operator must explicitly map the certificate URI SAN to that world's
+subscription. Deletion payloads contain only PVID, never the player's Discord ID.
+The backend must implement idempotent erasure and acknowledge durable completion.
+See the queue guide and its OpenAPI contract for claim, ack, renewal and failures.

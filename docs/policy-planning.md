@@ -148,3 +148,33 @@ identifying details omitted and the emotional tone described. Do not claim the
 summaries are guaranteed anonymous: context may still identify a situation or
 person. This updates the earlier developer-only delivery description; verify the
 assistant's implementation and publication controls before deploying the policy.
+
+## Current closeout checkpoint
+
+Read [the refreshed review](policy-closeout.md) for the current outstanding list.
+It separates reviewed/tested local fixes from the older production images and
+records the latest group-email/manual-cleanup decision. Candidate policy text
+remains private, in review and undeployed. Do not infer that source changes or a
+local test enabled production privacy workers.
+
+## Operator closeout answers
+
+Confirmed group-only identification: Blustone Revival, an unregistered globally
+distributed volunteer group. This is not a claim of worldwide data residency or
+jurisdictional exemption. Private operator documents use version 1, effective
+January 1, 2027; reusable templates remain configurable and nothing is deployed.
+The operator observed Natara's feedback-collection notice in testing. Sensitive
+reports use normal support-email/developer-DM handling and channel-specific
+retention, retaining relevant identities privately without a new indefinite
+case archive. Do not build or promise proactive investigations into children;
+handle reliable information privately with minimal collection and applicable
+requirements preserved. Provider processing and applicable rights/basis/transfer
+wording remain the main substantive drafting follow-up.
+
+## Monitoring scope clarification
+
+The operator confirmed that Grafana Cloud receives no player personal information
+through this project's synthetic-monitoring integration. Private Grafana/Loki
+operational records remain separate, with operator-controlled access and retention;
+do not conflate them with the external probe metrics or claim cloud forwarding of
+private logs.

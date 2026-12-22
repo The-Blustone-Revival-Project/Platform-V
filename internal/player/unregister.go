@@ -14,9 +14,9 @@ import (
 )
 
 // Unregister authenticates and erases credentials in the same transaction.
-// A durable PV-only request drives owned-server anonymization and profile
-// cleanup afterward. Independently operated game databases are outside this
-// transaction and are not erased or contacted by this operation.
+// A durable request drives owned-server anonymization and profile cleanup.
+// When configured, audience-specific erasure messages commit in this same
+// transaction; independent services consume them asynchronously.
 func (s *Service) Unregister(ctx context.Context, id uint32, otp string) error {
 	servers, err := s.Servers(ctx)
 	if err != nil {

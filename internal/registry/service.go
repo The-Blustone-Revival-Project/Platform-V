@@ -15,6 +15,7 @@ import (
 // the native client catalog. Record IDs remain stable when disabled or erased;
 // display order, language preference and recommendation are independent policy.
 type Service struct {
+	AuditRetention time.Duration
 	Repo           Repository
 	Probes         *ProbePolicy
 	Now            func() time.Time

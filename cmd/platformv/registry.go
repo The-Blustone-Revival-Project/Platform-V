@@ -34,6 +34,10 @@ func registryRuntime(log *slog.Logger) (*registry.Service, *http.Server, func(),
 		return nil, nil, func() {}, nil
 	}
 	bad := errors.New("invalid Natara configuration")
+	retention, e := registryAuditRetention(env("REGISTRY_AUDIT_RETENTION", "8760h"))
+	if e != nil {
+		return nil, nil, nil, bad
+	}
 	var identities registry.Identities
 	b, e := os.ReadFile(os.Getenv("NATARA_IDENTITIES_FILE"))
 	if e != nil || json.Unmarshal(b, &identities) != nil || identities == nil {
@@ -95,7 +99,7 @@ func registryRuntime(log *slog.Logger) (*registry.Service, *http.Server, func(),
 	if e != nil {
 		return nil, nil, nil, e
 	}
-	service := &registry.Service{Repo: store, Probes: policy}
+	service := &registry.Service{Repo: store, Probes: policy, AuditRetention: retention}
 	handler := registry.Handler{Service: service, Identities: identities, Log: log}
 	server := &http.Server{Addr: os.Getenv("NATARA_LISTEN_ADDR"), Handler: handler, TLSConfig: backendTLS(pair, roots), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
 	return service, server, func() { _ = store.Close() }, nil
@@ -109,4 +113,14 @@ func validRegistryScope(scope string) bool {
 	default:
 		return false
 	}
+}
+
+// Require a finite positive retention, expressed as a Go duration (hours/days
+// must use hours: for example 8760h is 365 days). Zero never disables expiry.
+func registryAuditRetention(value string) (time.Duration, error) {
+	retention, err := time.ParseDuration(value)
+	if err != nil || retention < time.Hour {
+		return 0, errors.New("invalid audit retention")
+	}
+	return retention, nil
 }

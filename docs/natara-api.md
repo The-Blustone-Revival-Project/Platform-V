@@ -286,6 +286,7 @@ Additional environment variables:
 | --- | --- |
 | `NATARA_LISTEN_ADDR` | Enables management and registry-backed account routing; empty disables both. Overlay uses `:8091`. |
 | `REGISTRY_SQLITE_PATH` | Defaults to `registry.db` beside the account database. |
+| `REGISTRY_AUDIT_RETENTION` | Administrative audit history retention, default `8760h` (365 days). Go duration, minimum `1h`; zero and invalid values fail startup. |
 | `NATARA_IDENTITIES_FILE` | Required JSON map of exact SPIFFE URI SANs to manage/catalog/validate scopes; validate is only for the private game credential endpoint. |
 | `NATARA_CLIENT_CA_FILE` | Required trust bundle for management clients. |
 | `NATARA_TLS_CERT_FILE`, `NATARA_TLS_KEY_FILE` | Optional management server identity pair; default to the backend's TLS certificate/key. Certificate SAN must cover the hostname Natara uses. |
@@ -317,3 +318,28 @@ The durable notification queue, dedicated notifications certificate scope, playe
 ## Signed export delivery
 
 GET players/me/requests/{request_id}/signed-export uses the same manage-scoped mTLS identity and Discord owner checks as plain export retrieval. Save the returned data object as the attachment; see [signature format and verifier](signed-exports.md). A historical unsigned snapshot returns 409 signed_export_unavailable. No import endpoint exists.
+
+### Administrative audit retention
+
+Successful registry changes record the time, acting Discord ID, action, target
+(server ID or role subject), and registry revision. Audit rows do not contain
+full request bodies or before-and-after configurations. They are private database
+records, with no public audit endpoint; database and backup access must remain
+restricted to authorized platform operators.
+
+Audit history survives account/ownership erasure until normal expiry because it
+records actions affecting other operators. Cleanup runs at startup and hourly,
+without requiring administrative traffic. The default is 365 days, configurable
+with `REGISTRY_AUDIT_RETENTION`. Cleanup failures are logged and retried; a stopped
+service cannot perform cleanup. SQLite deletion is logical deletion, not immediate
+forensic erasure or database compaction. Existing backup copies follow their own
+retention schedule. This setting does not govern Chat records, account request
+receipts, device aggregates, or Loki logs.
+
+## Service-message workers and review
+
+[The shared queue guide](service-message-queue.md) and
+[OpenAPI](service-messages-openapi.json) define the new private erasure worker API,
+explicit subscriptions, payload isolation, PV-owner review and additive deletion
+request progress. Existing notification endpoints are unchanged. For Chat worker
+implementation, use [the handoff prompt](chat-erasure-handoff.md).

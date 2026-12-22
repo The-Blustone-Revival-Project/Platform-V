@@ -1,0 +1,20 @@
+{
+  "identities": {
+    "spiffe://blustone.local/natara": "chat",
+    "spiffe://blustone.local/game/classic": "classic"
+  },
+  "services": {
+    "chat": {
+      "kind": "chat",
+      "app_code": "_SR",
+      "server_ids": []
+    },
+    "classic": {
+      "kind": "game",
+      "app_code": "_SR",
+      "server_ids": [
+        4
+      ]
+    }
+  }
+}

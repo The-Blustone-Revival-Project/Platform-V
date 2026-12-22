@@ -63,3 +63,11 @@ Check both expires_at and lease_until immediately before sending. Never send exp
 Exactly-once Discord delivery is not guaranteed: a send accepted just before a crash may repeat after lease recovery. Reconcile by event ID where possible; when a known successful send loses its ack response, retry the same terminal ack while valid rather than immediately resending. PV cannot stop a misbehaving consumer sending after expiry; respecting the lease is Natara's responsibility. A user-initiated status command remains the fallback.
 
 Discord discourages DMing every member and can restrict rapid channel creation. Staying below a numerical rate limit does not permit unsolicited bulk messaging. See [Create DM](https://docs.discord.com/developers/resources/user#create-dm), [rate limits](https://docs.discord.com/developers/topics/rate-limits) and [error codes](https://docs.discord.com/developers/topics/opcodes-and-status-codes).
+
+## Shared queue engine
+
+Notifications now reuse the lease/retry engine described in
+[service messages](service-message-queue.md). Their existing API, five-minute
+expiry, consent, persisted fields and outstanding leases remain compatible.
+Service erasure tasks have separate subscriptions and retention; notifications
+permission alone cannot claim them.

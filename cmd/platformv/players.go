@@ -65,6 +65,31 @@ func playerRuntime(log *slog.Logger, store *storage.SQLite, account accounts.Ser
 		return nil, nil, bad
 	}
 	service := &player.Service{Store: store, Accounts: account, Registry: reg, PublicURL: origin, SupportContact: contact, PhotoDir: dir, AppCode: app, Retention: retention}
+	if path := os.Getenv("SERVICE_MESSAGES_CONFIG_FILE"); path != "" {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return nil, nil, bad
+		}
+		config, err := player.ParseMessageSubscriptions(raw, app)
+		if err != nil {
+			return nil, nil, bad
+		}
+		service.Messages = config
+	}
+	for name, target := range map[string]*time.Duration{"SERVICE_MESSAGE_LEASE": &service.MessageLease, "SERVICE_MESSAGE_RETENTION": &service.MessageRetention} {
+		fallback := "2m"
+		minimum, maximum := 5*time.Second, 15*time.Minute
+		if name == "SERVICE_MESSAGE_RETENTION" {
+			fallback = "720h"
+			minimum = time.Hour
+			maximum = 365 * 24 * time.Hour
+		}
+		value, err := time.ParseDuration(env(name, fallback))
+		if err != nil || value < minimum || value > maximum || value%time.Second != 0 {
+			return nil, nil, bad
+		}
+		*target = value
+	}
 	if profileOrigin := strings.TrimSuffix(os.Getenv("PROFILE_PUBLIC_URL"), "/"); profileOrigin != "" {
 		parsed, err := url.Parse(profileOrigin)
 		if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || parsed.Path != "" || parsed.RawQuery != "" || parsed.Fragment != "" {
@@ -122,6 +147,8 @@ func playerRuntime(log *slog.Logger, store *storage.SQLite, account accounts.Ser
 	h.Players = player.Handler{Service: service, Identities: identities, PhotoClient: client, Log: log}
 	h.Validation = player.Validator{Service: service, Identities: identities}
 	h.Notifications = player.NotificationHandler{Service: service, Identities: identities, Log: log}
+	h.ServiceMessages = player.ServiceMessageHandler{Service: service, Log: log}
+	h.ServiceMessageAdmin = player.ServiceMessageAdminHandler{Service: service, Identities: identities}
 	management.Handler = h
 	public := &http.Server{Addr: env("PUBLIC_LISTEN_ADDR", ":8092"), Handler: player.Public{Log: log, Service: service, Discord: player.DiscordClient{ID: os.Getenv("DISCORD_CLIENT_ID"), Secret: strings.TrimSpace(string(secret)), Redirect: redirect, Client: client}, PhotoClient: client}, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
 	clear(secret)

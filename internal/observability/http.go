@@ -172,6 +172,8 @@ var routes = strings.Fields(`
 /internal/natara/v1/players/me/photo /internal/natara/v1/players/{pvid}/freeze
 /internal/natara/v1/players/me/notifications
 /internal/natara/v1/notifications/claim /internal/natara/v1/notifications/ack
+/internal/services/v1/messages/claim /internal/services/v1/messages/ack /internal/services/v1/messages/renew
+/internal/natara/v1/service-messages/list /internal/natara/v1/service-messages/resolve
 `)
 
 func Route(path string) string {

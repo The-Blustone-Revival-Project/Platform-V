@@ -19,3 +19,21 @@ item immediately.
 - [ ] Choose explicit audit/aggregate/assistant retention and make expiry independent of future user activity.
 - [ ] Establish a private privacy-request contact and fallback outside Discord; decide children/report handling, correction and appeals.
 - [ ] Confirm AI provider retention/region settings and distinguish Application Insights retention from Loki.
+
+- [ ] Deploy and verify the new registry administrative-audit retention (default 365 days); the source implementation is complete, but production behavior has not changed.
+
+- [x] Implement the [shared service-message queue](docs/service-message-queue.md), preserving notice compatibility and separating Chat Discord IDs from game-service PVIDs. Chat/game consumers and deployment remain separate tasks.
+
+- [ ] Deploy and configure service-message subscriptions only after corresponding
+  Chat/game erasure consumers are implemented and tested. PV queue implementation
+  is complete; see docs/service-message-queue.md and docs/chat-erasure-handoff.md.
+- [ ] Implement the separate off-VM deletion journal in backup Blob storage and
+  validate restore reconciliation; the new queue does not replace this safeguard.
+
+- [ ] Verify the operator-reported Outlook 1 Year Delete assignment covers the
+  intended support store; review group/subscriber copies and temporary recovery.
+  The screenshot confirms an available policy, not its complete assignment scope.
+- [ ] Have the Chat/Natara implementation follow docs/support-mailbox.md for export
+  scope and directing correspondence requests to the published support contact.
+- [ ] Update deployed support links to support@vshower.com only in a separately
+  authorized deployment; this documentation change does not change production.

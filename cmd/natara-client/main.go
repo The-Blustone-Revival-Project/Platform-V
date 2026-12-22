@@ -35,7 +35,7 @@ func run() error {
 		return fmt.Errorf("invalid HTTPS origin")
 	}
 	p, e := url.Parse(*path)
-	if e != nil || p.IsAbs() || p.Host != "" || (!strings.HasPrefix(p.Path, "/internal/natara/v1/") && p.Path != "/internal/accounts/v1/validate") || p.Fragment != "" {
+	if e != nil || p.IsAbs() || p.Host != "" || (!strings.HasPrefix(p.Path, "/internal/natara/v1/") && p.Path != "/internal/accounts/v1/validate" && !strings.HasPrefix(p.Path, "/internal/services/v1/messages/")) || p.Fragment != "" {
 		return fmt.Errorf("invalid API path")
 	}
 	pair, e := tls.LoadX509KeyPair(*cert, *key)

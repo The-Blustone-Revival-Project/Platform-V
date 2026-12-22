@@ -36,12 +36,14 @@ func (ids Identities) scope(state *tls.ConnectionState, wanted string) bool {
 }
 
 type Handler struct {
-	Service       *Service
-	Identities    Identities
-	Log           *slog.Logger
-	Players       http.Handler
-	Validation    http.Handler
-	Notifications http.Handler
+	Service             *Service
+	Identities          Identities
+	Log                 *slog.Logger
+	Players             http.Handler
+	Validation          http.Handler
+	Notifications       http.Handler
+	ServiceMessages     http.Handler
+	ServiceMessageAdmin http.Handler
 }
 type actorKey struct{}
 
@@ -101,6 +103,10 @@ func decode(body []byte, v any) error {
 }
 
 func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/internal/services/v1/messages/") && h.ServiceMessages != nil {
+		h.ServiceMessages.ServeHTTP(w, r)
+		return
+	}
 	if strings.HasPrefix(r.URL.Path, "/internal/natara/v1/notifications/") && h.Notifications != nil {
 		h.Notifications.ServeHTTP(w, r)
 		return
@@ -145,6 +151,10 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r = r.WithContext(context.WithValue(r.Context(), actorKey{}, id))
+	if strings.HasPrefix(r.URL.Path, "/internal/natara/v1/service-messages/") && h.ServiceMessageAdmin != nil {
+		h.ServiceMessageAdmin.ServeHTTP(w, r)
+		return
+	}
 	if h.Players != nil && strings.HasPrefix(r.URL.Path, "/internal/natara/v1/players/") {
 		h.Players.ServeHTTP(w, r)
 		return

@@ -85,12 +85,10 @@ Player mutations do **not** use registry `If-Match`: they have account-specific 
 | Method | Suffix | Actor/body |
 | --- | --- | --- |
 | GET | `me` | Linked player summary: PVID, Discord ID, profile URL, effective freeze, resume time, support contact. |
-| PUT | `me/display-name` | Legacy name-assignment route with ordinary substring filtering; null/reset-to-Discord is rejected. |
 | POST | `me/nickname/availability` | Check normal filters and availability; this does not reserve the name. |
 | PUT | `me/nickname` | Assign a Natara-approved name; also requires `nickname_approve` certificate scope and approval metadata. Mandatory reserved names and uniqueness still apply. |
 | POST | `me/revoke` | Linked player, `{}`. Revokes vs_token and OTP; next Discord login supplies a new vs_token. |
 | POST | `me/requests` | Linked player, `{"kind":"export"}` or `{"kind":"deletion","confirm_pvid":123}`. Deletion must confirm the same player's PVID. |
-| GET | `me/requests` | All retained requests belonging to this Discord actor, even after account deletion. |
 | GET | `me/requests/{request_id}` | One owned request's PV progress. |
 | GET | `me/requests/{request_id}/export` | Owned PV export as JSON, including base64 PNG when present; never credentials. Download is mTLS-only for Natara to deliver privately. |
 | PUT | `me/photo` | Linked player, `{"avatar_hash":"<fresh global Discord avatar hash>"}`. An explicit empty string copies the player's default Discord avatar. Uses natural PUT refresh semantics, not durable command receipts. |
@@ -190,7 +188,7 @@ The implemented guest export flow provides **PV-held data only**, authorized thr
 
 Guest export must not require Discord linking or introduce email collection/delivery. Partner-server export support for guests is deferred to a future iteration. Both guest and Discord-linked exports are PV-only. Partner privacy operations are deferred to a future authenticated API. The guest PV-only export flow is implemented through the My Info page and a five-minute, one-use browser download handoff. Real-client download compatibility remains untested; the private link can be opened in a normal browser.
 
-PV can sign new exports at creation and retain the signed package unchanged. Natara can retrieve the owner-only signed-export endpoint and deliver it as an attachment. Enable the separate export key and Docker overlay described in [signed exports](signed-exports.md). Existing plain retrieval remains available. Historical unsigned snapshots are not re-signed, and no import capability is added.
+PV signs every new export at creation and retains the signed package unchanged. Natara retrieves the owner-only `/players/me/requests/{request_id}/export` endpoint and delivers its `data` object as an attachment, with readable JSON in `payload`. The separate `/signed-export` route is removed. Configure the export key and Docker overlay described in [signed exports](signed-exports.md); missing signing configuration makes export creation fail with 503. Historical unsigned snapshots return 409 `export_signature_unavailable` rather than being re-signed or delivered unsigned. Authenticated browser exports also require signing. No import capability is added.
 
 ## Native account unregistration
 

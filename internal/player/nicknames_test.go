@@ -29,7 +29,7 @@ func TestNataraApprovalCannotBypassReservationOrUniqueness(t *testing.T) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	h.Identities["spiffe://blustone.local/natara"] = []string{"manage", "nickname_approve"}
-	if w := post("2001", "me/display-name", "PUT", `{"display_name":"BoneHunter"}`, "legacy"); w.Code != 422 {
+	if w := post("2001", "me/nickname/availability", "POST", `{"nickname":"BoneHunter"}`, "check_normal_filter"); w.Code != 422 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	if w := post("2001", "me/nickname", "PUT", strings.ReplaceAll(body, "BoneHunter", "LANTERN"), "reserved"); w.Code != 422 || !strings.Contains(w.Body.String(), "nickname_reserved") {
@@ -62,7 +62,7 @@ func TestNataraApprovalCannotBypassReservationOrUniqueness(t *testing.T) {
 	if e != nil || record.Account.Nickname != "GoogleBad" {
 		t.Fatal(record, e)
 	}
-	if w := post("2001", "me/display-name", "PUT", `{"display_name":null}`, "null"); w.Code != 422 {
+	if w := post("2001", "me/nickname", "PUT", `{"nickname":null,"approval":{"decision_id":"null","model":"test","policy_version":"v1"}}`, "null"); w.Code != 422 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 }

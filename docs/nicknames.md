@@ -88,7 +88,6 @@ Retry with the same key and exact request bytes to recover the original receipt.
 | --- | --- | --- |
 | POST `me/nickname/availability` | `{"nickname":"Candidate"}` | Apply ordinary filters and check claims; does not reserve. |
 | PUT `me/nickname` | Nickname plus approval metadata below | Trusted LLM-reviewed assignment; also requires `nickname_approve` scope. |
-| PUT `me/display-name` | `{"display_name":"Candidate"}` | Legacy alias using ordinary bad-word filtering; no override. Null/reset is rejected. |
 
 Availability returns `{"data":{"nickname":"Candidate","available":true}}`.
 A false value means another account owns that name. The current account's own

@@ -43,8 +43,8 @@ func TestOfflineKeygenVerifyAndNoOverwrite(t *testing.T) {
 		t.Fatal(e)
 	}
 	got, _ := os.ReadFile(output)
-	if !bytes.Equal(got, original) {
-		t.Fatal("extraction changed bytes")
+	if !bytes.Equal(got, []byte(`{"pvid":123}`)) {
+		t.Fatal("extraction changed normalized content")
 	}
 	if e = run(verify); e == nil {
 		t.Fatal("existing output overwritten")

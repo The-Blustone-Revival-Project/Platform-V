@@ -93,7 +93,6 @@ All paths below follow `/internal/natara/v1`. Every successful operation returns
 | POST | `/servers` | manage; administrative actor | Register a server. |
 | GET | `/servers/{id}` | manage; owning actor or PV Owner | Server view and effective client state. |
 | PATCH | `/servers/{id}` | manage; owning actor or PV Owner | Replace supplied editable fields. |
-| DELETE | `/servers/{id}` | manage; owning actor or PV Owner | Soft-delete; retain ID and manifest reservations. |
 | PUT | `/servers/{id}/owner` | manage; PV Owner | Reassign to an already elevated actor. |
 | PUT | `/servers/{id}/maintenance` | manage; owning actor or PV Owner | Schedule, start or clear manual maintenance. |
 | PUT | `/servers/{id}/crowded` | manage; PV Owner | Set promotional Crowded designation. |
@@ -175,7 +174,7 @@ PATCH accepts any nonempty subset of these six registration fields. Arrays and m
 
 Manifest version reservations survive deletion. Multiple worlds may intentionally share the **same version and exact resource download location**, meaning the same published pack. That version cannot later refer to a different location; use a new stamp for a different pack/location. PV does not inspect package contents or detect content overwritten behind a URL. Publishers remain responsible for immutable versioned content and the manifest/package format expected by the client.
 
-Transfers use `{"discord_user_id":"3003"}`. The recipient must already be a Server Owner or PV Owner. DELETE uses `{}`. Explicit preferred/fallback references block deletion; a PV Owner must update those references first. Removing a supported language that currently has this server explicitly preferred is also blocked. Ordering references to a removed/deleted listing are cleaned up, preserving the order of other servers. IDs are never reused.
+Transfers use `{"discord_user_id":"3003"}`. The recipient must already be a Server Owner or PV Owner. Disabling uses PUT `/servers/{id}/disabled` with `{"disabled":true}`. Explicit preferred/fallback references block disabling; a PV Owner must update those references first. Removing a supported language that currently has this server explicitly preferred is also blocked. Ordering references to a removed/deleted listing are cleaned up, preserving the order of other servers. IDs are never reused.
 
 DELETE withdraws the registry record, not game files or player data. Re-registration receives a different ID; use PATCH for ordinary metadata/resource changes. Natara should make that distinction clear before a user confirms removal.
 
@@ -304,7 +303,7 @@ Server responses now use `maintenance_starts_at` rather than the original `manua
 
 ## Player-management iteration
 
-See [Player services](player-services.md) for the player API, which shares the authenticated listener but does not use registry If-Match revisions. Server records now use `disabled`; DELETE disables, and PUT `/servers/{id}/disabled` sets an explicit reversible boolean. Authorized managers can list/read disabled records. Registration does not require an email address. Ownership history records Discord IDs and change times. Catalog/discovery excludes disabled servers. Earlier references to deletion in this guide mean disabling a retained registry record.
+See [Player services](player-services.md) for the player API, which shares the authenticated listener but does not use registry If-Match revisions. Server records use `disabled`; PUT `/servers/{id}/disabled` sets an explicit reversible boolean. Authorized managers can list/read disabled records. Registration does not require an email address. Ownership history records Discord IDs and change times. Catalog/discovery excludes disabled servers. Earlier references to deletion in this guide mean disabling a retained registry record.
 
 Owned server records are included in player exports. Account deletion produces immutable `erased: true` server reservations after removing identifying row fields; these differ from ordinary reversible Disabled. Display-name controls, game validation metadata and PV-only privacy operations are described in player-services.md.
 
@@ -317,7 +316,7 @@ The durable notification queue, dedicated notifications certificate scope, playe
 
 ## Signed export delivery
 
-GET players/me/requests/{request_id}/signed-export uses the same manage-scoped mTLS identity and Discord owner checks as plain export retrieval. Save the returned data object as the attachment; see [signature format and verifier](signed-exports.md). A historical unsigned snapshot returns 409 signed_export_unavailable. No import endpoint exists.
+GET players/me/requests/{request_id}/export returns the signed readable package under data, using manage-scoped mTLS identity and Discord owner checks. Save that entire data object as the attachment; see [signature format and verifier](signed-exports.md). The separate signed-export route has been removed (404). A historical unsigned snapshot returns 409 export_signature_unavailable; create a new export. Missing signing configuration prevents new exports (503). No unsigned download or import endpoint exists.
 
 ### Administrative audit retention
 

@@ -391,14 +391,7 @@ func (h Handler) mutate(r *http.Request, path string, body []byte, c *Command) (
 			c.Action = "server.update"
 			return h.Service.Update(r.Context(), *c, id, p)
 		}
-		if len(parts) == 1 && r.Method == "DELETE" {
-			var v struct{}
-			if e := decode(body, &v); e != nil {
-				return empty, e
-			}
-			c.Action = "server.delete"
-			return h.Service.Delete(r.Context(), *c, id)
-		}
+
 		if len(parts) == 2 && r.Method == "PUT" {
 			switch parts[1] {
 			case "owner":

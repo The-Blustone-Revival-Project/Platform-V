@@ -225,3 +225,56 @@ func TestBrowserExpiryRevokeAndNativeLinkCompletion(t *testing.T) {
 		t.Fatal("expired session usable")
 	}
 }
+
+func TestBrowserExportNeverFallsBackToUnsigned(t *testing.T) {
+	h, _, cookie, csrf := browserGuest(t)
+	h.Service.ExportSigner = nil
+	reply := browserRequest(h, "POST", "/web-api/export", map[string]any{}, cookie, csrf, h.Service.PublicURL)
+	if reply.Code != 503 {
+		t.Fatal("browser export without signing key succeeded", reply.Code, reply.Body.String())
+	}
+	err := h.Service.change(context.Background(), func(_ *State, tx *sql.Tx) error {
+		return browserDocument(context.Background(), h.Service, tx, func(b *browserState) error {
+			if len(b.Exports) != 0 {
+				t.Fatal("unsigned browser capability persisted")
+			}
+			return nil
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLegacyUnsignedBrowserTicketIsNotDelivered(t *testing.T) {
+	h, _, cookie, csrf := browserGuest(t)
+	prepared := browserRequest(h, "POST", "/web-api/export", map[string]any{}, cookie, csrf, h.Service.PublicURL)
+	if prepared.Code != 200 {
+		t.Fatal(prepared.Code, prepared.Body.String())
+	}
+	var result struct {
+		URL string `json:"download_url"`
+	}
+	if err := json.Unmarshal(prepared.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	u, err := url.Parse(result.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = h.Service.change(context.Background(), func(_ *State, tx *sql.Tx) error {
+		return browserDocument(context.Background(), h.Service, tx, func(b *browserState) error {
+			v := b.Exports[digest(u.Fragment)]
+			v.Payload = json.RawMessage(`{"pvid":123,"private":"must not be sent"}`)
+			b.Exports[digest(u.Fragment)] = v
+			return nil
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply := browserRequest(h, "POST", "/web-api/export/redeem", map[string]string{"ticket": u.Fragment}, nil, "", h.Service.PublicURL)
+	if reply.Code != 410 || strings.Contains(reply.Body.String(), "must not be sent") {
+		t.Fatal("unsigned legacy data delivered", reply.Code, reply.Body.String())
+	}
+}

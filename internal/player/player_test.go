@@ -39,6 +39,7 @@ func fixture(t *testing.T) *Service {
 	}
 	t.Cleanup(func() { reg.Close() })
 	s := &Service{Store: store, Accounts: accounts.Service{Repo: store, Now: func() time.Time { return now }}, Registry: &registry.Service{Repo: reg}, PublicURL: "https://accounts.example", PhotoDir: t.TempDir(), SupportContact: "mailto:support@example.invalid", Now: func() time.Time { return now }}
+	s.ExportSigner, _ = exportSigner(t)
 	return s
 }
 func link(t *testing.T, s *Service, actor string) Identity {

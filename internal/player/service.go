@@ -319,6 +319,10 @@ func (s *Service) DataRequest(ctx context.Context, tx *sql.Tx, st *State, actor,
 // a synthetic identity or granting ownership of unassigned registry records.
 func (s *Service) dataRequestIdentity(ctx context.Context, tx *sql.Tx, st *State, actor string, v Identity, kind string, confirmed uint32, servers registry.State, transient ...bool) (Request, error) {
 	snapshotOnly := len(transient) > 0 && transient[0]
+	// Every delivered export must be authenticated; never create an unsigned fallback.
+	if kind == "export" && s.ExportSigner == nil {
+		return Request{}, errors.New("export_signing_unavailable")
+	}
 	if kind != "export" && kind != "deletion" {
 		return Request{}, errors.New("invalid_request_kind")
 	}
@@ -419,11 +423,9 @@ func (s *Service) dataRequestIdentity(ctx context.Context, tx *sql.Tx, st *State
 		if e != nil {
 			return r, e
 		}
-		if s.ExportSigner != nil {
-			r.SignedExport, e = s.ExportSigner.Sign(s.PublicURL, r.ID, r.CreatedAt, r.Export)
-			if e != nil {
-				return r, e
-			}
+		r.SignedExport, e = s.ExportSigner.Sign(s.PublicURL, r.ID, r.CreatedAt, r.Export)
+		if e != nil {
+			return r, e
 		}
 	} else {
 		if e = s.enqueueErasures(ctx, tx, &r, actor, history, unknown || coverage > created); e != nil {

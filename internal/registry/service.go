@@ -120,7 +120,7 @@ func (s *Service) Update(ctx context.Context, c Command, id int32, p Patch) (Rep
 		return View(v, c.Now), nil
 	})
 }
-func (s *Service) Delete(ctx context.Context, c Command, id int32) (Reply, error) {
+func (s *Service) disable(ctx context.Context, c Command, id int32) (Reply, error) {
 	return s.Repo.Change(ctx, c, func(st *State) (any, error) {
 		v, e := owned(st, c.Actor, id)
 		if e != nil {
@@ -464,7 +464,7 @@ func target(id int32) string { return fmt.Sprintf("%d", id) }
 // health to unknown so an old successful probe cannot immediately admit players.
 func (s *Service) SetDisabled(ctx context.Context, c Command, id int32, disabled bool) (Reply, error) {
 	if disabled {
-		return s.Delete(ctx, c, id)
+		return s.disable(ctx, c, id)
 	}
 	return s.Repo.Change(ctx, c, func(st *State) (any, error) {
 		v, e := owned(st, c.Actor, id)

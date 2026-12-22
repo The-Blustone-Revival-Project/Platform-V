@@ -38,15 +38,15 @@ func TestExactBytesAndTamperRejection(t *testing.T) {
 		t.Fatal(e)
 	}
 	meta, decoded, e := Verify(signed, pub, "https://pv.invalid")
-	if e != nil || !bytes.Equal(original, decoded) || meta.ExportID != "request-1" || !meta.Created.Equal(created) || meta.KeyID != KeyID(pub) {
+	if e != nil || !bytes.Equal(mustNormalize(t, original), decoded) || meta.ExportID != "request-1" || !meta.Created.Equal(created) || meta.KeyID != KeyID(pub) {
 		t.Fatal("round trip failed", e)
 	}
 	var p Package
 	_ = json.Unmarshal(signed, &p)
 	for _, field := range []string{"payload", "signature", "protected"} {
-		var changed map[string]string
+		var changed map[string]json.RawMessage
 		_ = json.Unmarshal(signed, &changed)
-		changed[field] = "A" + changed[field]
+		changed[field] = json.RawMessage(`"tampered"`)
 		b, _ := json.Marshal(changed)
 		if _, _, e = Verify(b, pub, ""); e == nil {
 			t.Fatal("tamper accepted", field)
@@ -95,5 +95,46 @@ func TestExactBytesAndTamperRejection(t *testing.T) {
 	}
 	if _, e = LoadPublic(append(s.PublicPEM(), s.PublicPEM()...)); e == nil {
 		t.Fatal("multiple keys accepted")
+	}
+}
+
+func mustNormalize(t *testing.T, data []byte) []byte {
+	t.Helper()
+	b, err := normalizedPayload(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func TestReadablePayloadAndLegacyVerification(t *testing.T) {
+	s, pub := testSigner(t)
+	original := []byte(`{"name":"Readable <name>","number":9007199254740993}`)
+	signed, err := s.Sign("https://pv.invalid", "request-1", time.Now(), original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p Package
+	if err = json.Unmarshal(signed, &p); err != nil {
+		t.Fatal(err)
+	}
+	var object map[string]json.RawMessage
+	if json.Unmarshal(p.Payload, &object) != nil || string(object["number"]) != "9007199254740993" {
+		t.Fatal("payload must be a readable object with exact numbers")
+	}
+	// Reproduce the earlier stored format to ensure old attestations still verify.
+	var h Metadata
+	raw, _ := base64.RawURLEncoding.DecodeString(p.Protected)
+	_ = json.Unmarshal(raw, &h)
+	h.Type = "pv-export+jws"
+	raw, _ = json.Marshal(h)
+	p.Protected = base64.RawURLEncoding.EncodeToString(raw)
+	encoded := base64.RawURLEncoding.EncodeToString(original)
+	p.Payload, _ = json.Marshal(encoded)
+	p.Signature = base64.RawURLEncoding.EncodeToString(ed25519.Sign(s.key, []byte(p.Protected+"."+encoded)))
+	legacy, _ := json.Marshal(p)
+	_, data, err := Verify(legacy, pub, "https://pv.invalid")
+	if err != nil || !bytes.Equal(data, original) {
+		t.Fatal("legacy verification failed", err)
 	}
 }

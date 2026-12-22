@@ -22,6 +22,12 @@ func TestBrowserExportNicknameProvenance(t *testing.T) {
 		if err != nil {
 			return err
 		}
+		var envelope struct {
+			Payload json.RawMessage `json:"payload"`
+		}
+		if err = json.Unmarshal(raw, &envelope); err != nil {
+			return err
+		}
 		var doc struct {
 			Confirmed  bool `json:"nickname_confirmed"`
 			Assignment struct {
@@ -31,7 +37,7 @@ func TestBrowserExportNicknameProvenance(t *testing.T) {
 				Approval map[string]string `json:"approval"`
 			} `json:"nickname_assignment"`
 		}
-		if err = json.Unmarshal(raw, &doc); err != nil {
+		if err = json.Unmarshal(envelope.Payload, &doc); err != nil {
 			return err
 		}
 		if !doc.Confirmed || doc.Assignment.Key != "moonrider" || doc.Assignment.At == nil || doc.Assignment.Source != "natara" || doc.Assignment.Approval["decision_id"] != "test-decision" {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Package exportsign provides a narrowly scoped JWS profile for PV exports.
+// Package exportsign signs readable JSON exports and verifies historical JWS exports.
 // It attests provenance and bytes, not eligibility for recovery or import.
 package exportsign
 
@@ -19,9 +19,9 @@ import (
 const MaxPackageBytes = 32 << 20
 
 type Package struct {
-	Protected string `json:"protected"`
-	Payload   string `json:"payload"`
-	Signature string `json:"signature"`
+	Protected string          `json:"protected"`
+	Payload   json.RawMessage `json:"payload"`
+	Signature string          `json:"signature"`
 }
 
 // Metadata is all in the protected header: substituting issuer, ID, date,
@@ -84,10 +84,14 @@ func (s *Signer) Sign(issuer, id string, created time.Time, data []byte) (json.R
 	if issuer == "" || id == "" || created.IsZero() || !json.Valid(data) || len(bytes.TrimSpace(data)) == 0 || bytes.TrimSpace(data)[0] != '{' {
 		return nil, errors.New("invalid export snapshot")
 	}
-	header := Metadata{Algorithm: "Ed25519", Type: "pv-export+jws", KeyID: KeyID(s.key.Public().(ed25519.PublicKey)), Issuer: issuer, ExportID: id, Created: created.UTC(), Schema: 1}
+	header := Metadata{Algorithm: "Ed25519", Type: "pv-export+json", KeyID: KeyID(s.key.Public().(ed25519.PublicKey)), Issuer: issuer, ExportID: id, Created: created.UTC(), Schema: 1}
 	encoded, _ := json.Marshal(header)
-	p := Package{Protected: base64.RawURLEncoding.EncodeToString(encoded), Payload: base64.RawURLEncoding.EncodeToString(data)}
-	p.Signature = base64.RawURLEncoding.EncodeToString(ed25519.Sign(s.key, []byte(p.Protected+"."+p.Payload)))
+	payload, e := normalizedPayload(data)
+	if e != nil {
+		return nil, e
+	}
+	p := Package{Protected: base64.RawURLEncoding.EncodeToString(encoded), Payload: payload}
+	p.Signature = base64.RawURLEncoding.EncodeToString(ed25519.Sign(s.key, []byte(p.Protected+"."+base64.RawURLEncoding.EncodeToString(p.Payload))))
 	out, e := json.Marshal(p)
 	if len(out) > MaxPackageBytes {
 		return nil, errors.New("export exceeds signed package limit")
@@ -131,7 +135,7 @@ func strictObject(data []byte, out any) error {
 }
 
 // Verify pins the algorithm and supplied trusted key. No URL/key advertised by
-// the package is fetched or trusted. Payload bytes are returned unchanged.
+// the package is fetched or trusted. New payloads are returned in normalized JSON form; legacy payload bytes are unchanged.
 func Verify(data []byte, public ed25519.PublicKey, issuer string) (Metadata, []byte, error) {
 	var header Metadata
 	var p Package
@@ -144,16 +148,43 @@ func Verify(data []byte, public ed25519.PublicKey, issuer string) (Metadata, []b
 	if e != nil || len(raw) > 4096 || strictObject(raw, &header) != nil {
 		return Metadata{}, nil, bad
 	}
-	if header.Algorithm != "Ed25519" || header.Type != "pv-export+jws" || header.Schema != 1 || header.KeyID != KeyID(public) || header.Issuer == "" || header.ExportID == "" || header.Created.IsZero() || (issuer != "" && issuer != header.Issuer) {
+	if header.Algorithm != "Ed25519" || (header.Type != "pv-export+jws" && header.Type != "pv-export+json") || header.Schema != 1 || header.KeyID != KeyID(public) || header.Issuer == "" || header.ExportID == "" || header.Created.IsZero() || (issuer != "" && issuer != header.Issuer) {
 		return Metadata{}, nil, bad
 	}
-	signature, e := encoding.DecodeString(p.Signature)
-	if e != nil || !ed25519.Verify(public, []byte(p.Protected+"."+p.Payload), signature) {
-		return Metadata{}, nil, bad
+	// Historical packages encoded the payload as a Base64url JSON string.
+	// New packages expose an ordinary JSON object; normalize only JSON whitespace
+	// and HTML escaping, preserving numeric literals, field order and values.
+	var payload []byte
+	var signingPayload string
+	if header.Type == "pv-export+jws" {
+		if json.Unmarshal(p.Payload, &signingPayload) != nil {
+			return Metadata{}, nil, bad
+		}
+		payload, e = encoding.DecodeString(signingPayload)
+	} else {
+		payload, e = normalizedPayload(p.Payload)
+		signingPayload = base64.RawURLEncoding.EncodeToString(payload)
 	}
-	payload, e := encoding.DecodeString(p.Payload)
 	if e != nil || !json.Valid(payload) || len(bytes.TrimSpace(payload)) == 0 || bytes.TrimSpace(payload)[0] != '{' {
 		return Metadata{}, nil, bad
 	}
+	signature, e := encoding.DecodeString(p.Signature)
+	if e != nil || !ed25519.Verify(public, []byte(p.Protected+"."+signingPayload), signature) {
+		return Metadata{}, nil, bad
+	}
 	return header, payload, nil
+}
+
+// normalizedPayload does not deserialize numbers into floating point. Formatting
+// the downloaded JSON is safe; reordering fields or rewriting values is not.
+func normalizedPayload(data []byte) ([]byte, error) {
+	var compact, escaped bytes.Buffer
+	if err := json.Compact(&compact, data); err != nil {
+		return nil, err
+	}
+	if compact.Len() == 0 || compact.Bytes()[0] != '{' {
+		return nil, errors.New("JSON object required")
+	}
+	json.HTMLEscape(&escaped, compact.Bytes())
+	return escaped.Bytes(), nil
 }

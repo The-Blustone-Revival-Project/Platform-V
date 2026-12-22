@@ -52,8 +52,8 @@ func TestValidationIncludesDisplayIdentityAndRequiresOwnScope(t *testing.T) {
 	if w.Code != 200 || strings.Contains(w.Body.String(), "Discord Display") || !strings.Contains(w.Body.String(), "/profiles/") || strings.Contains(w.Body.String(), "discord_id") {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	natara := Handler{Service: s, Identities: registry.Identities{"spiffe://blustone.local/natara": {"manage"}}}
-	rename := trustedRequest("PUT", "me/display-name", `{"display_name":"Chosen Name"}`, "2001")
+	natara := Handler{Service: s, Identities: registry.Identities{"spiffe://blustone.local/natara": {"manage", "nickname_approve"}}}
+	rename := trustedRequest("PUT", "me/nickname", `{"nickname":"Chosen Name","approval":{"decision_id":"chosen_name","model":"test","policy_version":"v1"}}`, "2001")
 	w = httptest.NewRecorder()
 	natara.ServeHTTP(w, rename)
 	if w.Code != 200 {
@@ -63,7 +63,7 @@ func TestValidationIncludesDisplayIdentityAndRequiresOwnScope(t *testing.T) {
 	if e != nil || result.DisplayName != "Chosen Name" {
 		t.Fatal(result, e)
 	}
-	// A later Discord login updates the source name but preserves the override.
+	// A later Discord login updates the source name but preserves the selected nickname.
 	_, e = s.Complete(ctx, Attempt{}, DiscordUser{ID: "2001", Username: "new-user", GlobalName: "Changed Discord"})
 	if e != nil {
 		t.Fatal(e)
@@ -72,7 +72,7 @@ func TestValidationIncludesDisplayIdentityAndRequiresOwnScope(t *testing.T) {
 	if result.DisplayName != "Chosen Name" {
 		t.Fatal(result)
 	}
-	reset := trustedRequest("PUT", "me/display-name", `{"display_name":null}`, "2001")
+	reset := trustedRequest("PUT", "me/nickname", `{"nickname":null,"approval":{"decision_id":"null_name","model":"test","policy_version":"v1"}}`, "2001")
 	reset.Header.Set("Idempotency-Key", "reset")
 	w = httptest.NewRecorder()
 	natara.ServeHTTP(w, reset)

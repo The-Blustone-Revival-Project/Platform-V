@@ -2,6 +2,7 @@
 package player
 
 import (
+	"blustone-platformv/internal/exportsign"
 	"blustone-platformv/internal/observability"
 	"blustone-platformv/internal/registry"
 	"blustone-platformv/internal/webpages"
@@ -472,10 +473,7 @@ func (s *Service) pvBrowserExport(ctx context.Context, tx *sql.Tx, st *State, id
 	if err != nil {
 		return nil, err
 	}
-	if len(request.SignedExport) > 0 {
-		return request.SignedExport, nil
-	}
-	return request.Export, nil
+	return request.SignedExport, nil
 }
 func (p Public) redeemExport(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
@@ -503,6 +501,11 @@ func (p Public) redeemExport(w http.ResponseWriter, r *http.Request) {
 			return errBrowserGone
 		}
 		if err := browserEpoch(r.Context(), tx, v.PVID, v.Epoch, p.Service.now()); err != nil {
+			return errBrowserGone
+		}
+		// Discard legacy unsigned tickets instead of delivering unauthenticated data.
+		var signed exportsign.Package
+		if json.Unmarshal(v.Payload, &signed) != nil || signed.Protected == "" || signed.Signature == "" || len(signed.Payload) == 0 {
 			return errBrowserGone
 		}
 		data, id = v.Payload, v.PVID

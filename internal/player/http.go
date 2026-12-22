@@ -31,9 +31,9 @@ func failure(w http.ResponseWriter, e error) {
 	case "invalid_notification_preferences", "invalid_request_kind", "confirmation_required", "resume_requires_freeze", "resume_must_be_future", "invalid_avatar", "invalid_avatar_image", "avatar_too_large":
 		status = 422
 		code = "invalid_request"
-	case "signed_export_unavailable":
+	case "export_signature_unavailable":
 		status = 409
-		code = "signed_export_unavailable"
+		code = "export_signature_unavailable"
 	case "photo_changed_retry":
 		status = 409
 		code = "photo_changed_retry"
@@ -164,9 +164,8 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			e := h.Service.setNotificationPreferences(r.Context(), tx, actor, v)
 			return v, e
 		}
-	case (path == "me/nickname" || path == "me/display-name" || path == "me/nickname/availability") && (r.Method == "PUT" || r.Method == "POST"):
+	case (path == "me/nickname" && r.Method == "PUT") || (path == "me/nickname/availability" && r.Method == "POST"):
 		var v struct {
-			Name     *string `json:"display_name"`
 			Nickname *string `json:"nickname"`
 			Approval *struct {
 				DecisionID    string `json:"decision_id"`
@@ -178,20 +177,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			send(w, 400, map[string]string{"error": "invalid_json"})
 			return
 		}
-		var name *string
-		if path == "me/display-name" {
-			name = v.Name
-			if v.Nickname != nil || v.Approval != nil || r.Method != "PUT" {
-				send(w, 400, map[string]string{"error": "invalid_request"})
-				return
-			}
-		} else {
-			name = v.Nickname
-			if v.Name != nil || (path == "me/nickname" && r.Method != "PUT") || (path == "me/nickname/availability" && r.Method != "POST") {
-				send(w, 400, map[string]string{"error": "invalid_request"})
-				return
-			}
-		}
+		name := v.Nickname
 		if name == nil {
 			send(w, 422, map[string]string{"error": "nickname_required"})
 			return
@@ -380,23 +366,13 @@ func (h Handler) get(w http.ResponseWriter, r *http.Request, actor, path string)
 		return
 	}
 	parts := strings.Split(path, "/")
-	if len(parts) < 2 || parts[0] != "me" || parts[1] != "requests" {
+	if len(parts) < 3 || parts[0] != "me" || parts[1] != "requests" {
 		http.NotFound(w, r)
 		return
 	}
 	var result any
 	status := 200
 	e := h.Service.change(r.Context(), func(st *State, _ *sql.Tx) error {
-		if len(parts) == 2 {
-			list := []any{}
-			for _, v := range st.Requests {
-				if v.Owner == actor {
-					list = append(list, cleanRequest(v))
-				}
-			}
-			result = list
-			return nil
-		}
 		v, ok := st.Requests[parts[2]]
 		if !ok || v.Owner != actor {
 			return sql.ErrNoRows
@@ -405,18 +381,14 @@ func (h Handler) get(w http.ResponseWriter, r *http.Request, actor, path string)
 			result = cleanRequest(v)
 			return nil
 		}
-		if len(parts) == 4 && parts[3] == "signed-export" && v.Kind == "export" {
-			if len(v.SignedExport) == 0 {
-				return errors.New("signed_export_unavailable")
-			}
-			result = v.SignedExport
-			return nil
-		}
 		if len(parts) == 4 && parts[3] == "export" && v.Kind == "export" {
 			if len(v.Export) == 0 {
 				return sql.ErrNoRows
 			}
-			result = v.Export
+			if len(v.SignedExport) == 0 {
+				return errors.New("export_signature_unavailable")
+			}
+			result = v.SignedExport
 			return nil
 		}
 		return sql.ErrNoRows

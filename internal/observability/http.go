@@ -163,12 +163,11 @@ var routes = strings.Fields(`
 /internal/natara/v1/servers/{id}/disabled /internal/natara/v1/servers/{id}/owner
 /internal/natara/v1/servers/{id}/maintenance /internal/natara/v1/servers/{id}/crowded
 /internal/natara/v1/servers/{id}/new /internal/natara/v1/settings /internal/natara/v1/catalog
-/internal/natara/v1/players/me /internal/natara/v1/players/me/display-name
+/internal/natara/v1/players/me
 /internal/natara/v1/players/me/nickname /internal/natara/v1/players/me/nickname/availability
 /internal/natara/v1/players/me/revoke /internal/natara/v1/players/me/requests
 /internal/natara/v1/players/me/requests/{request_id}
 /internal/natara/v1/players/me/requests/{request_id}/export
-/internal/natara/v1/players/me/requests/{request_id}/signed-export
 /internal/natara/v1/players/me/photo /internal/natara/v1/players/{pvid}/freeze
 /internal/natara/v1/players/me/notifications
 /internal/natara/v1/notifications/claim /internal/natara/v1/notifications/ack

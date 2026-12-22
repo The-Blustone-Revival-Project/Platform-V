@@ -231,7 +231,7 @@ func TestOrderingPreferencesAndNoDuplicateMultilingualWorlds(t *testing.T) {
 	if e != nil || *c.Recommended != 4 {
 		t.Fatal("single-language server not implicitly preferred", e)
 	}
-	f.expect("1001", "DELETE", "servers/2", map[string]any{}, 409)
+	f.expect("1001", "PUT", "servers/2/disabled", map[string]any{"disabled": true}, 409)
 	f.expect("1001", "PATCH", "servers/3", map[string]any{"languages": []string{"en"}, "localizations": map[string]Text{"en": {"renamed", ""}}}, 409)
 }
 
@@ -305,7 +305,7 @@ func TestTombstonesPersistenceAndBootstrapNotReapplied(t *testing.T) {
 	f := setup(t)
 	f.role("2002")
 	f.create("2002", fields(1, "en"))
-	f.change("2002", "DELETE", "servers/1", map[string]any{})
+	f.change("2002", "PUT", "servers/1/disabled", map[string]any{"disabled": true})
 	if id := f.create("2002", fields(2, "en")); id != 2 {
 		t.Fatal("ID reused")
 	}
@@ -574,5 +574,16 @@ func TestLegacyMaintenanceFlagMigratesWithoutReopeningServer(t *testing.T) {
 	}
 	if bytes.Contains(saved, []byte(`"manual_maintenance":`)) || f.state().Servers[1].MaintenanceStartsAt != nil {
 		t.Fatal("legacy flag survived clear")
+	}
+}
+
+func TestRemovedDeleteRouteDoesNotDisableServer(t *testing.T) {
+	f := setup(t)
+	id := f.create("1001", fields(101, "en"))
+	before := f.state().Revision
+	f.expect("1001", "DELETE", fmt.Sprintf("servers/%d", id), map[string]any{}, 404)
+	after := f.state()
+	if after.Servers[id].Disabled || after.Revision != before {
+		t.Fatal("removed DELETE changed the server")
 	}
 }

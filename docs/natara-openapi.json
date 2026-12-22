@@ -1151,215 +1151,6 @@
             }
           }
         }
-      },
-      "delete": {
-        "summary": "Disable an owned server",
-        "operationId": "delete_servers_id",
-        "description": "Requires manage certificate scope and an authorized Discord actor. Mutations require revision and durable operation ID.",
-        "security": [
-          {
-            "mutualTLS": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "X-Discord-User-ID",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^[1-9][0-9]*$",
-              "description": "Canonical uint64 Discord snowflake; never convert to a JavaScript number."
-            },
-            "description": "Actor asserted by trusted Natara from the authenticated Discord interaction."
-          },
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 2147483647
-            }
-          },
-          {
-            "name": "If-Match",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^\"[1-9][0-9]*\"$"
-            },
-            "description": "Quoted configuration revision from a preceding read."
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9_-]{1,128}$"
-            },
-            "description": "Stable per-mutation operation ID; preserve exact JSON bytes on retries. Receipts retained seven days."
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success; data and configuration revision. A mutation replay returns its original snapshot.",
-            "headers": {
-              "ETag": {
-                "schema": {
-                  "type": "string"
-                },
-                "description": "Quoted configuration revision."
-              },
-              "Idempotency-Replayed": {
-                "schema": {
-                  "type": "string",
-                  "enum": [
-                    "true"
-                  ]
-                },
-                "description": "Present on a cached mutation reply."
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/Disabled"
-                    },
-                    "revision": {
-                      "type": "integer",
-                      "minimum": 1
-                    }
-                  },
-                  "required": [
-                    "data",
-                    "revision"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid JSON/header",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Service/actor forbidden",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Policy or idempotency conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "412": {
-            "description": "Revision conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Request too large",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "Use JSON",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation failed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "428": {
-            "description": "If-Match required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Temporarily unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {},
-                "required": [],
-                "additionalProperties": false
-              }
-            }
-          }
-        }
       }
     },
     "/internal/natara/v1/servers/{id}/disabled": {
@@ -2936,124 +2727,6 @@
         }
       }
     },
-    "/internal/natara/v1/players/me/display-name": {
-      "put": {
-        "summary": "Assign nickname with normal content filtering (legacy route)",
-        "description": "Own linked Discord identity, or own retained requests after deletion. No registry If-Match header. See player-services.md.",
-        "security": [
-          {
-            "mutualTLS": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "X-Discord-User-ID",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^[1-9][0-9]*$",
-              "description": "Canonical uint64 Discord snowflake; never convert to a JavaScript number."
-            },
-            "description": "Actor asserted by trusted Natara from the authenticated Discord interaction."
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9_-]{1,128}$"
-            },
-            "description": "Stable per-mutation operation ID; preserve exact JSON bytes on retries. Receipts retained seven days."
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success; original command receipt may contain an earlier progress snapshot.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "type": "object",
-                      "properties": {
-                        "nickname": {
-                          "type": "string"
-                        },
-                        "display_name": {
-                          "type": "string"
-                        },
-                        "nickname_confirmed": {
-                          "type": "boolean"
-                        }
-                      },
-                      "required": [
-                        "nickname",
-                        "display_name",
-                        "nickname_confirmed"
-                      ],
-                      "additionalProperties": false
-                    }
-                  },
-                  "required": [
-                    "data"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Request refused or unavailable; see player-services.md."
-          },
-          "403": {
-            "description": "Request refused or unavailable; see player-services.md."
-          },
-          "404": {
-            "description": "Request refused or unavailable; see player-services.md."
-          },
-          "409": {
-            "description": "Request refused or unavailable; see player-services.md."
-          },
-          "413": {
-            "description": "Request refused or unavailable; see player-services.md."
-          },
-          "415": {
-            "description": "Request refused or unavailable; see player-services.md."
-          },
-          "422": {
-            "description": "Request refused or unavailable; see player-services.md."
-          },
-          "503": {
-            "description": "Request refused or unavailable; see player-services.md."
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "display_name": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 64,
-                    "description": "Trimmed Unicode nickname, maximum 254 UTF-8 bytes; no control, formatting, or replacement characters. Full Unicode case-folded NFC key must be unique."
-                  }
-                },
-                "required": [
-                  "display_name"
-                ],
-                "additionalProperties": false
-              }
-            }
-          }
-        }
-      }
-    },
     "/internal/natara/v1/players/me/nickname/availability": {
       "post": {
         "summary": "Check a nickname against normal filters and existing claims",
@@ -3531,76 +3204,6 @@
             }
           }
         }
-      },
-      "get": {
-        "summary": "List owned retained requests",
-        "description": "Own linked Discord identity, or own retained requests after deletion. No registry If-Match header. See player-services.md.",
-        "security": [
-          {
-            "mutualTLS": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "X-Discord-User-ID",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^[1-9][0-9]*$",
-              "description": "Canonical uint64 Discord snowflake; never convert to a JavaScript number."
-            },
-            "description": "Actor asserted by trusted Natara from the authenticated Discord interaction."
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success; original command receipt may contain an earlier progress snapshot.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/PlayerRequest"
-                      }
-                    }
-                  },
-                  "required": [
-                    "data"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Request refused or unavailable; see player-services.md."
-          },
-          "403": {
-            "description": "Request refused or unavailable; see player-services.md."
-          },
-          "404": {
-            "description": "Request refused or unavailable; see player-services.md."
-          },
-          "409": {
-            "description": "Request refused or unavailable; see player-services.md."
-          },
-          "413": {
-            "description": "Request refused or unavailable; see player-services.md."
-          },
-          "415": {
-            "description": "Request refused or unavailable; see player-services.md."
-          },
-          "422": {
-            "description": "Request refused or unavailable; see player-services.md."
-          },
-          "503": {
-            "description": "Request refused or unavailable; see player-services.md."
-          }
-        }
       }
     },
     "/internal/natara/v1/players/me/requests/{request_id}": {
@@ -3682,7 +3285,7 @@
     },
     "/internal/natara/v1/players/me/requests/{request_id}/export": {
       "get": {
-        "summary": "Retrieve owned PV export",
+        "summary": "Download the signed readable PV export",
         "description": "Own linked Discord identity, or own retained requests after deletion. No registry If-Match header. See player-services.md.",
         "security": [
           {
@@ -3712,85 +3315,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Success; original command receipt may contain an earlier progress snapshot.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "type": "object",
-                      "description": "PV identity/profile/history and base64 PNG; excludes credentials."
-                    }
-                  },
-                  "required": [
-                    "data"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Request refused or unavailable; see player-services.md."
-          },
-          "403": {
-            "description": "Request refused or unavailable; see player-services.md."
-          },
-          "404": {
-            "description": "Request refused or unavailable; see player-services.md."
-          },
-          "409": {
-            "description": "Request refused or unavailable; see player-services.md."
-          },
-          "413": {
-            "description": "Request refused or unavailable; see player-services.md."
-          },
-          "415": {
-            "description": "Request refused or unavailable; see player-services.md."
-          },
-          "422": {
-            "description": "Request refused or unavailable; see player-services.md."
-          },
-          "503": {
-            "description": "Request refused or unavailable; see player-services.md."
-          }
-        }
-      }
-    },
-    "/internal/natara/v1/players/me/requests/{request_id}/signed-export": {
-      "get": {
-        "summary": "Retrieve stored signed PV export",
-        "description": "Own linked Discord identity, or own retained requests after deletion. No registry If-Match header. See player-services.md.",
-        "security": [
-          {
-            "mutualTLS": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "X-Discord-User-ID",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^[1-9][0-9]*$",
-              "description": "Canonical uint64 Discord snowflake; never convert to a JavaScript number."
-            },
-            "description": "Actor asserted by trusted Natara from the authenticated Discord interaction."
-          },
-          {
-            "name": "request_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success; original command receipt may contain an earlier progress snapshot.",
+            "description": "Stored signed export package; data.payload contains the readable PV snapshot.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3803,7 +3328,15 @@
                           "type": "string"
                         },
                         "payload": {
-                          "type": "string"
+                          "description": "Readable JSON export object for new packages; Base64url string in historical packages. Preserve object field order and numeric precision.",
+                          "oneOf": [
+                            {
+                              "type": "object"
+                            },
+                            {
+                              "type": "string"
+                            }
+                          ]
                         },
                         "signature": {
                           "type": "string"
@@ -3835,7 +3368,7 @@
             "description": "Request refused or unavailable; see player-services.md."
           },
           "409": {
-            "description": "Request refused or unavailable; see player-services.md."
+            "description": "export_signature_unavailable: historical snapshot was not signed; create a new export."
           },
           "413": {
             "description": "Request refused or unavailable; see player-services.md."

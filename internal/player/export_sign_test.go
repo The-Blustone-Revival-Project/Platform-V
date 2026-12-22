@@ -46,9 +46,10 @@ func TestSignedExportLifecycleAndRotation(t *testing.T) {
 		})
 		return out
 	}
-	unsigned := create("unsigned")
-	if len(unsigned.SignedExport) != 0 {
-		t.Fatal("unsigned claimed signed")
+	// Simulate a snapshot persisted by an older unsigned deployment.
+	unsigned := Request{ID: "legacy-unsigned", Owner: "2001", PVID: who.PVID, Kind: "export", Export: json.RawMessage(`{"pvid":123}`)}
+	if e = s.change(ctx, func(st *State, _ *sql.Tx) error { st.Requests[unsigned.ID] = unsigned; return nil }); e != nil {
+		t.Fatal(e)
 	}
 	signer, public := exportSigner(t)
 	s.ExportSigner = signer
@@ -61,7 +62,7 @@ func TestSignedExportLifecycleAndRotation(t *testing.T) {
 	s.ExportSigner = newSigner
 	h := Handler{Service: s, Identities: registry.Identities{"spiffe://blustone.local/natara": {"manage"}}}
 	fetch := func(actor, id string) *httptest.ResponseRecorder {
-		r := trustedRequest("GET", "me/requests/"+id+"/signed-export", "", actor)
+		r := trustedRequest("GET", "me/requests/"+id+"/export", "", actor)
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		return w
@@ -87,6 +88,11 @@ func TestSignedExportLifecycleAndRotation(t *testing.T) {
 	if fetch("2001", unsigned.ID).Code != 409 {
 		t.Fatal("historical unsigned export silently signed")
 	}
+	removed := httptest.NewRecorder()
+	h.ServeHTTP(removed, trustedRequest("GET", "me/requests/"+signed.ID+"/signed-export", "", "2001"))
+	if removed.Code != 404 {
+		t.Fatal("retired signed-export route still exposed", removed.Code)
+	}
 	newExport := create("new-key")
 	if _, _, e = exportsign.Verify(newExport.SignedExport, newPublic, s.PublicURL); e != nil {
 		t.Fatal(e)
@@ -109,4 +115,37 @@ func TestSignedExportLifecycleAndRotation(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+func TestExportRequiresSigningWithoutPersistingUnsignedRequest(t *testing.T) {
+	s := fixture(t)
+	link(t, s, "2001")
+	s.ExportSigner = nil
+	worlds, err := s.Servers(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = s.change(context.Background(), func(st *State, tx *sql.Tx) error {
+		_, err := s.DataRequest(context.Background(), tx, st, "2001", "export", 0, worlds)
+		return err
+	})
+	if err == nil || err.Error() != "export_signing_unavailable" {
+		t.Fatal("unsigned export created", err)
+	}
+	_ = s.change(context.Background(), func(st *State, _ *sql.Tx) error {
+		for _, r := range st.Requests {
+			if r.Kind == "export" {
+				t.Fatal("unsigned request persisted")
+			}
+		}
+		return nil
+	})
+	h := Handler{Service: s, Identities: registry.Identities{"spiffe://blustone.local/natara": {"manage"}}}
+	request := trustedRequest("POST", "me/requests", `{"kind":"export"}`, "2001")
+	request.Header.Set("Idempotency-Key", "missing_signer")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, request)
+	if w.Code != 503 {
+		t.Fatal("missing signing key must fail closed", w.Code, w.Body.String())
+	}
 }

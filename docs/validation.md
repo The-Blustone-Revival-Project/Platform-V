@@ -234,10 +234,31 @@ Stock BlueStacks uses Chrome WebView 103.0.5060.129, which ignores the maintenan
 
 The static production update was deployed separately without changing backend code or Front Door routing. The operator confirmed correct rendering on both Samsung Galaxy and stock BlueStacks before approving this commit.
 
-## Cross-project Chat erasure acceptance — December 22, 2026
+## Cross-project Chat erasure acceptance â€” December 22, 2026
 
 The [local integration report](chat-erasure-acceptance.md) records successful real
 private mTLS/Go-bridge delivery to the new Chat worker, partial cleanup followed
 by restart/redelivery, completion acknowledgement, audience isolation and
 preservation of other users/newer activity. This used synthetic temporary state;
 no production rollout, provider calls or full-stack restore was performed.
+
+## Removed unused internal routes
+
+Removed DELETE `/internal/natara/v1/servers/{id}`, PUT
+`/internal/natara/v1/players/me/display-name`, and GET
+`/internal/natara/v1/players/me/requests`. Earlier compatibility-route references
+above describe historical checkpoints. Server disabling/re-enabling still uses
+PUT `/servers/{id}/disabled`, and reviewed nickname assignment still uses PUT
+`/players/me/nickname`. Request creation and owner-scoped individual status/export
+retrieval remain available. Regression tests verify retired calls return 404
+without changing data, while retained routes and ownership checks still work.
+
+
+## Readable signed export correction
+
+New signed exports expose their payload as an ordinary JSON object, with the existing Ed25519 signature authenticating normalized content and protected metadata. This supersedes the earlier encoded-payload format and exact-whitespace extraction claim. Historical encoded packages still verify. Tests cover readable large integers, payload/metadata/signature tampering, indentation, legacy verification, CLI extraction, ownership, rotation and deletion. No deployment or Chat source modification was performed.
+
+
+## Signed normal export only
+
+The normal owner-scoped export endpoint now returns the stored signed readable package; the separate signed-export route returns 404. New Natara and browser exports require a signing key and never fall back to unsigned content. Historical unsigned snapshots return 409 export_signature_unavailable, and legacy unsigned browser tickets return 410. Stored signatures survive rotation unchanged. Tests cover missing-key failure without persistence, normal-route verification/ownership, removed-route 404, historical snapshots, browser redemption, rotation and deletion. Chat must switch its download path to /export. No deployment or Chat source change was made.

@@ -120,11 +120,12 @@ signing review and reusable [service-policy drafting](docs/policy-planning.md).
 | [Discord application setup](docs/discord-app-setup.md) | Register and configure the OAuth application. |
 | [Natara implementation handoff](docs/natara-implementation-handoff.md) | End-to-end brief for implementing the separate Discord chatbot. |
 | [Natara API](docs/natara-api.md) and [OpenAPI](docs/natara-openapi.json) | Internal server/player management contracts. |
+| [Chat API usage](docs/chat-pv-api-usage.md) | Which private PV operations Chat currently consumes, optional workers and missing integrations. |
 | [Game-server validation](docs/game-server-validation.md) | PVID/OTP validation, mTLS certificates and failure handling. |
 | [Static web hosting](docs/web-hosting.md) | Localized account/maintenance pages, browser authorization and Caddy/CDN deployment. |
 | [Service messages](docs/service-message-queue.md) | Audience-isolated Chat/game erasure tasks and the shared queue engine. |
 | [Notifications](docs/natara-notifications.md) | Consent, expiring notifications and Natara's claim/ack worker. |
-| [Signed exports](docs/signed-exports.md) | Optional export attestation, keys and offline verification; no import feature. |
+| [Signed exports](docs/signed-exports.md) | Required export signatures, keys and offline verification; no import feature. |
 | [Device analytics](docs/device-analytics.md) | Optional period-scoped collection and thresholded device reports. |
 | [Logging and analytics](docs/analytics.md) | Basic Docker logs and optional Grafana/Loki/Alloy monitoring. |
 | [Validation](docs/validation.md) and [client simulation](docs/web-login-simulation.md) | Completed checks and remaining provider/client acceptance. |

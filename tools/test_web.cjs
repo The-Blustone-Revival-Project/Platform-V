@@ -32,7 +32,7 @@ const stats={joined_at:'2026-11-02T12:00:00Z',account_age_days:42,discord_linked
    }
   }
   await page.goto(base+'/account.html');await page.locator('#account-content').waitFor({state:'visible'});
-  await page.getByRole('button',{name:'Export my PV data'}).click();await page.locator('#export-ready').waitFor({state:'visible'});
+  await page.locator('#prepare-export').click();await page.locator('#export-ready').waitFor({state:'visible'});
   assert.equal(await page.locator('#export-url').inputValue(),base+'/export.html#'+'x'.repeat(43));
   await page.getByRole('button',{name:'Delete my account',exact:true}).click();await page.locator('#confirm-pvid').fill('wrong');await page.getByRole('button',{name:'Permanently delete account'}).click();await page.waitForTimeout(50);assert.match(await page.locator('#status').innerText(),/exactly/);
   await page.locator('#confirm-pvid').fill('123456789');await page.getByRole('button',{name:'Permanently delete account'}).click();await page.locator('#account-content').waitFor({state:'hidden'});
@@ -43,7 +43,7 @@ const stats={joined_at:'2026-11-02T12:00:00Z',account_age_days:42,discord_linked
   for(const lang of ['en','ja','ko','zh-CN','zh-TW']){
    await page.goto(base+'/maintenance/'+lang+'/');await page.waitForLoadState('networkidle');
    assert.equal(await page.locator('html').getAttribute('lang'),lang);
-   assert.equal(await page.locator('script[type="module"]').getAttribute('src'),'/maintenance/assets/main.js');
+   assert.equal(new URL(await page.locator('script[type="module"]').getAttribute('src'),page.url()).pathname,'/maintenance/assets/main.js');
    const elapsed=Math.floor((Date.now()-Date.parse('2023-07-07T00:00:00Z'))/86400000);
    assert(Math.abs(Number(await page.locator('#days').innerText())-elapsed)<=1,'real maintenance count-up changed');
    assert(await page.locator('.background__frame').evaluate(img=>img.complete&&img.naturalWidth>0));

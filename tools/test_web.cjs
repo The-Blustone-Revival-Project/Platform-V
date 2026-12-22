@@ -46,7 +46,7 @@ const stats={joined_at:'2026-11-02T12:00:00Z',account_age_days:42,discord_linked
    assert.equal(new URL(await page.locator('script[type="module"]').getAttribute('src'),page.url()).pathname,'/maintenance/assets/main.js');
    const elapsed=Math.floor((Date.now()-Date.parse('2023-07-07T00:00:00Z'))/86400000);
    assert(Math.abs(Number(await page.locator('#days').innerText())-elapsed)<=1,'real maintenance count-up changed');
-   assert(await page.locator('.background__frame').evaluate(img=>img.complete&&img.naturalWidth>0));
+   assert(await page.locator('.background__frame[data-active="true"]').evaluate(img=>img.complete&&img.naturalWidth>0));
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   }
   await page.goto(base+'/maintenance/en/');await page.screenshot({path:path.join(out,'maintenance-390.png'),fullPage:true});

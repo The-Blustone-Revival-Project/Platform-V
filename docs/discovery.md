@@ -74,3 +74,8 @@ Replace them with the operator's completed documents before deployment. See
 browser API or application JavaScript. Their HTML routes must reach static hosting.
 
 Configured `url_list` addresses may contain `{locale}`. GetBaseInfo replaces it per request with `en`, `ko`, `ja`, `zh-CN` or `zh-TW`, mapping native `zh` and `zh-hant` to the last two. The default login/maintenance entries point directly to independent static HTML files. Addresses without the placeholder are preserved, including externally hosted maintenance sites. `pv_url` remains the service origin. Existing query `param_format` values remain compatible; static-page language comes from its path, not runtime rewriting.
+
+
+The private Natara [policy-link APIs](natara-api.md#policy-page-links) reuse `rules_service` and `rules_privacy` from this same file, with the same locale substitution. No second URL configuration or policy-page hosting service is needed.
+
+Natara GET `/internal/natara/v1/account/login-url` also reuses `email_login.address` with locale substitution. It omits the native `param_format`, returning the standalone browser sign-in page without minting credentials or an account-linking ticket.

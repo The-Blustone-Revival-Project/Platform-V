@@ -22,6 +22,7 @@ const browserCookie = "__Host-pv_web"
 const browserLifetime = 10 * time.Minute
 
 type browserSession struct {
+	Origin     string          `json:"origin,omitempty"`
 	Locale     string          `json:"locale,omitempty"`
 	PVID       uint32          `json:"pvid"`
 	Epoch      int64           `json:"epoch"`
@@ -98,7 +99,7 @@ func browserEpoch(ctx context.Context, tx *sql.Tx, id uint32, epoch int64, now t
 	}
 	return nil
 }
-func (p Public) putBrowser(ctx context.Context, tx *sql.Tx, b *browserState, id uint32, payload any, rawToken, csrf, locale string) error {
+func (p Public) putBrowser(ctx context.Context, tx *sql.Tx, b *browserState, id uint32, payload any, rawToken, csrf, locale, origin string) error {
 	var epoch int64
 	if err := tx.QueryRowContext(ctx, "SELECT credential_epoch FROM accounts WHERE pvid=?", id).Scan(&epoch); err != nil {
 		return err
@@ -109,7 +110,7 @@ func (p Public) putBrowser(ctx context.Context, tx *sql.Tx, b *browserState, id 
 	if len(b.Sessions) >= 1000 {
 		return errors.New("too many browser sessions")
 	}
-	v := browserSession{Locale: webpages.Locale(locale), PVID: id, Epoch: epoch, Expires: p.Service.now().Add(browserLifetime), CSRF: csrf}
+	v := browserSession{Origin: origin, Locale: webpages.Locale(locale), PVID: id, Epoch: epoch, Expires: p.Service.now().Add(browserLifetime), CSRF: csrf}
 	if payload != nil {
 		var err error
 		v.Completion, err = json.Marshal(payload)
@@ -133,7 +134,7 @@ func (p Public) newBrowserSession(w http.ResponseWriter, r *http.Request, id uin
 		return err
 	}
 	err = p.browserChange(r.Context(), func(_ *State, tx *sql.Tx, b *browserState) error {
-		return p.putBrowser(r.Context(), tx, b, id, payload, raw, csrf, locale)
+		return p.putBrowser(r.Context(), tx, b, id, payload, raw, csrf, locale, p.browserOrigin(r))
 	})
 	if err == nil {
 		setBrowserCookie(w, raw)
@@ -166,7 +167,7 @@ func (p Public) openAccount(w http.ResponseWriter, r *http.Request) {
 		if err := browserEpoch(r.Context(), tx, ticket.LinkPVID, ticket.LinkEpoch, p.Service.now()); err != nil {
 			return err
 		}
-		if err := p.putBrowser(r.Context(), tx, b, ticket.LinkPVID, nil, raw, csrf, r.URL.Query().Get("lang")); err != nil {
+		if err := p.putBrowser(r.Context(), tx, b, ticket.LinkPVID, nil, raw, csrf, r.URL.Query().Get("lang"), p.Service.PublicURL); err != nil {
 			return err
 		}
 		delete(st.Attempts, key)
@@ -202,7 +203,7 @@ func (p Public) browserAPI(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(405)
 		return
 	}
-	if r.Method == "POST" && r.Header.Get("Origin") != p.Service.PublicURL {
+	if r.Method == "POST" && r.Header.Get("Origin") != p.browserOrigin(r) {
 		send(w, 403, map[string]string{"error": "origin_required"})
 		return
 	}
@@ -218,7 +219,7 @@ func (p Public) browserAPI(w http.ResponseWriter, r *http.Request) {
 		key := digest(cookie.Value)
 		var ok bool
 		session, ok = b.Sessions[key]
-		if !ok || !p.Service.now().Before(session.Expires) {
+		if !ok || !p.Service.now().Before(session.Expires) || (session.Origin != "" && session.Origin != p.browserOrigin(r)) || (session.Origin == "" && p.browserOrigin(r) != p.Service.PublicURL) {
 			return errBrowserAuth
 		}
 		if err := browserEpoch(r.Context(), tx, session.PVID, session.Epoch, p.Service.now()); err != nil {
@@ -295,7 +296,7 @@ func (p Public) browserAPI(w http.ResponseWriter, r *http.Request) {
 					return errBrowserGone
 				}
 			}
-			begin = &Attempt{Locale: session.Locale, LinkPVID: session.PVID, LinkEpoch: session.Epoch}
+			begin = &Attempt{Locale: session.Locale, LinkPVID: session.PVID, LinkEpoch: session.Epoch, ReturnBrowser: digest(cookie.Value)}
 		case "/web-api/delete":
 			observability.Operation(r.Context(), "account_deletion")
 			if r.Method != "POST" {
@@ -379,7 +380,7 @@ func (p Public) browserAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if begin != nil {
-		// Return a same-origin navigation URL with a one-use ticket. Creating the
+		// Return an explicitly authorized login-origin URL with a one-use ticket. Creating the
 		// OAuth redirect itself is a top-level navigation, preserving mobile flows.
 		ticket, err := token()
 		if err != nil {
@@ -401,7 +402,11 @@ func (p Public) browserAPI(w http.ResponseWriter, r *http.Request) {
 			browserError(w, err)
 			return
 		}
-		result = map[string]string{"authorize_url": "/oauth/discord/start?web_token=" + ticket}
+		address := "/oauth/discord/start?web_token=" + ticket
+		if p.Service.loginOrigin() != p.Service.PublicURL {
+			address = p.Service.loginOrigin() + address
+		}
+		result = map[string]string{"authorize_url": address, "authorize_origin": p.Service.loginOrigin()}
 	}
 	send(w, 200, result)
 }
@@ -481,7 +486,7 @@ func (p Public) redeemExport(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(405)
 		return
 	}
-	if r.Header.Get("Origin") != p.Service.PublicURL {
+	if r.Header.Get("Origin") != p.browserOrigin(r) {
 		send(w, 403, map[string]string{"error": "origin_required"})
 		return
 	}

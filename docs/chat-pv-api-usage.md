@@ -5,7 +5,7 @@ No deployment, production traffic capture or service configuration change.
 
 ## Scope and interpretation
 
-This compares the **34 documented private method/path operations** in the Natara
+This compares the **37 documented private method/path operations** in the Natara
 and service-message contracts against Chat's registered commands, natural-language
 action handlers, nickname helpers, connectivity probes and background workers.
 Endpoints differing only by query values count once; export/deletion creation
@@ -17,11 +17,11 @@ endpoint has been called in production or accepted in a live UI test.
 - **Optional worker (5):** implemented and wired, but opt-in and off by default.
   Two are player notices; three are Chat erasure. Enabling a worker still requires
   the corresponding server-side scope/subscription.
-- **No (4):** no current Chat caller found. Some are intentional alternatives or
+- **No (7):** no current Chat caller found. Some are intentional alternatives or
   APIs meant for other services; others are integration gaps.
 
-Thus **30/34 operations are consumed in code**, including the five optional ones.
-This is not a 30/34 functionality-completeness claim: one API can support several
+Thus **30/37 operations are consumed in code**, including the five optional ones.
+This is not a 30/37 functionality-completeness claim: one API can support several
 workflows, and some called APIs are only partially used.
 
 ## Complete table
@@ -32,6 +32,9 @@ HTTPS interface; none should be added to the public Transport catalog.
 
 | Method | API | Used by Chat? | Current call/use or reason absent |
 | --- | --- | --- | --- |
+| GET | `N/account/login-url` | **No** | New localized account sign-in link; Chat migration pending. |
+| GET | `N/policies/terms` | **No** | New policy-link API; Chat integration pending. |
+| GET | `N/policies/privacy` | **No** | New policy-link API; Chat integration pending. |
 | GET | `N/me` | **Yes** | Permission checks and /platform role action. |
 | GET | `N/principals` | **Yes** | Administrator list; Discord display names are resolved separately. |
 | PUT | `N/principals/{discord_id}` | **Yes** | Elevate/demote a principal, with confirmation. |
@@ -95,7 +98,7 @@ HTTPS interface; none should be added to the public Transport catalog.
 
 ## Removed on the operator's instruction
 
-These are no longer available and are excluded from the 34-operation inventory:
+These are no longer available and are excluded from the 37-operation inventory:
 
 | Removed API | Retained workflow |
 | --- | --- |
@@ -106,7 +109,7 @@ These are no longer available and are excluded from the 34-operation inventory:
 
 ## Public/browser/native flows are separate
 
-These do not belong in the 34-operation private-integration denominator:
+These do not belong in the 37-operation private-integration denominator:
 
 | PV surface | Directly called by the Chat process? | Expected consumer |
 | --- | --- | --- |
@@ -145,3 +148,5 @@ left untouched. This review identifies integration work; it does not implement
 missing callers or enable background workers.
 
 The separate GET `/players/me/requests/{request_id}/signed-export` was subsequently removed. Its signed response is now delivered through normal `/export`. Chat migration is pending in its own project.
+
+Two policy-link reads and one account-login-link read were added after the Chat source review. They are currently unused by Chat and bring the private inventory to 37 operations (30 consumed, seven without callers).

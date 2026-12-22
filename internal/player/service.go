@@ -72,13 +72,15 @@ type Receipt struct {
 	At     time.Time       `json:"at"`
 }
 type Attempt struct {
-	Locale    string    `json:"locale,omitempty"`
-	Expires   time.Time `json:"expires"`
-	Browser   string    `json:"browser"`
-	LinkPVID  uint32    `json:"link_pvid"`
-	LinkEpoch int64     `json:"link_epoch"`
-	DiscordID string    `json:"discord_id"`
-	Verifier  string    `json:"verifier"`
+	ReturnBrowser string          `json:"return_browser,omitempty"`
+	Completion    json.RawMessage `json:"completion,omitempty"`
+	Locale        string          `json:"locale,omitempty"`
+	Expires       time.Time       `json:"expires"`
+	Browser       string          `json:"browser"`
+	LinkPVID      uint32          `json:"link_pvid"`
+	LinkEpoch     int64           `json:"link_epoch"`
+	DiscordID     string          `json:"discord_id"`
+	Verifier      string          `json:"verifier"`
 }
 type State struct {
 	Links    map[string]Identity `json:"links"`
@@ -97,17 +99,17 @@ type Service struct {
 		Put(context.Context, string, string) error
 		Delete(context.Context, string) error
 	}
-	Nicknames                                            *nicknames.Policy
-	Store                                                *storage.SQLite
-	Accounts                                             accounts.Service
-	Registry                                             *registry.Service
-	PublicURL, SupportContact, PhotoDir, AppCode         string
-	Now                                                  func() time.Time
-	Retention                                            time.Duration
-	NotificationTTL, NotificationLease, NotificationLead time.Duration
-	Messages                                             *MessageSubscriptions
-	MessageLease, MessageRetention                       time.Duration
-	ExportSigner                                         *exportsign.Signer
+	Nicknames                                              *nicknames.Policy
+	Store                                                  *storage.SQLite
+	Accounts                                               accounts.Service
+	Registry                                               *registry.Service
+	PublicURL, LoginURL, SupportContact, PhotoDir, AppCode string
+	Now                                                    func() time.Time
+	Retention                                              time.Duration
+	NotificationTTL, NotificationLease, NotificationLead   time.Duration
+	Messages                                               *MessageSubscriptions
+	MessageLease, MessageRetention                         time.Duration
+	ExportSigner                                           *exportsign.Signer
 }
 
 func (s *Service) now() time.Time {

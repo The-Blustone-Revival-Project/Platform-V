@@ -262,3 +262,18 @@ New signed exports expose their payload as an ordinary JSON object, with the exi
 ## Signed normal export only
 
 The normal owner-scoped export endpoint now returns the stored signed readable package; the separate signed-export route returns 404. New Natara and browser exports require a signing key and never fall back to unsigned content. Historical unsigned snapshots return 409 export_signature_unavailable, and legacy unsigned browser tickets return 410. Stored signatures survive rotation unchanged. Tests cover missing-key failure without persistence, normal-route verification/ownership, removed-route 404, historical snapshots, browser redemption, rotation and deletion. Chat must switch its download path to /export. No deployment or Chat source change was made.
+
+
+## Natara policy page links
+
+Added private GET policies/terms and policies/privacy using the existing discovery configuration and locale substitution. Registry middleware requires a verified manage/catalog mTLS identity before delegation; no Discord actor or player linkage is needed. Tests cover both policies, supported/native locales and fallback, maintenance, live configuration changes, custom URLs, unauthorized/unverified certificates, methods and malformed/duplicate/unknown queries, missing configuration and credential-formatted policy entries. No page fetch, policy publication or deployment is performed.
+
+
+## Natara account sign-in page link
+
+Added GET account/login-url alongside the private policy-link reads. It resolves email_login.address from the same reloadable discovery file, localizes it and omits native-only param_format. Extended tests cover both permitted mTLS scopes, missing/unverified/unauthorized identities, languages/fallback, maintenance, custom URL reloads, method/query rejection, missing/nil/unreadable configuration and missing email_login without a hardcoded fallback. No OAuth state/session is created and no Chat or deployment change is made.
+
+
+## Split login and My Info origins
+
+Added optional LOGIN_PUBLIC_URL, host-bound browser sessions, a one-use 60-second return to the original guest browser and preserved native link completion. Tests cover standalone sign-in on the login origin, host-only cookies, guest PVID preservation, wrong-browser handoff rejection, replay rejection and cross-origin cookie replay. Existing single-origin tests remain applicable.

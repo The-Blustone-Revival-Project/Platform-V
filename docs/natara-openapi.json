@@ -4050,6 +4050,258 @@
           }
         }
       }
+    },
+    "/internal/natara/v1/policies/privacy": {
+      "get": {
+        "summary": "Get the privacy policy page link",
+        "operationId": "get_policy_privacy",
+        "description": "Requires manage or catalog certificate scope; no Discord actor, registry revision or idempotency key. Resolves the shared DISCOVERY_FILE URL on every read, even in maintenance. Returns a link, not page HTML or a legal acceptance record.",
+        "security": [
+          {
+            "mutualTLS": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "language",
+            "in": "query",
+            "required": false,
+            "description": "Optional page locale. en, ko, ja, zh-CN, zh-TW; native zh and zh-hant aliases also work. Empty or unknown values select en. This selects a configured URL, not a guarantee that its content has been translated.",
+            "schema": {
+              "type": "string",
+              "maxLength": 32
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Configured policy link; Cache-Control: no-store. No ETag or registry revision.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "url",
+                        "language"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "url": {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        "language": {
+                          "type": "string",
+                          "enum": [
+                            "en",
+                            "ko",
+                            "ja",
+                            "zh-CN",
+                            "zh-TW"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "data": {
+                    "url": "https://accounts.example.invalid/policies/en/privacy.html",
+                    "language": "en"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_query: unknown query key, duplicate language, malformed query or language longer than 32 characters."
+          },
+          "403": {
+            "description": "untrusted_service: missing verified mTLS identity with manage or catalog scope."
+          },
+          "405": {
+            "description": "method_not_allowed: GET only; Allow: GET."
+          },
+          "503": {
+            "description": "policy_unavailable: discovery configuration unavailable, policy URL missing/invalid or param_format not empty. No template fallback."
+          }
+        }
+      }
+    },
+    "/internal/natara/v1/policies/terms": {
+      "get": {
+        "summary": "Get the terms of service page link",
+        "operationId": "get_policy_terms",
+        "description": "Requires manage or catalog certificate scope; no Discord actor, registry revision or idempotency key. Resolves the shared DISCOVERY_FILE URL on every read, even in maintenance. Returns a link, not page HTML or a legal acceptance record.",
+        "security": [
+          {
+            "mutualTLS": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "language",
+            "in": "query",
+            "required": false,
+            "description": "Optional page locale. en, ko, ja, zh-CN, zh-TW; native zh and zh-hant aliases also work. Empty or unknown values select en. This selects a configured URL, not a guarantee that its content has been translated.",
+            "schema": {
+              "type": "string",
+              "maxLength": 32
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Configured policy link; Cache-Control: no-store. No ETag or registry revision.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "url",
+                        "language"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "url": {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        "language": {
+                          "type": "string",
+                          "enum": [
+                            "en",
+                            "ko",
+                            "ja",
+                            "zh-CN",
+                            "zh-TW"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "data": {
+                    "url": "https://accounts.example.invalid/policies/en/terms.html",
+                    "language": "en"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_query: unknown query key, duplicate language, malformed query or language longer than 32 characters."
+          },
+          "403": {
+            "description": "untrusted_service: missing verified mTLS identity with manage or catalog scope."
+          },
+          "405": {
+            "description": "method_not_allowed: GET only; Allow: GET."
+          },
+          "503": {
+            "description": "policy_unavailable: discovery configuration unavailable, policy URL missing/invalid or param_format not empty. No template fallback."
+          }
+        }
+      }
+    },
+    "/internal/natara/v1/account/login-url": {
+      "get": {
+        "summary": "Get the account sign-in page link",
+        "operationId": "get_account_login_url",
+        "description": "Requires manage or catalog certificate scope; no Discord actor, registry revision or idempotency key. Reads email_login.address from DISCOVERY_FILE on each request and substitutes the selected locale. Does not append native param_format, mint OAuth state, create a login session, or authorize guest linking. Works in maintenance.",
+        "security": [
+          {
+            "mutualTLS": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "language",
+            "in": "query",
+            "required": false,
+            "description": "Optional page locale. en, ko, ja, zh-CN, zh-TW; native zh and zh-hant aliases also work. Empty or unknown values select en. This selects a configured URL, not a guarantee that its content has been translated.",
+            "schema": {
+              "type": "string",
+              "maxLength": 32
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Configured standalone sign-in page link; Cache-Control: no-store. No ETag or registry revision.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "url",
+                        "language"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "url": {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        "language": {
+                          "type": "string",
+                          "enum": [
+                            "en",
+                            "ko",
+                            "ja",
+                            "zh-CN",
+                            "zh-TW"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "data": {
+                    "url": "https://accounts.example.invalid/en/login.html",
+                    "language": "en"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_query: unknown query key, duplicate language, malformed query or language longer than 32 characters."
+          },
+          "403": {
+            "description": "untrusted_service: missing verified mTLS identity with manage or catalog scope."
+          },
+          "405": {
+            "description": "method_not_allowed: GET only; Allow: GET."
+          },
+          "503": {
+            "description": "login_url_unavailable: discovery configuration unavailable, or email_login entry missing/invalid. No hardcoded host fallback."
+          }
+        }
+      }
     }
   },
   "components": {

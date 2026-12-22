@@ -12,7 +12,7 @@ The private origin is normally `https://accounts:8091`, with route prefix `/inte
 
 PV checks both the verified certificate chain and an exact URI SAN allowlist. The supplied identity file gives `spiffe://blustone.local/natara` the `manage`, `catalog`, `notifications` and `nickname_approve` scopes; `spiffe://blustone.local/discovery` has only `catalog`. A transport adapter certificate is not a management identity, even if its chain is trusted. Identity-file changes require restarting PV; role changes through the API take effect immediately. Removing Natara's entry revokes its access without requiring removal of catalog-only clients. An explicit empty `{}` allowlist denies all API identities but still permits existing account routing and health checks to run.
 
-All management requests include **`X-Discord-User-ID`**, the initiating user's canonical decimal Discord ID as a string. Only the catalog route does not require an actor. Natara must obtain this ID from the authenticated Discord interaction, never from an editable command parameter. mTLS proves Natara's identity, not the human's: PV trusts Natara's actor assertion and then independently enforces the stored permissions. Do not convert snowflakes to JavaScript numbers.
+All management requests include **`X-Discord-User-ID`**, the initiating user's canonical decimal Discord ID as a string. The catalog, policy-link and account-login-link routes do not require an actor. Natara must obtain this ID from the authenticated Discord interaction, never from an editable command parameter. mTLS proves Natara's identity, not the human's: PV trusts Natara's actor assertion and then independently enforces the stored permissions. Do not convert snowflakes to JavaScript numbers.
 
 ### TLS-capable reference client
 
@@ -67,7 +67,7 @@ Responses use ordinary JSON, **not** PV transport encryption or `result_code`/`r
 {"data":{"discord_user_id":"1001","role":"pv_owner","can_register_servers":true,"can_manage_platform":true},"revision":1}
 ```
 
-The synthetic IDs in these examples are intentionally short; production uses real Discord snowflakes. Every successful read and mutation returns `ETag: "N"` and the configuration `revision`. Health probes and passage of time do not increment this configuration revision, so live health or effective New status can change while the revision stays the same. Responses are `Cache-Control: no-store`.
+The synthetic IDs in these examples are intentionally short; production uses real Discord snowflakes. Registry reads and mutations return `ETag: "N"` and the configuration `revision`; policy-link and account-login-link reads do not use registry revisions. Health probes and passage of time do not increment this configuration revision, so live health or effective New status can change while the revision stays the same. Responses are `Cache-Control: no-store`.
 
 Every mutation requires:
 
@@ -342,3 +342,69 @@ receipts, device aggregates, or Loki logs.
 explicit subscriptions, payload isolation, PV-owner review and additive deletion
 request progress. Existing notification endpoints are unchanged. For Chat worker
 implementation, use [the handoff prompt](chat-erasure-handoff.md).
+
+
+## Policy page links
+
+Natara can offer the operator's configured policy pages without synthesizing legal
+text or calling public discovery:
+
+| Method | Route | Discovery URL key |
+| --- | --- | --- |
+| GET | `/internal/natara/v1/policies/terms?language=en` | `rules_service` |
+| GET | `/internal/natara/v1/policies/privacy?language=en` | `rules_privacy` |
+
+Both require a verified mTLS identity with `manage` or `catalog` scope. No Discord
+actor header, account, platform role, request body, If-Match or idempotency key is
+required. Example response:
+
+```json
+{"data":{"url":"https://accounts.example.invalid/policies/en/privacy.html","language":"en"}}
+```
+
+Use `data.url` for a link/button. With natara-client's wrapper, read `body.data.url`.
+The URL is read from `DISCOVERY_FILE` on every request, using the same `{locale}`
+substitution as GetBaseInfo; edits take effect without a restart. Static operator
+URLs without the placeholder remain unchanged. These reads remain available during
+platform maintenance and do not depend on a linked player or game-server catalog.
+
+`language` is optional: `en`, `ko`, `ja`, `zh-CN`, `zh-TW`; native `zh` and
+`zh-hant` aliases work too. Empty or unknown values select `en`. The returned
+language describes URL selection, not a guarantee of translated document content.
+Repeated language values, unknown query keys, malformed query encoding and values
+longer than 32 characters return 400. Non-GET methods return 405; untrusted service
+identities return 403. Missing/unreadable/invalid configuration, a missing policy
+entry or nonempty `param_format` returns 503 `policy_unavailable`. There is no
+bundled-template or guessed-host fallback.
+
+Responses are `Cache-Control: no-store`, without registry revision/ETag. These APIs
+return links, not page HTML, acceptance receipts or a record of user agreement.
+They do not publish or deploy policy documents.
+
+
+## Account sign-in page link
+
+GET `/internal/natara/v1/account/login-url?language=en` returns:
+
+```json
+{"data":{"url":"https://accounts.example.invalid/en/login.html","language":"en"}}
+```
+
+Use the same verified `manage` or `catalog` mTLS service identity as the policy-link
+reads. No Discord actor header, account, body, If-Match or idempotency key is needed.
+Natara should use `data.url` (`body.data.url` with natara-client) for its **Create or
+link account** entry point instead of hardcoding a production domain. Linking an
+existing guest still starts from authenticated My Info in the game.
+
+The source is `email_login.address` in the same reloadable `DISCOVERY_FILE` used by
+GetBaseInfo. `{locale}` substitution, language aliases, English fallback, query
+validation and GET-only behavior match the [policy page links](#policy-page-links).
+The native `email_login.param_format` is intentionally not appended: the standalone
+page initiates its own OAuth flow and does not require native app/market parameters.
+Any query already explicitly configured in the address is preserved. This API
+creates no login session, OAuth state, credentials or guest-linking capability.
+
+This read is available during platform maintenance and returns `Cache-Control:
+no-store`, without registry revision/ETag. Missing/unreadable/invalid configuration
+or a missing `email_login` entry returns 503 `login_url_unavailable`. There is no
+guessed or hardcoded-domain fallback; 400, 403 and 405 follow the policy-link API.

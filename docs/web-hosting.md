@@ -125,3 +125,57 @@ The animation retains four image layers for each background region, changes only
 Run `npm --prefix web run test:maintenance`. The regression covers all eleven maintenance documents at both hosting depths, styling, images, timer, locale navigation and animation. It also clears the browser cache, forces garbage collection, makes subsequent image requests fail, and verifies zero post-load frame requests. Set `MAINTENANCE_SOAK_SECONDS=90` with `test:maintenance:soak` for an extended check. The routine fast test reproduces the cache-loss condition without waiting for a browser's natural eviction interval.
 
 These checks cover maintenance pages; do not assume that they validate every account page under an arbitrary prefix. Always inspect the actual published URL after deployment as well as verifying uploaded file hashes.
+
+
+## Search indexing of account flows
+
+Login, My Info/linking, completion and export pages include static
+`<meta name="robots" content="noindex,nofollow">`, in every locale and the English
+compatibility/root copies. This works when those HTML files are hosted directly
+in object storage. The portable Caddy configuration also sets `X-Robots-Tag:
+noindex, nofollow` on those page URLs and account-flow redirects/API paths. PV sets
+the same header on its `/web/*`, `/web-api/*` and `/oauth/*` responses.
+
+Do not disallow these HTML URLs in robots.txt: search engines need to fetch them
+to observe noindex and remove already-indexed pages. The directives request search
+exclusion; they do not restrict who can visit a page or replace authentication.
+Deploy the updated HTML to static storage (including the root index.html), purge
+cached page copies at the CDN, and check the actual public response. A Caddy-only
+change does not affect files served directly by storage. Do not publish unfinished
+policy drafts while uploading account-page changes.
+
+Existing search listings disappear after a supporting search engine recrawls the
+updated pages, not immediately. For urgent temporary removal, an authorized owner
+can use Google Search Console's Removals tool, with noindex retained for the lasting
+change. See [Google's noindex guidance](https://developers.google.com/search/docs/crawling-indexing/block-indexing).
+
+
+## Separate login and account origins
+
+`PLAYER_PUBLIC_URL` remains the HTTPS origin for My Info, support and exports.
+Optional `LOGIN_PUBLIC_URL` selects a separate HTTPS origin for standalone sign-in
+and Discord OAuth; by default both use PLAYER_PUBLIC_URL. DISCORD_REDIRECT_URI
+must equal LOGIN_PUBLIC_URL plus `/oauth/discord/callback`. Configure discovery's
+`email_login.address` with the login origin, preserving `{locale}` substitution.
+Policy URLs and maintenance pages can remain on the account origin.
+
+Route login/complete pages and shared static assets to the same storage container
+through the login host. Route `/oauth/*` and `/web-api/*` to PV on that host. Keep
+My Info/export/terms/privacy pages, `/web/account`, `/web/return`, and the account
+browser APIs on the account host. The trusted gateway must supply the original
+public Host to PV; the application does not trust arbitrary forwarded-origin
+headers. Never expose the private browser listener directly.
+
+Cookies remain Secure, HttpOnly and host-only. Browser sessions bind the configured
+origin as well as the credential epoch. My Info POST `/web-api/link` returns an
+`authorize_url` and `authorize_origin`; the UI accepts that explicitly authorized
+login origin. OAuth runs there with a one-use guest-identity handoff. Its callback
+returns through PLAYER_PUBLIC_URL `/web/return` with a 60-second one-use capability
+bound to the original My Info cookie. That endpoint establishes a fresh host-only
+account session and preserves native action_type 7 after guest linking. It never
+puts credentials into the handoff URL or shares cookies across subdomains.
+
+The shared static config.json may set `accountOrigin` to PLAYER_PUBLIC_URL. On login
+and completion pages this directs support/account navigation back to the account
+host. It contains no secrets. Infrastructure may redirect historical standalone
+login URLs to the login host, but must not move My Info or policy pages there.

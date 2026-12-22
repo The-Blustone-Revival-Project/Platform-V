@@ -60,11 +60,16 @@ func playerRuntime(log *slog.Logger, store *storage.SQLite, account accounts.Ser
 	if e != nil || strings.TrimSpace(string(secret)) == "" || !registry.ValidDiscordID(os.Getenv("DISCORD_CLIENT_ID")) {
 		return nil, nil, bad
 	}
-	redirect := env("DISCORD_REDIRECT_URI", origin+"/oauth/discord/callback")
-	if redirect != origin+"/oauth/discord/callback" {
+	loginOrigin := strings.TrimSuffix(env("LOGIN_PUBLIC_URL", origin), "/")
+	lu, err := url.Parse(loginOrigin)
+	if err != nil || lu.Scheme != "https" || lu.Host == "" || lu.Path != "" || lu.RawQuery != "" || lu.Fragment != "" || lu.User != nil {
 		return nil, nil, bad
 	}
-	service := &player.Service{Store: store, Accounts: account, Registry: reg, PublicURL: origin, SupportContact: contact, PhotoDir: dir, AppCode: app, Retention: retention}
+	redirect := env("DISCORD_REDIRECT_URI", loginOrigin+"/oauth/discord/callback")
+	if redirect != loginOrigin+"/oauth/discord/callback" {
+		return nil, nil, bad
+	}
+	service := &player.Service{Store: store, Accounts: account, Registry: reg, PublicURL: origin, LoginURL: loginOrigin, SupportContact: contact, PhotoDir: dir, AppCode: app, Retention: retention}
 	if path := os.Getenv("SERVICE_MESSAGES_CONFIG_FILE"); path != "" {
 		raw, err := os.ReadFile(path)
 		if err != nil {

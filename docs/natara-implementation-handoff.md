@@ -181,3 +181,35 @@ review of uncovered group/subscriber copies remains necessary. Do not promise
 exact-time permanent erasure or automatic mailbox export alerts. No Purview policy
 or Outlook integration was deployed by this project. PV, Chat and backup retention
 remain separate.
+
+
+## Terms and privacy links
+
+Use GET `/internal/natara/v1/policies/terms?language=en` and GET
+`/internal/natara/v1/policies/privacy?language=en` with the existing mTLS bridge.
+Both accept `manage` or `catalog` service scope and need no Discord actor/header.
+Read the page link from `data.url` (`body.data.url` with natara-client) and show it
+as a Discord link/button. Pass the user's preferred supported language; returned
+`data.language` is the selected locale, with English fallback for unknown values.
+The links come from the same reloadable discovery configuration as the native app,
+even during maintenance. On 503 `policy_unavailable`, explain that the policy link
+is currently unavailable; do not invent a URL or present a repository template as
+an operator's published policy. These APIs do not record acceptance. Full response,
+query and error behavior: [policy page links](natara-api.md#policy-page-links).
+
+
+## Account sign-in link
+
+Replace Chat's hardcoded `DEFAULT_ACCOUNT_LINK_URL`/deployment URL selection with
+GET `/internal/natara/v1/account/login-url?language=en` through the existing mTLS
+bridge (`manage` or `catalog`, no Discord actor required). Pass the user's preferred
+supported language and use `body.data.url` from natara-client's response for the
+sign-in link/button. It returns the operator-configured standalone sign-in page,
+not an authenticated URL or one-use linking ticket. Existing guests must still
+start linking from authenticated My Info in the game.
+
+On 503 `login_url_unavailable`, explain that sign-in is temporarily unavailable;
+do not fall back to the original hardcoded production domain, which could belong
+to another operator. Do not synthesize native `param_format` parameters or an OAuth
+authorization URL. The link is resolved from current discovery configuration on
+every request and works during maintenance. See [full contract](natara-api.md#account-sign-in-page-link).

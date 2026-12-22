@@ -102,7 +102,7 @@ func (p Public) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if p.Log != nil {
 			route := "unmatched"
 			switch r.URL.Path {
-			case "/web/login", "/web/account", "/oauth/discord/start", "/oauth/discord/callback", "/web-api/me", "/web-api/complete", "/web-api/link", "/web-api/delete", "/web-api/export", "/web-api/export/redeem", "/web-api/logout", "/web-api/support", "/exports/signing-key", "/support":
+			case "/web/login", "/web/account", "/web/return", "/oauth/discord/start", "/oauth/discord/callback", "/web-api/me", "/web-api/complete", "/web-api/link", "/web-api/delete", "/web-api/export", "/web-api/export/redeem", "/web-api/logout", "/web-api/support", "/exports/signing-key", "/support":
 				route = r.URL.Path
 			}
 			if strings.HasPrefix(r.URL.Path, "/profiles/") {
@@ -114,6 +114,9 @@ func (p Public) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
+	if strings.HasPrefix(r.URL.Path, "/web/") || strings.HasPrefix(r.URL.Path, "/web-api/") || strings.HasPrefix(r.URL.Path, "/oauth/") {
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	}
 	if strings.HasPrefix(r.URL.Path, "/web-api/") {
 		p.browserAPI(w, r)
 		return
@@ -135,10 +138,20 @@ func (p Public) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "application/x-pem-file")
 		_, _ = w.Write(p.Service.ExportSigner.PublicPEM())
+	case "/web/return":
+		p.returnAccount(w, r)
 	case "/support":
-		http.Redirect(w, r, webpages.Page(r.URL.Query().Get("lang"), "support"), http.StatusSeeOther)
+		target := webpages.Page(r.URL.Query().Get("lang"), "support")
+		if p.browserOrigin(r) != p.Service.PublicURL {
+			target = p.Service.PublicURL + target
+		}
+		http.Redirect(w, r, target, http.StatusSeeOther)
 	case "/web/login":
-		http.Redirect(w, r, webpages.Page(r.URL.Query().Get("lang"), "login"), http.StatusSeeOther)
+		target := webpages.Page(r.URL.Query().Get("lang"), "login")
+		if p.Service.loginOrigin() != p.Service.PublicURL {
+			target = p.Service.loginOrigin() + target
+		}
+		http.Redirect(w, r, target, http.StatusSeeOther)
 	case "/web/account":
 		p.openAccount(w, r)
 	case "/oauth/discord/start":
@@ -163,6 +176,10 @@ func webFailure(w http.ResponseWriter, r *http.Request, reason string, locale ..
 }
 
 func (p Public) start(w http.ResponseWriter, r *http.Request) {
+	if p.Service.loginOrigin() != p.Service.PublicURL && p.browserOrigin(r) != p.Service.loginOrigin() {
+		http.Redirect(w, r, p.Service.loginOrigin()+r.URL.RequestURI(), http.StatusSeeOther)
+		return
+	}
 	p.beginOAuth(w, r, Attempt{Locale: webpages.Locale(r.URL.Query().Get("lang"))})
 }
 func (p Public) beginOAuth(w http.ResponseWriter, r *http.Request, initial Attempt) {
@@ -202,6 +219,7 @@ func (p Public) beginOAuth(w http.ResponseWriter, r *http.Request, initial Attem
 			}
 			a.LinkPVID = ticket.LinkPVID
 			a.LinkEpoch = ticket.LinkEpoch
+			a.ReturnBrowser = ticket.ReturnBrowser
 			a.Locale = webpages.Locale(ticket.Locale)
 			delete(st.Attempts, "link:"+digest(link))
 		}
@@ -216,6 +234,10 @@ func (p Public) beginOAuth(w http.ResponseWriter, r *http.Request, initial Attem
 	http.Redirect(w, r, p.Discord.Authorization(state, digest(verifier)), http.StatusFound)
 }
 func (p Public) callback(w http.ResponseWriter, r *http.Request) {
+	if p.Service.loginOrigin() != p.Service.PublicURL && p.browserOrigin(r) != p.Service.loginOrigin() {
+		webFailure(w, r, "unavailable")
+		return
+	}
 	observability.Operation(r.Context(), "discord_login")
 	state := r.URL.Query().Get("state")
 	cookie, e := r.Cookie("pv_oauth_" + digest(state)[:16])
@@ -269,6 +291,10 @@ func (p Public) callback(w http.ResponseWriter, r *http.Request) {
 	// out using its existing My Info action instead of retaining stale vs_token.
 	if a.LinkPVID != 0 {
 		payload = map[string]any{"result_code": 1, "action_type": 7, "ret_data": map[string]any{}}
+	}
+	if a.LinkPVID != 0 && p.Service.loginOrigin() != p.Service.PublicURL {
+		p.finishLinkedHandoff(w, r, a, identity.PVID, payload)
+		return
 	}
 	if e = p.newBrowserSession(w, r, identity.PVID, payload, a.Locale); e != nil {
 		webFailure(w, r, "unavailable", a.Locale)

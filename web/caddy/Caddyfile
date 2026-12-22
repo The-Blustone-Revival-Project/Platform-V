@@ -29,6 +29,10 @@
 		Permissions-Policy "camera=(), microphone=(), geolocation=()"
 		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
 	}
+	# Let crawlers read noindex rather than blocking these URLs in robots.txt.
+	# Match account pages explicitly so a future public homepage can be indexed.
+	@account_pages path / /index.html /login.html /account.html /complete.html /export.html /en/login.html /en/account.html /en/complete.html /en/export.html /ko/login.html /ko/account.html /ko/complete.html /ko/export.html /ja/login.html /ja/account.html /ja/complete.html /ja/export.html /zh-CN/login.html /zh-CN/account.html /zh-CN/complete.html /zh-CN/export.html /zh-TW/login.html /zh-TW/account.html /zh-TW/complete.html /zh-TW/export.html /web/* /web-api/* /oauth/*
+	header @account_pages X-Robots-Tag "noindex, nofollow"
 	# Shared deployment asset: available even if the account backend is down.
 	handle /profiles/default-v1.png {
 		header Cache-Control "public, max-age=86400"

@@ -104,12 +104,21 @@
     config=await response.json();
     if (config.apiBase!=='/web-api') throw new Error(m('routing_error'));
     const page=document.body.dataset.page;
+    // Optional account origin keeps My Info/support on a separate host from login.
+    if (config.accountOrigin && ['login','complete'].includes(page)) {
+      const account=new URL(config.accountOrigin);
+      if (account.protocol!=='https:' || account.username || account.password || account.pathname!=='/' || account.search || account.hash) throw new Error(m('routing_error'));
+      document.querySelectorAll('a[href]').forEach(a => {
+        const target=new URL(a.getAttribute('href'),location.href);
+        if (target.origin===location.origin && /\/(?:support|account)\.html$/.test(target.pathname)) a.href=account.origin+target.pathname;
+      });
+    }
     wire('discord-login',() => { location.assign('/oauth/discord/start?lang='+encodeURIComponent(locale)); });
     if (page==='account') {
       await loadMe(); showAccount();
       wire('link-discord',async () => {
         const result=await api('/link',{}); const next=new URL(result.authorize_url,location.origin);
-        if (next.origin!==location.origin) throw new Error(m('authorization_error'));
+        if (next.origin!==(result.authorize_origin || location.origin) || next.protocol!=='https:' && next.origin!==location.origin) throw new Error(m('authorization_error'));
         location.assign(next.href);
       });
       wire('prepare-export',async () => {

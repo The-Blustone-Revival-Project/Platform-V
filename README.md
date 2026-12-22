@@ -149,3 +149,5 @@ images. Maintenance artwork provenance and licensing are recorded in
 their upstream licenses, as described in [analytics](docs/analytics.md).
 
 Maintenance pages support both site-root and nested-prefix static hosting. Their animation keeps persistent image layers instead of repeatedly changing image URLs. Run `npm --prefix web run test:maintenance` to check page paths, locale navigation and cache-eviction resilience. Production-specific configuration, custom artwork and operator records are maintained separately from this public application repository.
+
+Browser hosting can optionally separate authentication with `LOGIN_PUBLIC_URL` (defaults to `PLAYER_PUBLIC_URL`). Discord sign-in and guest-link OAuth use that origin; My Info, exports and support remain on `PLAYER_PUBLIC_URL`. See [split browser origins](docs/web-hosting.md#separate-login-and-account-origins).

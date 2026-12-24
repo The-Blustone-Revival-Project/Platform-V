@@ -213,3 +213,13 @@ do not fall back to the original hardcoded production domain, which could belong
 to another operator. Do not synthesize native `param_format` parameters or an OAuth
 authorization URL. The link is resolved from current discovery configuration on
 every request and works during maintenance. See [full contract](natara-api.md#account-sign-in-page-link).
+
+
+## Operator agreement acceptance
+
+See [operator agreement workflow](operator-agreement.md). Natara retrieves the
+versioned agreement at `GET /internal/natara/v1/operator-agreement` and records
+explicit current-owner acceptance per server using
+`PUT /internal/natara/v1/servers/{id}/operator-agreement`. PV enforces this before
+online eligibility; existing worlds are not grandfathered. Full settings updates
+must preserve `operator_agreement`. Bot UI and production rollout are separate.

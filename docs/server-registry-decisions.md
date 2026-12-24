@@ -80,3 +80,13 @@ Observed client state values are 1 Normal, 2 Normal with New badge, 3 Crowded, 4
 | Client-safe account errors | Complete error-specific login and guest-registration response structures and native failure tests. Some callbacks parse data before success checking, so a universal null-data response is not established as safe. |
 
 These items remain open work. They are not waived, completed, or prerequisites for recording the server-registry model.
+
+
+## Operator agreement acceptance
+
+See [operator agreement workflow](operator-agreement.md). Natara retrieves the
+versioned agreement at `GET /internal/natara/v1/operator-agreement` and records
+explicit current-owner acceptance per server using
+`PUT /internal/natara/v1/servers/{id}/operator-agreement`. PV enforces this before
+online eligibility; existing worlds are not grandfathered. Full settings updates
+must preserve `operator_agreement`. Bot UI and production rollout are separate.

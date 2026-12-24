@@ -17,7 +17,8 @@ from markdown_it import MarkdownIt
 
 ROOT = Path(__file__).resolve().parent.parent
 PAGES = (('TERMS.template.md', 'terms.html', 'Terms of Service'),
-         ('PRIVACY.template.md', 'privacy.html', 'Privacy Policy'))
+         ('PRIVACY.template.md', 'privacy.html', 'Privacy Policy'),
+         ('OPERATOR-AGREEMENT.template.md', 'operator-agreement.html', 'Game Server Operator Agreement'))
 LOCALES = {'en': 'English', 'ko': '한국어', 'ja': '日本語',
            'zh-CN': '简体中文', 'zh-TW': '繁體中文'}
 
@@ -26,6 +27,8 @@ def render_documents(source, output, edition, locale=None):
     output.mkdir(parents=True, exist_ok=True)
     parser = MarkdownIt('commonmark', {'html': False}).enable('table')
     for name, filename, title in PAGES:
+        if not (source / name).is_file():
+            continue  # Operator agreement is optional for existing policy editions.
         requested = locale or 'en'
         translated = source / requested / name
         # A locale has its own static page even before translation. Keep the
@@ -54,7 +57,7 @@ def render_documents(source, output, edition, locale=None):
                          lambda m: '<mark class="placeholder">' + m.group() + '</mark>', content)
         label = 'Service policies' if edition == 'template' else 'Blustone Revival policy review'
         brand = 'BLUSTONE' if edition == 'template' else 'BLUSTONE REVIVAL'
-        warning = 'Review draft — not published and not in force.'
+        warning = 'Review draft — not in force.'
         other = 'privacy.html' if filename == 'terms.html' else 'terms.html'
         other_title = 'Privacy Policy' if filename == 'terms.html' else 'Terms of Service'
         assets = '../' if locale else ''
@@ -67,6 +70,7 @@ def render_documents(source, output, edition, locale=None):
                     if requested != 'en' and not localized else
                     ('English review edition.' if language == 'en' else
                      'Localized review edition.'))
+        agreement_nav = '<a href="operator-agreement.html">Operators</a>' if (source / 'OPERATOR-AGREEMENT.template.md').is_file() else ''
         document = f'''<!doctype html>
 <!-- Policy text: CC-BY-SA-4.0; page layout/styles: GPL-3.0-only. -->
 <html lang="{language}" data-requested-locale="{requested}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -75,7 +79,7 @@ def render_documents(source, output, edition, locale=None):
 <link rel="icon" href="{assets}blustone-icon.png" type="image/png"><link rel="stylesheet" href="{assets}policy.css"></head>
 <body><a class="skip" href="#document">Skip to document</a><div class="page">
 <header class="masthead"><a class="brand" href="terms.html"><img src="{assets}blustone-icon.png" width="42" height="42" alt=""><span>{brand}<small>POLICIES &amp; PLAYER INFORMATION</small></span></a>
-<nav aria-label="Policy documents"><a href="terms.html" {'aria-current="page"' if filename == 'terms.html' else ''}>Terms</a><a href="privacy.html" {'aria-current="page"' if filename == 'privacy.html' else ''}>Privacy</a></nav></header>
+<nav aria-label="Policy documents"><a href="terms.html" {'aria-current="page"' if filename == 'terms.html' else ''}>Terms</a><a href="privacy.html" {'aria-current="page"' if filename == 'privacy.html' else ''}>Privacy</a>{agreement_nav}</nav></header>
 <nav class="policy-languages" aria-label="Policy language">{' '.join(language_links)}</nav>
 <main><section class="heading"><p class="eyebrow">{label}</p><h1>{title}<span>.</span></h1>
 <p class="lead">{'The ground rules for a shared adventure.' if filename == 'terms.html' else 'What we collect, why we use it, and your choices.'}</p>
@@ -96,7 +100,7 @@ def render(source, output, edition):
     shutil.copyfile(ROOT / 'tools/policy-pages.css', output / 'policy.css')
     shutil.copyfile(ROOT / 'web/site/site-assets/blustone-icon.png', output / 'blustone-icon.png')
     shutil.copyfile(ROOT / 'docs/policies/LICENSE.txt', output / 'LICENSE.txt')
-    print('Rendered both policy pages:', output)
+    print('Rendered policy pages:', output)
 
 
 if __name__ == '__main__':

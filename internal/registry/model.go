@@ -90,9 +90,21 @@ type ContactRecord struct {
 	DiscordID string    `json:"discord_user_id"`
 	At        time.Time `json:"at"`
 }
+type OperatorAgreement struct {
+	URL     string `json:"url"`
+	Version string `json:"version"`
+	SHA256  string `json:"sha256"`
+}
+type AgreementAcceptance struct {
+	OperatorAgreement
+	Owner      string    `json:"owner_discord_id"`
+	AcceptedAt time.Time `json:"accepted_at"`
+}
+
 type Server struct {
-	ID    int32  `json:"id"`
-	Owner string `json:"owner_discord_id"`
+	AgreementAcceptance *AgreementAcceptance `json:"agreement_acceptance"`
+	ID                  int32                `json:"id"`
+	Owner               string               `json:"owner_discord_id"`
 	Fields
 	MaintenanceStartsAt *time.Time      `json:"maintenance_starts_at"`
 	Crowded             bool            `json:"crowded"`
@@ -159,12 +171,13 @@ type HealthPolicy struct {
 	RecoveryThreshold int `json:"recovery_threshold"`
 }
 type Settings struct {
-	LanguageOrder []string           `json:"language_order"`
-	ServerOrder   map[string][]int32 `json:"server_order"`
-	Preferred     map[string]int32   `json:"preferred_servers"`
-	Fallback      *int32             `json:"fallback_server_id"`
-	DefaultNewTTL *int64             `json:"default_new_ttl_seconds"`
-	Health        HealthPolicy       `json:"health"`
+	OperatorAgreement *OperatorAgreement `json:"operator_agreement"`
+	LanguageOrder     []string           `json:"language_order"`
+	ServerOrder       map[string][]int32 `json:"server_order"`
+	Preferred         map[string]int32   `json:"preferred_servers"`
+	Fallback          *int32             `json:"fallback_server_id"`
+	DefaultNewTTL     *int64             `json:"default_new_ttl_seconds"`
+	Health            HealthPolicy       `json:"health"`
 }
 type State struct {
 	Revision         uint64            `json:"revision"`
@@ -227,6 +240,9 @@ func (f Fields) validate(policy *ProbePolicy) error {
 	return nil
 }
 func validateSettings(st State, s Settings) error {
+	if s.OperatorAgreement != nil && !s.OperatorAgreement.valid() {
+		return fail(422, "invalid_operator_agreement", "Use an HTTPS URL, a version, and lowercase SHA-256")
+	}
 	if s.LanguageOrder == nil || s.ServerOrder == nil || s.Preferred == nil {
 		return fail(422, "invalid_settings", "Language order and both mapping objects are required")
 	}

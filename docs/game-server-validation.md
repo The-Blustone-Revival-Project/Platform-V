@@ -19,6 +19,7 @@ The relevant PV settings are:
 | `NATARA_TLS_CERT_FILE`, `NATARA_TLS_KEY_FILE` | PV's server certificate and key; default to `TLS_CERT_FILE`/`TLS_KEY_FILE`. The certificate must cover the hostname used by games. |
 | `NATARA_CLIENT_CA_FILE` | PEM CA bundle that PV trusts for incoming client certificates. |
 | `NATARA_IDENTITIES_FILE` | Exact verified certificate URI SANs and permitted service scopes. |
+| `GAME_VALIDATOR_IDENTITIES_FILE` | Exact game URI SAN bindings to server IDs and accepting owner IDs; absent/empty denies every game validator. |
 
 Issue a **separate client identity for each game service/partner**, for example `spiffe://blustone.local/game/classic`. Add only its required scope while retaining existing entries:
 
@@ -30,7 +31,51 @@ Issue a **separate client identity for each game service/partner**, for example 
 }
 ```
 
-`validate` permits this credential check; it grants no management or catalog access. `manage`/`catalog` do not implicitly grant validation. No game identity is authorized in the default file. Restart PV after editing the CA bundle, server certificate or identity file; these are startup-loaded settings.
+`validate` is necessary but does not activate a game identity by itself. It grants
+no management or catalog access. `manage`/`catalog` do not implicitly grant
+validation. No game identity is authorized in the default files. Restart PV after
+editing the CA bundle, server certificate or either identity file; these are
+startup-loaded settings. Agreement acceptance is checked live without a restart.
+
+The separate operator-controlled binding file contains, for example:
+
+```json
+{
+  "spiffe://blustone.local/game/classic": {
+    "server_id": 4,
+    "owner_discord_id": "123456789012345678"
+  }
+}
+```
+
+Use the actual numeric registry ID and canonical Discord owner ID. Each identity
+must have only the `validate` scope, not additional administrative scopes. Natara
+cannot provision these bindings or approve its own certificate access. See the
+[operator agreement workflow](operator-agreement.md) for the acceptance API.
+
+Before activation, the platform operator checks the partner arrangements, issues
+a distinct identity and provisions its binding. Even if provisioned early, the
+certificate cannot establish mTLS until that server's current owner accepts the
+current agreement. Every validation request checks again, including requests on
+existing keep-alive connections. Missing configuration, a registry outage, an
+unaccepted/changed agreement, a disabled/erased server, revoked owner role or
+pending owner deletion fails closed. Probe failures and scheduled maintenance do
+not deactivate this certificate, so transient health incidents do not revoke
+credential checks for an ongoing game.
+
+On ownership transfer, revoke the former identity and issue a fresh key and URI
+for the new owner. Do not repoint the old owner's URI to the new owner in the
+binding file. The pinned owner prevents the former owner's certificate reviving
+when the new owner accepts. Routine certificate renewal for the same owner may
+retain its authorized URI. An unbound or ambiguously identified certificate is
+never accepted merely because its CA is trusted.
+
+New connections fail at TLS when the game identity is inactive; an already-open
+connection receives HTTP 403 `validator_inactive` on its next validation request.
+A registry failure on an existing connection returns HTTP 503 without checking
+the supplied player credentials or returning profile information. Do not treat
+these failures as an invalid player password; stop protected operations and ask
+the PV operator to resolve service authorization.
 
 Use direct private connectivity or TLS passthrough to PV. An HTTP reverse proxy that terminates the game's TLS and forwards certificate headers does not preserve the authenticated client identity this handler checks. Never publish the decoded account backend or management API as unauthenticated public HTTP.
 

@@ -34,7 +34,7 @@ func TestValidationIncludesDisplayIdentityAndRequiresOwnScope(t *testing.T) {
 		st.Links["2001"] = identity
 		return nil
 	})
-	h := Validator{Service: s, Identities: registry.Identities{"spiffe://blustone.local/game/classic": {"validate"}, "spiffe://blustone.local/natara": {"manage"}}}
+	h := configureTestValidator(t, s, true)
 	body, _ := json.Marshal(map[string]any{"pvid": v.PVID, "otp": login.OTP})
 	request := trustedRequest("POST", "unused", string(body), "2001")
 	request.URL.Path = "/internal/accounts/v1/validate"

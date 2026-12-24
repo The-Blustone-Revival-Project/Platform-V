@@ -91,7 +91,7 @@ func (s *Service) Create(ctx context.Context, c Command, f Fields) (Reply, error
 		st.NextID++
 		v.ContactHistory = []ContactRecord{{v.Owner, c.Now}}
 		st.Servers[v.ID] = v
-		return View(v, c.Now), nil
+		return agreementView(*st, v, c.Now), nil
 	})
 }
 func (s *Service) Update(ctx context.Context, c Command, id int32, p Patch) (Reply, error) {
@@ -117,7 +117,7 @@ func (s *Service) Update(ctx context.Context, c Command, id int32, p Patch) (Rep
 		v.UpdatedAt = c.Now
 		st.Servers[id] = v
 		cleanOrder(st)
-		return View(v, c.Now), nil
+		return agreementView(*st, v, c.Now), nil
 	})
 }
 func (s *Service) disable(ctx context.Context, c Command, id int32) (Reply, error) {
@@ -153,11 +153,14 @@ func (s *Service) Transfer(ctx context.Context, c Command, id int32, owner strin
 		if !ValidDiscordID(owner) || (st.Roles[owner] != ServerOwner && st.Roles[owner] != PVOwner) {
 			return nil, fail(422, "invalid_owner", "Recipient must have a Server Owner or PV Owner role")
 		}
+		if v.Owner != owner {
+			v.AgreementAcceptance = nil
+		}
 		v.Owner = owner
 		v.ContactHistory = append(v.ContactHistory, ContactRecord{v.Owner, c.Now})
 		v.UpdatedAt = c.Now
 		st.Servers[id] = v
-		return View(v, c.Now), nil
+		return agreementView(*st, v, c.Now), nil
 	})
 }
 func (s *Service) Role(ctx context.Context, c Command, id, role string) (Reply, error) {
@@ -221,7 +224,7 @@ func (s *Service) Maintenance(ctx context.Context, c Command, id int32, startsAt
 		}
 		v.UpdatedAt = c.Now
 		st.Servers[id] = v
-		return View(v, c.Now), nil
+		return agreementView(*st, v, c.Now), nil
 	})
 }
 func (s *Service) Crowded(ctx context.Context, c Command, id int32, enabled bool) (Reply, error) {
@@ -236,7 +239,7 @@ func (s *Service) Crowded(ctx context.Context, c Command, id int32, enabled bool
 		v.Crowded = enabled
 		v.UpdatedAt = c.Now
 		st.Servers[id] = v
-		return View(v, c.Now), nil
+		return agreementView(*st, v, c.Now), nil
 	})
 }
 
@@ -284,7 +287,7 @@ func (s *Service) GrantNew(ctx context.Context, c Command, id int32, grant NewGr
 		v.NewExpiresAt = expiry
 		v.UpdatedAt = c.Now
 		st.Servers[id] = v
-		return View(v, c.Now), nil
+		return agreementView(*st, v, c.Now), nil
 	})
 }
 
@@ -351,7 +354,7 @@ func project(st State, lang string, now time.Time) (Catalog, error) {
 				continue
 			}
 			seen[id] = true
-			result.Rows = append(result.Rows, CatalogRow{id, v.ClientState(now)})
+			result.Rows = append(result.Rows, CatalogRow{id, agreementClientState(st, v, now)})
 			// Localize to the requesting client. If unavailable, provide a name in
 			// its language slot using this world's first declared localization.
 			nameLang := lang
@@ -424,7 +427,7 @@ func (s *Service) Resolve(ctx context.Context, id int32) (Server, bool, error) {
 			return v, false, nil
 		}
 	}
-	return v, ok && !v.Disabled && v.ClientState(s.now()) != 5, nil
+	return v, ok && !v.Disabled && agreementClientState(st, v, s.now()) != 5, nil
 }
 
 // HealthResult is only accepted for the exact configuration that was probed.
@@ -475,6 +478,6 @@ func (s *Service) SetDisabled(ctx context.Context, c Command, id int32, disabled
 		v.Health = resetHealth(v.Health)
 		v.UpdatedAt = c.Now
 		st.Servers[id] = v
-		return View(v, c.Now), nil
+		return agreementView(*st, v, c.Now), nil
 	})
 }

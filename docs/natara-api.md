@@ -408,3 +408,23 @@ This read is available during platform maintenance and returns `Cache-Control:
 no-store`, without registry revision/ETag. Missing/unreadable/invalid configuration
 or a missing `email_login` entry returns 503 `login_url_unavailable`. There is no
 guessed or hardcoded-domain fallback; 400, 403 and 405 follow the policy-link API.
+
+
+## Operator agreement acceptance
+
+See [operator agreement workflow](operator-agreement.md). Natara retrieves the
+versioned agreement at `GET /internal/natara/v1/operator-agreement` and records
+explicit current-owner acceptance per server using
+`PUT /internal/natara/v1/servers/{id}/operator-agreement`. PV enforces this before
+online eligibility; existing worlds are not grandfathered. Full settings updates
+must preserve `operator_agreement`. Bot UI and production rollout are separate.
+
+
+### Least-privilege provisioning
+
+Volunteer membership grants no service access. Authorize individuals only as
+needed for their assigned duties and responsibilities. Keep developer, game
+operator, platform administrator and bot service permissions distinct. A game
+validation identity has only `validate` scope and a pinned server/owner binding;
+Natara cannot provision certificates or bypass agreement activation. See
+[game credential provisioning](game-server-validation.md).

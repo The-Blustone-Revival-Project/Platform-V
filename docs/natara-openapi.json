@@ -3635,7 +3635,7 @@
     "/internal/accounts/v1/validate": {
       "post": {
         "summary": "Validate PVID/OTP and return player display metadata",
-        "description": "Private mTLS identity with validate scope only; manage/catalog scope alone grants no access. No Discord actor header. Do not cache successes across revocation.",
+        "description": "Private mTLS game identity with validate scope and operator-provisioned server/owner binding. Current owner must have accepted the current agreement. Checked at TLS establishment and every request, including keep-alive. No Discord actor header. Do not cache successful validations.",
         "security": [
           {
             "mutualTLS": []
@@ -3725,7 +3725,7 @@
             }
           },
           "403": {
-            "description": "Certificate lacks validate scope."
+            "description": "validation_scope_required or validator_inactive: service identity has no current authorization. New inactive connections are refused during TLS; existing connections receive HTTP 403. No player metadata returned."
           },
           "400": {
             "description": "Invalid request JSON."
@@ -4302,6 +4302,348 @@
           }
         }
       }
+    },
+    "/internal/natara/v1/servers/{id}/operator-agreement": {
+      "put": {
+        "summary": "Current owner explicitly accepts the current operator agreement",
+        "operationId": "put_servers_id_operator-agreement",
+        "description": "Requires manage certificate scope and an authorized Discord actor. Mutations require revision and durable operation ID.",
+        "security": [
+          {
+            "mutualTLS": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Discord-User-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$",
+              "description": "Canonical uint64 Discord snowflake; never convert to a JavaScript number."
+            },
+            "description": "Actor asserted by trusted Natara from the authenticated Discord interaction."
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\"[1-9][0-9]*\"$"
+            },
+            "description": "Quoted configuration revision from a preceding read."
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+            },
+            "description": "Stable per-mutation operation ID; preserve exact JSON bytes on retries. Receipts retained seven days."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; data and configuration revision. A mutation replay returns its original snapshot.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Quoted configuration revision."
+              },
+              "Idempotency-Replayed": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "true"
+                  ]
+                },
+                "description": "Present on a cached mutation reply."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ServerView"
+                    },
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "revision"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid JSON/header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Service/actor forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Policy or idempotency conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Revision conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "If-Match required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "string"
+                  },
+                  "sha256": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "accepted": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "version",
+                  "sha256",
+                  "accepted"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/natara/v1/operator-agreement": {
+      "get": {
+        "summary": "Read the configured operator agreement link, version and digest",
+        "operationId": "get_operator-agreement",
+        "description": "Requires manage or catalog certificate scope. No actor or query parameters. Returns 503 operator_agreement_unavailable until configured.",
+        "security": [
+          {
+            "mutualTLS": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success; data and configuration revision. A mutation replay returns its original snapshot.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Quoted configuration revision."
+              },
+              "Idempotency-Replayed": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "true"
+                  ]
+                },
+                "description": "Present on a cached mutation reply."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/OperatorAgreement"
+                    },
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "revision"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid JSON/header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Service/actor forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Policy or idempotency conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4613,6 +4955,16 @@
               ],
               "additionalProperties": false
             }
+          },
+          "agreement_acceptance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgreementAcceptance"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -4631,7 +4983,8 @@
           "health",
           "created_at",
           "updated_at",
-          "disabled"
+          "disabled",
+          "agreement_acceptance"
         ],
         "additionalProperties": false
       },
@@ -4653,12 +5006,17 @@
           "manual_maintenance_active": {
             "type": "boolean",
             "readOnly": true
+          },
+          "operator_agreement_accepted": {
+            "type": "boolean",
+            "readOnly": true
           }
         },
         "required": [
           "server",
           "client_state",
-          "manual_maintenance_active"
+          "manual_maintenance_active",
+          "operator_agreement_accepted"
         ],
         "additionalProperties": false
       },
@@ -4873,6 +5231,16 @@
           },
           "health": {
             "$ref": "#/components/schemas/HealthPolicy"
+          },
+          "operator_agreement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OperatorAgreement"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -4881,7 +5249,8 @@
           "preferred_servers",
           "fallback_server_id",
           "default_new_ttl_seconds",
-          "health"
+          "health",
+          "operator_agreement"
         ],
         "additionalProperties": false
       },
@@ -5429,6 +5798,69 @@
           "expires_at",
           "lease_until",
           "lease_token"
+        ],
+        "additionalProperties": false
+      },
+      "OperatorAgreement": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048,
+            "description": "HTTPS URL without userinfo, query or fragment."
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        },
+        "required": [
+          "url",
+          "version",
+          "sha256"
+        ],
+        "additionalProperties": false
+      },
+      "AgreementAcceptance": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048,
+            "description": "HTTPS URL without userinfo, query or fragment."
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "owner_discord_id": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]*$",
+            "description": "Canonical uint64 Discord snowflake; never convert to a JavaScript number."
+          },
+          "accepted_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "url",
+          "version",
+          "sha256",
+          "owner_discord_id",
+          "accepted_at"
         ],
         "additionalProperties": false
       }

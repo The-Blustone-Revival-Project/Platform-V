@@ -64,11 +64,21 @@ func (s *Service) Validate(ctx context.Context, id uint32, otp string) (Validati
 type Validator struct {
 	Service    *Service
 	Identities registry.Identities
+	Bindings   ValidatorBindings
 }
 
 func (h Validator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !h.Identities.Allows(r.TLS, "validate") {
 		send(w, 403, map[string]string{"error": "validation_scope_required"})
+		return
+	}
+	if err := h.Authorize(r.Context(), r.TLS); err != nil {
+		var fault *registry.Fault
+		if errors.Is(err, errValidatorInactive) || (errors.As(err, &fault) && fault.Status == 403) {
+			send(w, 403, map[string]string{"error": "validator_inactive"})
+		} else {
+			send(w, 503, map[string]string{"error": "service_unavailable"})
+		}
 		return
 	}
 	if r.Method != "POST" {

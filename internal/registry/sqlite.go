@@ -132,7 +132,7 @@ func (s *SQLite) Change(ctx context.Context, c Command, change func(*State) (any
 			return result, e
 		}
 	}
-	if strings.HasPrefix(c.Action, "server.") && c.Action != "server.create" && st.Roles[c.Actor] != PVOwner {
+	if strings.HasPrefix(c.Action, "server.") && c.Action != "server.create" && (st.Roles[c.Actor] != PVOwner || c.Action == "server.agreement.accept") {
 		id, e := strconv.ParseInt(c.Target, 10, 32)
 		v, ok := st.Servers[int32(id)]
 		if e != nil || !ok || v.Owner != c.Actor {

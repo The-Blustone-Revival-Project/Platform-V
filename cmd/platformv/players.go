@@ -8,6 +8,7 @@ import (
 	"blustone-platformv/internal/player"
 	"blustone-platformv/internal/registry"
 	"blustone-platformv/internal/storage"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -150,7 +151,30 @@ func playerRuntime(log *slog.Logger, store *storage.SQLite, account accounts.Ser
 		return nil, nil, bad
 	}
 	h.Players = player.Handler{Service: service, Identities: identities, PhotoClient: client, Log: log}
-	h.Validation = player.Validator{Service: service, Identities: identities}
+	// A trusted CA and validate scope are necessary, but never activate a game
+	// identity on their own. Pin it to the current accepting server owner.
+	bindings := player.ValidatorBindings{}
+	if path := os.Getenv("GAME_VALIDATOR_IDENTITIES_FILE"); path != "" {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return nil, nil, bad
+		}
+		bindings, err = player.ParseValidatorBindings(raw, identities)
+		if err != nil {
+			return nil, nil, bad
+		}
+	}
+	validator := player.Validator{Service: service, Identities: identities, Bindings: bindings}
+	h.Validation = validator
+	previousVerify := management.TLSConfig.VerifyConnection
+	management.TLSConfig.VerifyConnection = func(state tls.ConnectionState) error {
+		if previousVerify != nil {
+			if err := previousVerify(state); err != nil {
+				return err
+			}
+		}
+		return validator.VerifyConnection(state)
+	}
 	h.Notifications = player.NotificationHandler{Service: service, Identities: identities, Log: log}
 	h.ServiceMessages = player.ServiceMessageHandler{Service: service, Log: log}
 	h.ServiceMessageAdmin = player.ServiceMessageAdminHandler{Service: service, Identities: identities}

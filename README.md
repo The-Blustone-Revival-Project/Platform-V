@@ -11,6 +11,7 @@ Implemented routes:
 | `POST /v2/account/Login` | Validates PVID and `vs_token`, rotates OTP, and returns the selected game server configuration. |
 | `POST /account/ConfirmNickname` | Validates PVID/OTP and atomically confirms a unique filtered nickname. |
 | `POST /account/Unregister` | With player services enabled, validates PVID/OTP and deletes the account through the durable privacy workflow. |
+| `POST /pv_tracker/MarkAP` | Compatibility acknowledgement; does not read or retain event payloads. |
 | `GET /healthz` | Process liveness. |
 | `GET /readyz` | SQLite availability. |
 
@@ -21,6 +22,8 @@ Discord and Natara player-account functions are implemented behind the optional 
 [Player self-service planning](docs/player-self-service-plan.md) records account ownership, lifecycle and PV-only data-request scope. Partner-server cooperation is deferred to a future authenticated API; no email subsystem is included.
 
 The approved [server registry and Natara management decisions](docs/server-registry-decisions.md) cover ownership, multilingual ordering, preferred servers, health checks and display status. Enable `compose.natara.yaml` alongside the base Compose file to use the durable registry and its separate mTLS listener. Without that opt-in, the account service retains startup-file routing. Do not expose the management listener through public transport.
+
+Registry-backed worlds also require [current-owner operator agreement acceptance](docs/operator-agreement.md) before going online. Configure the published agreement in platform settings and obtain explicit acceptance through Natara; missing configuration fails closed, including for existing worlds.
 
 When enabled, elevated Server Owners register/manage their own worlds; PV Owners control role elevation, reassignment, promotions and language policy. Manual maintenance uses a nullable start date/time: it can start immediately or be scheduled, and continues until cleared. Health checks automatically impose maintenance after configurable failures and never clear the manual start. New is never automatic on registration. The client catalog honors configured language grouping/order, deduplicates multilingual worlds, and keeps recommendation independent of display status.
 

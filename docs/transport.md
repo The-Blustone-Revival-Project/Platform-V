@@ -45,3 +45,24 @@ Platform-V implements `/launcher/GetBaseInfo` in a separate handler. Enable `DIS
 ## Private backend readiness probe
 
 Build `go build -o platformv-health ./cmd/platformv-health` for a small standalone probe, or use the repository Dockerfile with `COMMAND=platformv-health`. Configure `HEALTH_CERT_FILE`, `HEALTH_KEY_FILE` and `HEALTH_CA_FILE` with a dedicated trusted client identity. `HEALTH_URL` defaults to `https://accounts:8090/readyz`; override it for the actual private backend origin. The probe requires verified TLS 1.3 with the same hybrid group as the services, rejects redirects and exits nonzero on TLS/configuration/request failure or non-200 status. It prints no credentials or response bodies. This is a backend/database readiness check, not proof of game login or complete service availability. Do not expose decoded backend ports publicly to run it.
+
+
+## MarkAP compatibility without telemetry retention
+
+Route `POST /pv_tracker/MarkAP` to this backend with `protected: true`,
+`response: "envelope"`, and `replay_guard: false`. The Transport platform config
+now includes this explicit override. It returns logical success
+`{"result_code":1,"ret_data":{}}`; Transport applies the normal protected response
+framing. It is not a gameplay operation or a request for account credentials.
+
+The PV handler does not read or parse the AP form, invoke device observation,
+write account records, emit account-request payload logs, or retain event data.
+Transport still temporarily receives, verifies and decrypts the request to
+provide protocol compatibility. Replay protection is off so no tracker payload
+or response is retained in the replay ledger/cache. Generic operational metadata
+such as HTTP status, timing and service counters remains separate from telemetry
+content. Do not enable request-body logging in a proxy or analytics pipeline.
+
+This success response is our compatibility behavior, not a claim that the full
+original tracker response contract has been recovered. No public cloud routes
+or production services are changed by updating the portable configuration.

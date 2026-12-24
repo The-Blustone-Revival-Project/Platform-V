@@ -453,6 +453,7 @@ func TestScheduledMaintenanceBoundaryClearAndPersistence(t *testing.T) {
 	f := setup(t)
 	f.role("2002")
 	id := f.create("2002", fields(1, "en"))
+	f.acceptAgreement("2002", id, f.configureAgreement())
 	ctx := context.Background()
 	for i := 0; i < 2; i++ {
 		if e := f.service.HealthResult(ctx, id, f.state().Servers[id].Health.Generation, true, f.now); e != nil {

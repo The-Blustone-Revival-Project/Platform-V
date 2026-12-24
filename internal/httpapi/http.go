@@ -105,6 +105,19 @@ func accountFailureData(pvid uint64) map[string]any {
 }
 
 func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// Compatibility only. Transport verifies/decrypts the protected request; PV
+	// deliberately does not read, parse, log, aggregate or persist its AP payload.
+	// Keep this before account parsing, observation hooks and account request logs.
+	if r.URL.Path == "/pv_tracker/MarkAP" {
+		if r.Method != http.MethodPost {
+			w.Header().Set("Allow", "POST")
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		observability.Result(r.Context(), 1)
+		reply(w, 1, map[string]any{})
+		return
+	}
 	if r.URL.Path == "/healthz" || r.URL.Path == "/readyz" {
 		if r.Method != "GET" {
 			w.WriteHeader(405)

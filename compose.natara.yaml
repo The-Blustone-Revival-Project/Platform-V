@@ -5,6 +5,7 @@ services:
     environment:
       NATARA_LISTEN_ADDR: :8091
       NATARA_IDENTITIES_FILE: /config/natara-identities.json
+      GAME_VALIDATOR_IDENTITIES_FILE: /config/game-validator-identities.json
       NATARA_CLIENT_CA_FILE: /run/secrets/natara_ca
       PV_OWNER_DISCORD_IDS: ${PV_OWNER_DISCORD_IDS:-}
       REGISTRY_SQLITE_PATH: /data/registry.db
@@ -15,6 +16,7 @@ services:
       - natara_ca
     volumes:
       - ./config/natara-identities.json:/config/natara-identities.json:ro
+      - ./config/game-validator-identities.json:/config/game-validator-identities.json:ro
 secrets:
   natara_ca:
     file: ./.secrets/pki/ca.crt

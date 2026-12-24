@@ -122,6 +122,28 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		problem(w, fail(403, "untrusted_service", "A permitted mTLS service identity is required"))
 		return
 	}
+	if r.URL.Path == "/internal/natara/v1/operator-agreement" {
+		if r.Method != "GET" {
+			problem(w, fail(405, "method_not_allowed", "Use GET"))
+			return
+		}
+		if r.URL.RawQuery != "" {
+			problem(w, fail(400, "invalid_query", "Queries are not accepted"))
+			return
+		}
+		st, err := h.Service.Repo.Read(r.Context())
+		if err != nil {
+			problem(w, err)
+			return
+		}
+		if st.Settings.OperatorAgreement == nil || !st.Settings.OperatorAgreement.valid() {
+			problem(w, fail(503, "operator_agreement_unavailable", "Operator agreement is not configured"))
+			return
+		}
+		w.Header().Set("ETag", etag(st.Revision))
+		send(w, 200, map[string]any{"data": st.Settings.OperatorAgreement, "revision": st.Revision})
+		return
+	}
 	// Public page links are non-personal reads, like catalog. No Discord actor or
 	// platform role is needed, but a permitted mTLS service is still required.
 	if r.URL.Path == "/internal/natara/v1/policies/terms" || r.URL.Path == "/internal/natara/v1/policies/privacy" || r.URL.Path == "/internal/natara/v1/account/login-url" {
@@ -289,7 +311,7 @@ func (h Handler) get(w http.ResponseWriter, r *http.Request, path string) {
 		for _, serverID := range ids {
 			v := st.Servers[serverID]
 			if role == PVOwner || v.Owner == id {
-				rows = append(rows, View(v, h.Service.now()))
+				rows = append(rows, agreementView(st, v, h.Service.now()))
 			}
 		}
 		data = rows
@@ -304,7 +326,7 @@ func (h Handler) get(w http.ResponseWriter, r *http.Request, path string) {
 			problem(w, e)
 			return
 		}
-		data = View(v, h.Service.now())
+		data = agreementView(st, v, h.Service.now())
 	default:
 		problem(w, fail(404, "not_found", "Unknown management route"))
 		return
@@ -360,7 +382,7 @@ func (h Handler) mutate(r *http.Request, path string, body []byte, c *Command) (
 		}
 		var fields map[string]json.RawMessage
 		_ = json.Unmarshal(body, &fields)
-		for _, name := range []string{"language_order", "server_order", "preferred_servers", "fallback_server_id", "default_new_ttl_seconds", "health"} {
+		for _, name := range []string{"operator_agreement", "language_order", "server_order", "preferred_servers", "fallback_server_id", "default_new_ttl_seconds", "health"} {
 			if _, ok := fields[name]; !ok {
 				return empty, fail(422, "invalid_settings", "Send the full settings object, including explicit null fields")
 			}
@@ -407,6 +429,21 @@ func (h Handler) mutate(r *http.Request, path string, body []byte, c *Command) (
 			return h.Service.Update(r.Context(), *c, id, p)
 		}
 
+		if len(parts) == 2 && parts[1] == "operator-agreement" && r.Method == "PUT" {
+			var v struct {
+				Version  string `json:"version"`
+				SHA256   string `json:"sha256"`
+				Accepted bool   `json:"accepted"`
+			}
+			if err := decode(body, &v); err != nil {
+				return empty, err
+			}
+			if !v.Accepted {
+				return empty, fail(422, "acceptance_required", "Explicit acceptance is required")
+			}
+			c.Action = "server.agreement.accept"
+			return h.Service.AcceptAgreement(r.Context(), *c, id, v.Version, v.SHA256)
+		}
 		if len(parts) == 2 && r.Method == "PUT" {
 			switch parts[1] {
 			case "owner":

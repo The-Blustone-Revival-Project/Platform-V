@@ -13,6 +13,7 @@ services:
     build: .
     image: blustone-platformv:local
     environment:
+      PLAYER_WORKER_CONCURRENCY: ${PLAYER_WORKER_CONCURRENCY:-1}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       LOG_SUMMARY_INTERVAL: ${LOG_SUMMARY_INTERVAL:-60s}
       LISTEN_ADDR: :8090

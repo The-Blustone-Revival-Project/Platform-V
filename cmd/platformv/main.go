@@ -30,6 +30,16 @@ func env(key, fallback string) string {
 	return fallback
 }
 func main() {
+	mode, ok := parseMode(os.Args[1:])
+	if !ok {
+		fmt.Fprintln(os.Stderr, "usage: platformv [serve [--with-workers] | worker]")
+		os.Exit(2)
+	}
+	concurrency, err := workerConcurrency()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "PLAYER_WORKER_CONCURRENCY must be 1 through 3")
+		os.Exit(2)
+	}
 	log, logErr := observability.Logger(os.Stdout, env("LOG_LEVEL", "info"))
 	if logErr != nil {
 		fmt.Fprintln(os.Stderr, "invalid LOG_LEVEL")
@@ -89,7 +99,8 @@ func main() {
 	h.ConfirmName = store.ConfirmNickname
 	h.NameConfirmed = store.NicknameConfirmed
 
-	deviceAnalytics, err := deviceAnalyticsRuntime()
+	// Device submissions use an in-process channel owned by the API.
+	deviceAnalytics, err := deviceAnalyticsRuntimeForMode(mode)
 	if err != nil {
 		log.Error("configuration_error", "code", "device_analytics")
 		os.Exit(1)
@@ -102,18 +113,20 @@ func main() {
 	}
 	server := &http.Server{Addr: env("LISTEN_ADDR", ":8090"), Handler: h, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
 	cert, keyFile, ca := os.Getenv("TLS_CERT_FILE"), os.Getenv("TLS_KEY_FILE"), os.Getenv("TLS_CLIENT_CA_FILE")
-	if cert != "" || keyFile != "" || ca != "" {
-		pair, e := tls.LoadX509KeyPair(cert, keyFile)
-		pem, readErr := os.ReadFile(ca)
-		roots := x509.NewCertPool()
-		if e != nil || readErr != nil || !roots.AppendCertsFromPEM(pem) {
-			log.Error("configuration_error", "code", "backend_mtls")
+	if mode.api {
+		if cert != "" || keyFile != "" || ca != "" {
+			pair, e := tls.LoadX509KeyPair(cert, keyFile)
+			pem, readErr := os.ReadFile(ca)
+			roots := x509.NewCertPool()
+			if e != nil || readErr != nil || !roots.AppendCertsFromPEM(pem) {
+				log.Error("configuration_error", "code", "backend_mtls")
+				os.Exit(1)
+			}
+			server.TLSConfig = backendTLS(pair, roots)
+		} else if os.Getenv("ALLOW_INSECURE_HTTP") != "true" {
+			log.Error("configuration_error", "code", "backend_mtls_required")
 			os.Exit(1)
 		}
-		server.TLSConfig = backendTLS(pair, roots)
-	} else if os.Getenv("ALLOW_INSECURE_HTTP") != "true" {
-		log.Error("configuration_error", "code", "backend_mtls_required")
-		os.Exit(1)
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
@@ -122,7 +135,7 @@ func main() {
 		analyticsDone = make(chan struct{})
 		go func() { defer close(analyticsDone); deviceAnalytics.Run(ctx, log) }()
 	}
-	reg, management, closeRegistry, err := registryRuntime(log)
+	reg, management, closeRegistry, err := registryRuntime(log, mode.api)
 	if err != nil {
 		log.Error("configuration_error", "code", "natara_registry")
 		os.Exit(1)
@@ -137,9 +150,13 @@ func main() {
 		}
 		server.Handler = h
 		servers = append(servers, management)
-		healthDone = make(chan struct{})
-		go func() { defer close(healthDone); reg.RunHealth(ctx, log) }()
-		log.Info("natara_service_started", "listen", management.Addr)
+		if mode.workers {
+			healthDone = make(chan struct{})
+			go func() { defer close(healthDone); reg.RunHealth(ctx, log) }()
+		}
+		if mode.api {
+			log.Info("natara_service_started", "listen", management.Addr)
+		}
 	}
 	players, public, err := playerRuntime(log, store, h.Service, config.AppCode, reg, management)
 	if err != nil {
@@ -147,7 +164,7 @@ func main() {
 		os.Exit(1)
 	}
 	var playerDone chan struct{}
-	if players != nil {
+	if players != nil && mode.api {
 		h.LoginDenied = players.NotifyEntryDenied
 		h.ProfileURL = players.ProfileURL
 		players.Nicknames = h.Nicknames
@@ -163,10 +180,26 @@ func main() {
 			}
 		})
 		servers = append(servers, public)
+	}
+	if players != nil && mode.workers {
 		playerDone = make(chan struct{})
-		go func() { defer close(playerDone); players.Run(ctx, log) }()
+		go func() { defer close(playerDone); players.RunWorkers(ctx, log, concurrency) }()
 	}
 
+	log.Info("execution_mode", "api", mode.api, "workers", mode.workers, "player_concurrency", concurrency)
+	if !mode.api {
+		if reg == nil {
+			log.Error("worker_requires_registry")
+			os.Exit(1)
+		}
+		<-ctx.Done()
+		<-healthDone
+		if playerDone != nil {
+			<-playerDone
+		}
+		log.Info("workers_stopped")
+		return
+	}
 	if path := os.Getenv("DISCOVERY_FILE"); path != "" {
 		if _, e := discovery.Load(path); e != nil {
 			log.Error("configuration_error", "code", "discovery")
@@ -243,16 +276,10 @@ func main() {
 		_ = current.Shutdown(shutdown)
 	}
 	if healthDone != nil {
-		select {
-		case <-healthDone:
-		case <-shutdown.Done():
-		}
+		<-healthDone
 	}
 	if playerDone != nil {
-		select {
-		case <-playerDone:
-		case <-shutdown.Done():
-		}
+		<-playerDone
 	}
 	log.Info("service_stopped")
 	if analyticsDone != nil {

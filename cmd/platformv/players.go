@@ -28,7 +28,7 @@ func playerRuntime(log *slog.Logger, store *storage.SQLite, account accounts.Ser
 		return nil, nil, nil
 	}
 	bad := errors.New("invalid player feature configuration")
-	if reg == nil || management == nil {
+	if reg == nil {
 		return nil, nil, bad
 	}
 	origin := strings.TrimSuffix(os.Getenv("PLAYER_PUBLIC_URL"), "/")
@@ -56,10 +56,6 @@ func playerRuntime(log *slog.Logger, store *storage.SQLite, account accounts.Ser
 	dir := env("PROFILE_DIR", filepath.Join(filepath.Dir(env("SQLITE_PATH", "/data/accounts.db")), "profiles"))
 	if e = os.MkdirAll(dir, 0700); e != nil {
 		return nil, nil, e
-	}
-	secret, e := os.ReadFile(os.Getenv("DISCORD_CLIENT_SECRET_FILE"))
-	if e != nil || strings.TrimSpace(string(secret)) == "" || !registry.ValidDiscordID(os.Getenv("DISCORD_CLIENT_ID")) {
-		return nil, nil, bad
 	}
 	loginOrigin := strings.TrimSuffix(env("LOGIN_PUBLIC_URL", origin), "/")
 	lu, err := url.Parse(loginOrigin)
@@ -127,6 +123,16 @@ func playerRuntime(log *slog.Logger, store *storage.SQLite, account accounts.Ser
 		}
 		*target = value
 	}
+	reg.OwnerAvailable = service.OwnerAvailable
+	// Workers use the same lifecycle service without browser or issuer credentials.
+	if management == nil {
+		return service, nil, nil
+	}
+	secret, e := os.ReadFile(os.Getenv("DISCORD_CLIENT_SECRET_FILE"))
+	if e != nil || strings.TrimSpace(string(secret)) == "" || !registry.ValidDiscordID(os.Getenv("DISCORD_CLIENT_ID")) {
+		return nil, nil, bad
+	}
+	defer clear(secret)
 	if path := os.Getenv("EXPORT_SIGNING_KEY_FILE"); path != "" {
 		raw, err := os.ReadFile(path)
 		if err != nil {
@@ -139,7 +145,6 @@ func playerRuntime(log *slog.Logger, store *storage.SQLite, account accounts.Ser
 		}
 		service.ExportSigner = signer
 	}
-	reg.OwnerAvailable = service.OwnerAvailable
 	var identities registry.Identities
 	b, e := os.ReadFile(os.Getenv("NATARA_IDENTITIES_FILE"))
 	if e != nil || json.Unmarshal(b, &identities) != nil {
@@ -180,6 +185,5 @@ func playerRuntime(log *slog.Logger, store *storage.SQLite, account accounts.Ser
 	h.ServiceMessageAdmin = player.ServiceMessageAdminHandler{Service: service, Identities: identities}
 	management.Handler = h
 	public := &http.Server{Addr: env("PUBLIC_LISTEN_ADDR", ":8092"), Handler: player.Public{Log: log, Service: service, Discord: player.DiscordClient{ID: os.Getenv("DISCORD_CLIENT_ID"), Secret: strings.TrimSpace(string(secret)), Redirect: redirect, Client: client}, PhotoClient: client}, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
-	clear(secret)
 	return service, public, nil
 }

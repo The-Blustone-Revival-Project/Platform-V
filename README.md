@@ -1,5 +1,7 @@
 # Platform-V Account Service
 
+[Execution modes](docs/execution-modes.md)
+
 Go implementation of guest/Discord accounts and internal Natara player/server management for the Blustone revival. Transport terminates the public PV encryption protocol and forwards decoded forms to this private backend. Platform-V also implements pre-session service discovery, with the public hop forwarded by transport.
 
 Implemented routes:

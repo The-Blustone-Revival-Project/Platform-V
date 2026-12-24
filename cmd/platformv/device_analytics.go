@@ -39,3 +39,17 @@ func deviceAnalyticsRuntime() (*deviceanalytics.Collector, error) {
 	}
 	return c, nil
 }
+
+func deviceAnalyticsRuntimeForMode(mode executionMode) (*deviceanalytics.Collector, error) {
+	if !mode.api {
+		return nil, nil
+	}
+	return deviceAnalyticsRuntime()
+}
+func workerConcurrency() (int, error) {
+	n, e := strconv.Atoi(env("PLAYER_WORKER_CONCURRENCY", "1"))
+	if e != nil || n < 1 || n > 3 {
+		return 0, errors.New("invalid player concurrency")
+	}
+	return n, nil
+}

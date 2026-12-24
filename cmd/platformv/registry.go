@@ -30,7 +30,7 @@ func csv(value string) []string {
 // Registry startup is explicit: an isolated listener, exact service identities
 // and a dedicated client trust bundle are required. ALLOW_INSECURE_HTTP never
 // applies to Natara, and account-adapter certificates grant no management scope.
-func registryRuntime(log *slog.Logger) (*registry.Service, *http.Server, func(), error) {
+func registryRuntime(log *slog.Logger, api bool) (*registry.Service, *http.Server, func(), error) {
 	if os.Getenv("NATARA_LISTEN_ADDR") == "" {
 		return nil, nil, func() {}, nil
 	}
@@ -40,34 +40,38 @@ func registryRuntime(log *slog.Logger) (*registry.Service, *http.Server, func(),
 		return nil, nil, nil, bad
 	}
 	var identities registry.Identities
-	b, e := os.ReadFile(os.Getenv("NATARA_IDENTITIES_FILE"))
-	if e != nil || json.Unmarshal(b, &identities) != nil || identities == nil {
-		return nil, nil, nil, bad
-	}
-	for name, scopes := range identities {
-		u, e := url.Parse(name)
-		if e != nil || u.Scheme != "spiffe" || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
+	var pair tls.Certificate
+	var roots *x509.CertPool
+	if api {
+		b, e := os.ReadFile(os.Getenv("NATARA_IDENTITIES_FILE"))
+		if e != nil || json.Unmarshal(b, &identities) != nil || identities == nil {
 			return nil, nil, nil, bad
 		}
-		if len(scopes) == 0 {
-			return nil, nil, nil, bad
-		}
-		for _, scope := range scopes {
-			if !validRegistryScope(scope) {
+		for name, scopes := range identities {
+			u, e := url.Parse(name)
+			if e != nil || u.Scheme != "spiffe" || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
 				return nil, nil, nil, bad
 			}
+			if len(scopes) == 0 {
+				return nil, nil, nil, bad
+			}
+			for _, scope := range scopes {
+				if !validRegistryScope(scope) {
+					return nil, nil, nil, bad
+				}
+			}
 		}
-	}
-	// An explicit empty map or catalog-only map is valid: revoking Natara must
-	// not prevent existing worlds, account routing or health checks from running.
-	pair, e := tls.LoadX509KeyPair(env("NATARA_TLS_CERT_FILE", os.Getenv("TLS_CERT_FILE")), env("NATARA_TLS_KEY_FILE", os.Getenv("TLS_KEY_FILE")))
-	if e != nil {
-		return nil, nil, nil, bad
-	}
-	pem, e := os.ReadFile(os.Getenv("NATARA_CLIENT_CA_FILE"))
-	roots := x509.NewCertPool()
-	if e != nil || !roots.AppendCertsFromPEM(pem) {
-		return nil, nil, nil, bad
+		// An explicit empty map or catalog-only map is valid: revoking Natara must
+		// not prevent existing worlds, account routing or health checks from running.
+		pair, e = tls.LoadX509KeyPair(env("NATARA_TLS_CERT_FILE", os.Getenv("TLS_CERT_FILE")), env("NATARA_TLS_KEY_FILE", os.Getenv("TLS_KEY_FILE")))
+		if e != nil {
+			return nil, nil, nil, bad
+		}
+		pem, e := os.ReadFile(os.Getenv("NATARA_CLIENT_CA_FILE"))
+		roots = x509.NewCertPool()
+		if e != nil || !roots.AppendCertsFromPEM(pem) {
+			return nil, nil, nil, bad
+		}
 	}
 	policy, e := registry.NewProbePolicy(csv(os.Getenv("HEALTH_ALLOWED_HOSTS")), csv(os.Getenv("HEALTH_ALLOWED_CIDRS")))
 	if e != nil {
@@ -101,6 +105,9 @@ func registryRuntime(log *slog.Logger) (*registry.Service, *http.Server, func(),
 		return nil, nil, nil, e
 	}
 	service := &registry.Service{Repo: store, Probes: policy, AuditRetention: retention}
+	if !api {
+		return service, nil, func() { _ = store.Close() }, nil
+	}
 	// Reload the shared discovery file on each read, keeping Natara's links
 	// aligned with GetBaseInfo without another policy URL configuration surface.
 	discoveryPath := os.Getenv("DISCOVERY_FILE")

@@ -1,0 +1,133 @@
+# Platform and world mail
+
+PV serves both kinds of mail through the existing protected Transport
+message group in player mode. Publish only the native routes through
+Transport. Keep both publishing endpoints and the inventory receiver private.
+
+Platform notices have one shared read and removal state across worlds.
+World mail belongs to the world selected at login. PV validates PVID and OTP
+and reads the OTP's world in the same transaction. A missing world requires
+a fresh login. A client cannot select another inbox by supplying a server ID.
+
+## Native requests
+
+Send POST forms under /message/ with app_code, app_ver, market, pvid and otp.
+
+| Operation | Additional fields and behavior |
+| --- | --- |
+| GetReceivedList, GetSentList | Newest first. start defaults to 0, length to 20 (1–100). after and before are exclusive ID bounds. Zero means unbounded. |
+| GetUnreadCount | Counts visible unopened inbox messages. |
+| Send | sender_pvid, receiver_pvid, content. Up to 400 UTF-16 units. Requires friendship, a recipient visit to this world and no block either way. Players cannot send items. |
+| Read, Archive | target_list is one decimal ID. Reading never redeems a reward. |
+| RemoveReceived, RemoveSent | target_list contains up to 100 comma-separated IDs. A trailing comma is allowed. Changes only the caller's view. |
+| TakeAttachment | message_id. Success returns message_id, unread_count, content_result.item_list and zero currency fields. |
+
+The two native clear operations can both send RemoveSent without a target
+list. PV rejects that ambiguous request. Unclaimed rewards cannot be archived
+or removed. Repeating a player Send may create two letters because the native
+form lacks an independent message key.
+
+## Private publishing
+
+Send one JSON POST per recipient over the private mTLS management listener.
+
+| Path | Caller |
+| --- | --- |
+| /internal/accounts/v1/mail | Active validator with a current owner agreement. PV derives the world from the certificate. The recipient must have a recorded visit. |
+| /internal/platform/v1/mail | Dedicated identity granted platform_mail scope. Platform notices are text only. |
+
+HTTP 202 acknowledges submission without revealing whether the account exists
+or has visited. Retry the same event with identical content. Event IDs are
+scoped to world, owner and player. Use up to 100 ASCII letters, digits,
+periods, underscores, colons or hyphens. Content accepts up to 2,000 UTF-16
+units. Optional expires_at is UTC Unix time in seconds. Omit for no expiry.
+
+~~~json
+{"pvid":123456,"event_id":"news-1","content":"Welcome to the new season."}
+~~~
+
+A configured world can attach up to 32 item entries. Item codes follow the
+event ID syntax. Quantities are positive uint32 values. Mail does not modify
+VIP experience or the platform wallet.
+
+~~~json
+{
+  "pvid": 123456,
+  "event_id": "winter-compensation-1",
+  "content": "Thank you for your patience.",
+  "attachment": {
+    "description": "Fuel coupons",
+    "item_list": [{"code":"local_ap_coupon","quantity":2}]
+  }
+}
+~~~
+
+## Synchronous inventory delivery
+
+The recovered TakeAttachment success handler marks the cached item collected
+immediately. A Queue acknowledgement cannot confirm inventory delivery.
+
+Point MAIL_GRANTS_FILE at a JSON file and restart PV. Without the file,
+text works and attachments are refused. Supply a separate outbound client
+identity and mount the key read-only. Review pending grants before a transfer.
+The configured owner, current accepted owner and issuing owner must match.
+
+~~~json
+{
+  "worlds": [{
+    "world_id": 4,
+    "owner_discord_id": "123456789012345678",
+    "url": "https://world.internal:9443/internal/mail/v1/grants",
+    "ca_file": "/run/mail/world-ca.pem",
+    "cert_file": "/run/mail/pv-client.pem",
+    "key_file": "/run/mail/pv-client.key"
+  }]
+}
+~~~
+
+PV sends a JSON POST using mutual TLS 1.3 with SecP384r1MLKEM1024, a
+four-second timeout and no redirects. It sends no OTP or message text.
+
+~~~json
+{
+  "grant_id": "0123456789abcdef0123456789abcdef0123456789abcdef",
+  "world_id": 4,
+  "pvid": 123456,
+  "item_list": [{"code":"local_ap_coupon","quantity":2}]
+}
+~~~
+
+Return HTTP 200 after commit, including for an identical retry.
+
+~~~json
+{"grant_id":"0123456789abcdef0123456789abcdef0123456789abcdef","applied":true}
+~~~
+
+1. PV records a pending claim before contacting the world and releases its
+   SQLite transaction. One random grant ID survives retries and restarts.
+2. The world checks player eligibility, item rules and capacity. Commit the
+   grant receipt and inventory changes together. Reject conflicting retries.
+3. PV checks the matching receipt before marking mail collected. Later
+   retries return the stored outcome without issuing another grant.
+4. A lost reply leaves the claim pending. The next claim retries the same
+   ID. Pending claims survive expiry because the world may have committed.
+   No background worker retries them. Investigate stuck claims before
+   replacing rewards.
+
+For SQLite worlds, [pkg/mailgrant](../pkg/mailgrant/receiver.go) supplies
+Install and Receiver. Mount on a private listener requiring verified client
+certificates. Configure the exact PV URI identity. Implement Credit using
+only the supplied transaction. Reject deleted or unknown players and
+coordinate with normal game saves so stale saves cannot overwrite rewards.
+Back up receipts with inventory and erase them with the player.
+
+## Data handling and rollout
+
+SQLite stores encrypted bodies and attachment details. IDs, dates and states
+remain queryable. Expiry and hiding affect visibility. The signed export
+includes retained mail, including hidden messages. Account deletion removes
+both sides of shared correspondence. Claimed items follow world policy.
+
+Before public rollout, review retention, verify friendship creation and
+the configured world inventory callback, and check the native UI in two worlds. Verify
+the claim button, inventory refresh, retries and cache behavior after switching.

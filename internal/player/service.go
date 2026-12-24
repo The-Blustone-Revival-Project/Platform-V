@@ -6,6 +6,7 @@ package player
 import (
 	"blustone-platformv/internal/accounts"
 	"blustone-platformv/internal/exportsign"
+	"blustone-platformv/internal/mailbox"
 	"blustone-platformv/internal/nicknames"
 	"blustone-platformv/internal/pushoptions"
 	"blustone-platformv/internal/registry"
@@ -98,8 +99,10 @@ type State struct {
 // erasure and filesystem cleanup have separate durability boundaries; pending
 // deletion requests bridge those boundaries and survive process restarts.
 type Service struct {
-	ExportWindow time.Duration
-	Privacy      *PrivacyQueues
+	PlatformMandaEnabled bool
+	Mail                 *mailbox.Service
+	ExportWindow         time.Duration
+	Privacy              *PrivacyQueues
 	// ProfileOrigin separates public image URLs from browser/account origins.
 	ProfileOrigin  string
 	PhotoPublisher interface {
@@ -433,7 +436,15 @@ func (s *Service) dataRequestIdentity(ctx context.Context, tx *sql.Tx, st *State
 		if err != nil {
 			return r, err
 		}
-		r.Export, e = json.Marshal(map[string]any{"scope": "platform-v", "game_data_included": false, "nickname_confirmed": nameConfirmed, "nickname_assignment": assignment, "discord_discriminator": v.DiscordDiscriminator, "profile_photo_revision": v.PhotoRevision, "statistics": stats, "notification_preferences": preferences, "preferred_world_id": v.PreferredWorld, "game_notification_preferences": gamePreferences, "notifications": notices, "owned_servers": ownedServers, "display_name": displayName(v, nickname), "discord_display_name": v.DiscordName, "display_name_override": v.DisplayNameOverride, "frozen": frozen, "resume_at": resumeAt, "avatar_hash": v.AvatarHash, "prior_requests": prior, "platform_role": servers.Roles[actor], "profile_photo_png_base64": photoData, "pvid": v.PVID, "app_code": app, "nickname": nickname, "created_at": time.Unix(created, 0).UTC(), "discord_id": actor, "linked_at": v.LinkedAt, "profile_url": profileURL, "server_access": history, "account_login_history_since_creation": !unknown})
+		letters, err := mailbox.Export(ctx, tx, s.Store, v.PVID, app)
+		if err != nil {
+			return r, err
+		}
+		social, err := socialExport(tx, v.PVID)
+		if err != nil {
+			return r, err
+		}
+		r.Export, e = json.Marshal(map[string]any{"social": social, "mail": letters, "scope": "platform-v", "game_data_included": false, "nickname_confirmed": nameConfirmed, "nickname_assignment": assignment, "discord_discriminator": v.DiscordDiscriminator, "profile_photo_revision": v.PhotoRevision, "statistics": stats, "notification_preferences": preferences, "preferred_world_id": v.PreferredWorld, "game_notification_preferences": gamePreferences, "notifications": notices, "owned_servers": ownedServers, "display_name": displayName(v, nickname), "discord_display_name": v.DiscordName, "display_name_override": v.DisplayNameOverride, "frozen": frozen, "resume_at": resumeAt, "avatar_hash": v.AvatarHash, "prior_requests": prior, "platform_role": servers.Roles[actor], "profile_photo_png_base64": photoData, "pvid": v.PVID, "app_code": app, "nickname": nickname, "created_at": time.Unix(created, 0).UTC(), "discord_id": actor, "linked_at": v.LinkedAt, "profile_url": profileURL, "server_access": history, "account_login_history_since_creation": !unknown})
 		if e != nil {
 			return r, e
 		}

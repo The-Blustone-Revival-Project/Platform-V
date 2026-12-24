@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package storage
+
+// Both account references are indexed so deleting either participant only
+// visits their rows. The account delete transaction also covers these cascades.
+// No world ID participates in the identity of a friendship or VIP balance.
+func (s *SQLite) ensureSocialSchema() error {
+	for _, statement := range []string{
+		`CREATE TABLE IF NOT EXISTS friendships(
+   low_pvid INTEGER NOT NULL REFERENCES accounts(pvid) ON DELETE CASCADE,
+   high_pvid INTEGER NOT NULL REFERENCES accounts(pvid) ON DELETE CASCADE,
+   established_at INTEGER NOT NULL,
+   PRIMARY KEY(low_pvid,high_pvid), CHECK(low_pvid<high_pvid))`,
+		`CREATE INDEX IF NOT EXISTS friendships_high ON friendships(high_pvid,low_pvid)`,
+		`CREATE TABLE IF NOT EXISTS social_edges(
+   source_pvid INTEGER NOT NULL REFERENCES accounts(pvid) ON DELETE CASCADE,
+   target_pvid INTEGER NOT NULL REFERENCES accounts(pvid) ON DELETE CASCADE,
+   kind TEXT NOT NULL CHECK(kind IN ('request','block','like','recommendation','invitation')),
+   created_at INTEGER NOT NULL,
+   PRIMARY KEY(source_pvid,kind,target_pvid), CHECK(source_pvid<>target_pvid))`,
+		`CREATE INDEX IF NOT EXISTS social_edges_target ON social_edges(target_pvid,kind,source_pvid)`,
+		// NULL sender denotes system mail. Deleting a player removes the entire
+		// message, including its copy in the other participant's view.
+		`CREATE TABLE IF NOT EXISTS player_mail(
+   id INTEGER PRIMARY KEY AUTOINCREMENT,
+   sender_pvid INTEGER REFERENCES accounts(pvid) ON DELETE CASCADE,
+   recipient_pvid INTEGER NOT NULL REFERENCES accounts(pvid) ON DELETE CASCADE,
+   sent_at INTEGER NOT NULL, body_cipher BLOB NOT NULL)`,
+		`CREATE INDEX IF NOT EXISTS player_mail_sender ON player_mail(sender_pvid)`,
+		`CREATE INDEX IF NOT EXISTS player_mail_recipient ON player_mail(recipient_pvid,sent_at)`,
+		// Keep the original account foreign keys. A legacy row without a
+		// delivery record has unknown scope and is never shown to players.
+		`CREATE TABLE IF NOT EXISTS mail_delivery(
+          id INTEGER PRIMARY KEY REFERENCES player_mail(id) ON DELETE CASCADE,
+          world INTEGER NOT NULL CHECK(world>=0), expires INTEGER NOT NULL,
+          event TEXT UNIQUE, grant_id TEXT UNIQUE, state TEXT NOT NULL,
+          opened INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0,
+          hide_sender INTEGER NOT NULL DEFAULT 0, hide_recipient INTEGER NOT NULL DEFAULT 0)`,
+		`CREATE TABLE IF NOT EXISTS social_ids(
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ low INTEGER NOT NULL REFERENCES accounts(pvid) ON DELETE CASCADE,
+ high INTEGER NOT NULL REFERENCES accounts(pvid) ON DELETE CASCADE,
+ UNIQUE(low,high),CHECK(low<high))`,
+		`CREATE INDEX IF NOT EXISTS social_ids_high ON social_ids(high)`,
+		`CREATE TABLE IF NOT EXISTS social_totals(pvid INTEGER PRIMARY KEY REFERENCES accounts(pvid) ON DELETE CASCADE,
+ likes INTEGER NOT NULL DEFAULT 0 CHECK(likes BETWEEN 0 AND 4294967295))`,
+		`CREATE TABLE IF NOT EXISTS account_vip(
+   pvid INTEGER PRIMARY KEY REFERENCES accounts(pvid) ON DELETE CASCADE,
+   vip_exp INTEGER NOT NULL DEFAULT 0 CHECK(typeof(vip_exp)='integer' AND vip_exp>=0))`,
+	} {
+		if _, err := s.db.Exec(statement); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Bind ciphertext to the message and destination so swapping rows fails closed.
+func (s *SQLite) SealMail(body []byte, aad string) ([]byte, error) {
+	return s.seal(body, []byte("mail:"+aad))
+}
+func (s *SQLite) OpenMail(body []byte, aad string) ([]byte, error) {
+	return s.open(body, []byte("mail:"+aad))
+}

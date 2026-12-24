@@ -120,7 +120,7 @@ func registryRuntime(log *slog.Logger, api bool) (*registry.Service, *http.Serve
 // Keep startup validation aligned with the independently enforced handler scopes.
 func validRegistryScope(scope string) bool {
 	switch scope {
-	case "manage", "catalog", "validate", "notifications", "nickname_approve":
+	case "manage", "catalog", "validate", "notifications", "nickname_approve", "platform_mail":
 		return true
 	default:
 		return false

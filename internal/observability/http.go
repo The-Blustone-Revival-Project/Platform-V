@@ -153,11 +153,12 @@ func (t *Tracker) Wrap(surface string, next http.Handler) http.Handler {
 // log content or unbounded labels. Query strings never enter this function.
 var routes = strings.Fields(`
 /healthz /readyz /v2/account/RegisterGuest /v2/account/Login /account/Unregister /account/ConfirmNickname
+/message/GetReceivedList /message/GetSentList /message/GetUnreadCount /message/Send /message/Read /message/Archive /message/RemoveReceived /message/RemoveSent /message/TakeAttachment
 /push/GetOption /push/SetOption /pv_account/get_token /launcher/GetBaseInfo /web/login /web/account /web/return
 /oauth/discord/start /oauth/discord/callback /web-api/me /web-api/complete
 /web-api/link /web-api/delete /web-api/export /web-api/export/redeem
 /web-api/logout /web-api/support /profiles/{photo} /exports/signing-key /support
-/internal/accounts/v1/validate /internal/accounts/v1/notifications /internal/natara/v1/notifications/authorize /internal/natara/v1/notifications/dm-unavailable
+/internal/accounts/v1/mail /internal/platform/v1/mail /internal/accounts/v1/validate /internal/accounts/v1/notifications /internal/natara/v1/notifications/authorize /internal/natara/v1/notifications/dm-unavailable
 /internal/natara/v1/me /internal/natara/v1/principals /internal/natara/v1/principals/{discord_id}
 /internal/natara/v1/policies/terms /internal/natara/v1/policies/privacy /internal/natara/v1/account/login-url
 /internal/natara/v1/servers /internal/natara/v1/servers/{id}

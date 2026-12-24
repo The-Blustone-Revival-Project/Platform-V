@@ -178,7 +178,15 @@ func TestAuthorizationIdempotencyAndOwnership(t *testing.T) {
 	f.expect("2002", "PUT", "servers/1/crowded", map[string]any{"enabled": true}, 403)
 	f.expect("2002", "PUT", "principals/3003", map[string]string{"role": PVOwner}, 403)
 	f.expect("1001", "PUT", "principals/1001", map[string]string{"role": "none"}, 409)
+	f.expect("2002", "PUT", "servers/1/platform-manda", map[string]bool{"enabled": true}, 403)
+	f.change("1001", "PUT", "servers/1/platform-manda", map[string]bool{"enabled": true})
+	if !f.state().Servers[1].SupportsPlatformManda {
+		t.Fatal("platform grant missing")
+	}
 	f.change("1001", "PUT", "servers/1/owner", map[string]string{"discord_user_id": "3003"})
+	if f.state().Servers[1].SupportsPlatformManda {
+		t.Fatal("new owner retained platform grant")
+	}
 	f.expect("2002", "PUT", "servers/1/maintenance", map[string]bool{"enabled": true}, 403)
 	f.change("3003", "PUT", "servers/1/maintenance", map[string]bool{"enabled": true})
 	f.change("1001", "PUT", "principals/3003", map[string]string{"role": "none"})
@@ -587,4 +595,29 @@ func TestRemovedDeleteRouteDoesNotDisableServer(t *testing.T) {
 	if after.Servers[id].Disabled || after.Revision != before {
 		t.Fatal("removed DELETE changed the server")
 	}
+}
+
+func TestClientHTTPAndSecureProbe(t *testing.T) {
+	f := setup(t)
+	f.role("2002")
+	v := fields(28010, "en")
+	v.PublicURL = "http://game.example"
+	v.ResourceDownloadURL = "http://resources.example/pack"
+	f.create("2002", v)
+	check := func() {
+		s := f.state().Servers[1]
+		if s.PublicURL != v.PublicURL || s.ResourceDownloadURL != v.ResourceDownloadURL {
+			t.Fatal("client URLs changed")
+		}
+	}
+	check()
+	f.change("2002", "PATCH", "servers/1", map[string]string{"public_url": "https://game.example"})
+	f.change("2002", "PATCH", "servers/1", map[string]string{"public_url": v.PublicURL, "resource_download_url": v.ResourceDownloadURL})
+	f.expect("2002", "PATCH", "servers/1", map[string]string{"health_check_url": "http://health.example/readyz"}, 422)
+	for _, key := range []string{"public_url", "resource_download_url"} {
+		for _, bad := range []string{"ftp://game.example", "http://user@game.example", "http://game.example/?key=x", "http://game.example/#section", "http:///path"} {
+			f.expect("2002", "PATCH", "servers/1", map[string]string{key: bad}, 422)
+		}
+	}
+	check()
 }

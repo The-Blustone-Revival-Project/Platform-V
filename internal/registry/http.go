@@ -112,7 +112,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.Notifications.ServeHTTP(w, r)
 		return
 	}
-	if (r.URL.Path == "/internal/accounts/v1/validate" || r.URL.Path == "/internal/accounts/v1/notifications") && h.Validation != nil {
+	if (r.URL.Path == "/internal/accounts/v1/world-ready" || r.URL.Path == "/internal/accounts/v1/world-context" || r.URL.Path == "/internal/accounts/v1/mail" || r.URL.Path == "/internal/platform/v1/mail" || r.URL.Path == "/internal/accounts/v1/validate" || r.URL.Path == "/internal/accounts/v1/notifications") && h.Validation != nil {
 		h.Validation.ServeHTTP(w, r)
 		return
 	}
@@ -481,7 +481,7 @@ func (h Handler) mutate(r *http.Request, path string, body []byte, c *Command) (
 				}
 				c.Action = "server.maintenance"
 				return h.Service.Maintenance(r.Context(), *c, id, at)
-			case "crowded":
+			case "crowded", "platform-manda":
 				var v struct {
 					Enabled *bool `json:"enabled"`
 				}
@@ -492,6 +492,9 @@ func (h Handler) mutate(r *http.Request, path string, body []byte, c *Command) (
 					return empty, fail(422, "invalid_status", "enabled is required")
 				}
 				c.Action = "server." + parts[1]
+				if parts[1] == "platform-manda" {
+					return h.Service.SupportsPlatformManda(r.Context(), *c, id, *v.Enabled)
+				}
 				return h.Service.Crowded(r.Context(), *c, id, *v.Enabled)
 			case "new":
 				var v NewGrant

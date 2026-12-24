@@ -184,3 +184,39 @@ Each world consumes account-delete-world-ID and export-world-ID on the
 [independent broker](service-message-queue.md). Validation permissions do not
 grant queue access. Upload exports separately to PV using the subscribed
 world certificate. Acknowledge deletion only after durable cleanup.
+
+### World mail
+
+An admitted validator may submit [world mail](mail.md) over the private listener. Inventory redemption uses a separate, operator-configured reverse mTLS connection. Credential checks never grant items.
+
+## World integration
+
+Use the same private validator certificate, active operator agreement and JSON
+POST conventions for these paths. Bind it to exactly one registered world.
+The OTP must name that world. A missing or different selection fails with 401.
+
+| Path under `/internal/accounts/v1/` | Request | Response |
+| --- | --- | --- |
+| `world-ready` | `{}` | `{"world_id":1}` after authorization and database check |
+| `world-context` | `{"pvid":42,"otp":"example"}` | `{"world_id":1,"pvid":42,"vip_exp":0,"friend_vip":{"43":16},"platform_manda_allowed":false}` |
+
+Call validate first. Reject mismatches and service failures before mutating
+a save. The friend map contains accepted friends with a visit to this world.
+Omit friends with no local save from gameplay results. Keep the global
+relationship. Read VIP from PV. There is no game-authorized VIP write API.
+
+For each participating world add `summary_url` beside `url` in the
+[mail destination file](mail.md). Use the same trusted HTTPS host and port
+and a distinct path. PV sends `{"world_id":1,"pvid":42}` with its client
+certificate. Return `{"world_id":1,"pvid":42,"exists":true,"free_manda":83,"area10":false}`.
+Return exists false, zero and false for an absent save. Return a failure for
+a storage error. Never create a save during this read.
+
+PV checks the login credential before the callback and again before rotating
+the OTP. On configured callback failure it returns code 14. The native login
+field `action_benefit_quantity` reflects the selected world's free Manda.
+Fresh guests and legacy worlds without this callback start with a zero display.
+Only World applies gameplay spending. Always return the updated local balance.
+Paid `iap_quantity` remains zero. `PLATFORM_MANDA_ENABLED` defaults to false.
+The context flag requires both this switch and the PV owner's world grant.
+Neither grants money. The integrated product catalog is empty.

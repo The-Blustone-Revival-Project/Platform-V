@@ -25,3 +25,25 @@ Management must distinguish `vs_token` (account login), OTP (game authorization)
 Recommended integration boundary: Natara calls an authenticated, narrowly authorized account-management API; the account service verifies the linked Discord owner and performs the operation. Discord display names or possession of a DM channel alone must not establish PVID ownership. Bot access should not require direct SQLite access or access to account encryption keys. Export/deletion will also need cooperation from the game services and an explicit policy for retained backups and audit records. The private API and retention boundary are documented in player-services.md. Game-service enforcement and real Discord/native My Info acceptance remain outstanding.
 
 Server-enforced expiry and revocation are the relevant security boundary, independent of whether a client discards its copy. See [OWASP guidance](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html). OTP is a reusable game credential here; this reference informs lifecycle controls rather than redefining it as a transport session token.
+
+## Global friendships, mail and VIP experience
+
+PV owns the friendship between two accounts regardless of world. A world
+decides whether both players have the local saves needed for gameplay.
+A missing world record must not create a save or dissolve the friendship.
+For GetUserDetail, return successful partial results for known players.
+The client UI response to missing friends has not been tested.
+
+Account deletion removes friendships, pending requests, blocks, individual like records,
+recommendations, invitations and player mail in both directions. System
+mail belongs to the recipient. Keep any already applied game rewards
+independent of message retention. Reserved PVIDs remain unavailable for reuse.
+
+PV owns VIP experience across worlds. A world may project it into client
+responses. Keep authorization for earning VIP experience separate from
+credential validation. A permanent like increments a recipient counter once per sender. Deleting that sender preserves the count without retaining the sender ID.
+
+[Mail](mail.md) uses encrypted bodies, account deletion cascades and the signed
+PV export. Player-to-player sending requires a friendship. The signed export includes friend IDs, outgoing social actions, total likes and VIP experience.
+
+World saves own free Manda. See [world integration](game-server-validation.md#world-integration) for login, progression and the disabled paid balance.

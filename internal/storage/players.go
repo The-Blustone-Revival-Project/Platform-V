@@ -51,7 +51,7 @@ func (s *SQLite) ensurePlayerSchema() error {
 			return e
 		}
 	}
-	return nil
+	return s.ensureSocialSchema()
 }
 func recordVisit(ctx context.Context, tx *sql.Tx, id uint32, at time.Time) error {
 	// Called only on OTP issuance, in the transaction that installs that OTP.

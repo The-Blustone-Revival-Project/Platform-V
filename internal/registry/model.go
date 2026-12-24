@@ -132,16 +132,17 @@ type Server struct {
 	ID                  int32                `json:"id"`
 	Owner               string               `json:"owner_discord_id"`
 	Fields
-	MaintenanceStartsAt *time.Time      `json:"maintenance_starts_at"`
-	Crowded             bool            `json:"crowded"`
-	New                 bool            `json:"new"`
-	NewExpiresAt        *time.Time      `json:"new_expires_at"`
-	Health              Health          `json:"health"`
-	CreatedAt           time.Time       `json:"created_at"`
-	UpdatedAt           time.Time       `json:"updated_at"`
-	Disabled            bool            `json:"disabled"`
-	ContactHistory      []ContactRecord `json:"contact_history"`
-	Erased              bool            `json:"erased"`
+	MaintenanceStartsAt   *time.Time      `json:"maintenance_starts_at"`
+	SupportsPlatformManda bool            `json:"supports_platform_manda"`
+	Crowded               bool            `json:"crowded"`
+	New                   bool            `json:"new"`
+	NewExpiresAt          *time.Time      `json:"new_expires_at"`
+	Health                Health          `json:"health"`
+	CreatedAt             time.Time       `json:"created_at"`
+	UpdatedAt             time.Time       `json:"updated_at"`
+	Disabled              bool            `json:"disabled"`
+	ContactHistory        []ContactRecord `json:"contact_history"`
+	Erased                bool            `json:"erased"`
 }
 
 // Preserve active maintenance from early unreleased registries that stored a
@@ -161,6 +162,7 @@ func (s *Server) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	if s.Erased {
+		s.SupportsPlatformManda = false
 		s.SupportsDeletion = false
 		s.SupportsExport = false
 	}
@@ -240,9 +242,14 @@ func ValidDiscordID(id string) bool {
 	return e == nil && n > 0 && strconv.FormatUint(n, 10) == id
 }
 func Language(s string) bool { return slices.Contains([]string{"en", "ko", "ja", "zh", "zh-hant"}, s) }
-func validURL(value string) bool {
+
+// Keep probes and operator agreements HTTPS-only. The legacy game client
+// needs direct HTTP endpoints for gameplay and resource downloads.
+func validURL(value string) bool { return validRegistryURL(value, false) }
+
+func validRegistryURL(value string, allowHTTP bool) bool {
 	u, e := url.Parse(value)
-	return e == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && u.RawQuery == "" && u.Fragment == "" && u.Opaque == "" && len(value) <= 2048
+	return e == nil && (u.Scheme == "https" || (allowHTTP && u.Scheme == "http")) && u.Hostname() != "" && u.User == nil && u.RawQuery == "" && u.Fragment == "" && u.Opaque == "" && len(value) <= 2048
 }
 func (f Fields) validate(policy *ProbePolicy) error {
 	if err := f.WebLinks.Validate(); err != nil {
@@ -267,8 +274,8 @@ func (f Fields) validate(policy *ProbePolicy) error {
 			return fail(422, "invalid_localization", "Invalid localized name or description")
 		}
 	}
-	if !validURL(f.PublicURL) || !validURL(f.ResourceDownloadURL) || !validURL(f.HealthCheckURL) || f.ResourceVersion == 0 {
-		return fail(422, "invalid_server", "Use HTTPS URLs without credentials/query/fragment and a nonzero resource version")
+	if !validRegistryURL(f.PublicURL, true) || !validRegistryURL(f.ResourceDownloadURL, true) || !validURL(f.HealthCheckURL) || f.ResourceVersion == 0 {
+		return fail(422, "invalid_server", "Use HTTP or HTTPS for public_url and resource_download_url and HTTPS for health_check_url. Omit credentials, queries and fragments. Use a nonzero resource version")
 	}
 	if policy == nil || !policy.AllowsURL(f.HealthCheckURL) {
 		return fail(422, "health_host_not_allowed", "The PV operator must allow this health-check host")

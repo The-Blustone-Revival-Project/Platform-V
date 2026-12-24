@@ -134,19 +134,9 @@ func (s Service) Register(ctx context.Context, app string) (Login, error) {
 // Every successful login replaces the account's OTP and invalidates the old
 // one across games/servers. Failed logins leave the active OTP unchanged.
 func (s Service) Authenticate(ctx context.Context, app string, id uint32, token string) (Login, error) {
-	record, err := s.Repo.Lookup(ctx, id)
-	if errors.Is(err, ErrNotFound) {
-		return Login{}, ErrCredentials
-	}
+	record, err := s.verifiedLogin(ctx, app, id, token)
 	if err != nil {
 		return Login{}, err
-	}
-	hash := sha256.Sum256([]byte(token))
-	if record.Account.AppCode != app || subtle.ConstantTimeCompare(hash[:], record.VSHash[:]) != 1 {
-		return Login{}, ErrCredentials
-	}
-	if record.Frozen && (record.ResumeAt == nil || s.now().Before(*record.ResumeAt)) {
-		return Login{}, ErrFrozen
 	}
 	otp, err := secret()
 	if err != nil {
@@ -207,3 +197,26 @@ func WithServerSelection(ctx context.Context, id int32) context.Context {
 	return context.WithValue(ctx, selectionKey{}, id)
 }
 func SelectedServer(ctx context.Context) int32 { v, _ := ctx.Value(selectionKey{}).(int32); return v }
+
+// ValidateLogin checks credentials and account eligibility without issuing an OTP.
+func (s Service) ValidateLogin(ctx context.Context, app string, id uint32, token string) error {
+	_, err := s.verifiedLogin(ctx, app, id, token)
+	return err
+}
+func (s Service) verifiedLogin(ctx context.Context, app string, id uint32, token string) (Record, error) {
+	record, err := s.Repo.Lookup(ctx, id)
+	if errors.Is(err, ErrNotFound) {
+		return Record{}, ErrCredentials
+	}
+	if err != nil {
+		return Record{}, err
+	}
+	hash := sha256.Sum256([]byte(token))
+	if record.Account.AppCode != app || subtle.ConstantTimeCompare(hash[:], record.VSHash[:]) != 1 {
+		return Record{}, ErrCredentials
+	}
+	if record.Frozen && (record.ResumeAt == nil || s.now().Before(*record.ResumeAt)) {
+		return Record{}, ErrFrozen
+	}
+	return record, nil
+}

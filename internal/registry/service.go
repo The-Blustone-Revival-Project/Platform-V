@@ -161,6 +161,7 @@ func (s *Service) Transfer(ctx context.Context, c Command, id int32, owner strin
 		if v.Owner != owner {
 			// Capabilities belong to the world. Acceptance belongs to its owner.
 			v.AgreementAcceptance = nil
+			v.SupportsPlatformManda = false
 		}
 		v.Owner = owner
 		v.ContactHistory = append(v.ContactHistory, ContactRecord{v.Owner, c.Now})
@@ -243,6 +244,22 @@ func (s *Service) Crowded(ctx context.Context, c Command, id int32, enabled bool
 			return nil, e
 		}
 		v.Crowded = enabled
+		v.UpdatedAt = c.Now
+		st.Servers[id] = v
+		return agreementView(*st, v, c.Now), nil
+	})
+}
+
+func (s *Service) SupportsPlatformManda(ctx context.Context, c Command, id int32, enabled bool) (Reply, error) {
+	return s.Repo.Change(ctx, c, func(st *State) (any, error) {
+		if e := pv(st, c.Actor); e != nil {
+			return nil, e
+		}
+		v, e := owned(st, c.Actor, id)
+		if e != nil {
+			return nil, e
+		}
+		v.SupportsPlatformManda = enabled
 		v.UpdatedAt = c.Now
 		st.Servers[id] = v
 		return agreementView(*st, v, c.Now), nil

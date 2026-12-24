@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -85,6 +86,10 @@ func main() {
 	config.DefaultProfileURL, err = defaultProfileURL()
 	if err != nil {
 		log.Error("configuration_error", "code", "default_profile_url")
+		os.Exit(1)
+	}
+	if v := os.Getenv("PLATFORM_MANDA_ENABLED"); v != "" && v != "false" && v != "true" {
+		log.Error("configuration_error", "code", "platform_manda_enabled")
 		os.Exit(1)
 	}
 	h := httpapi.Handler{Service: accounts.Service{Repo: store, OTPTTL: otpTTL}, Config: config, Log: log}
@@ -186,6 +191,8 @@ func main() {
 	}
 	var playerDone chan struct{}
 	if players != nil && mode.api {
+		players.PlatformMandaEnabled = os.Getenv("PLATFORM_MANDA_ENABLED") == "true"
+		h.Mail = players.Mail
 		h.ColdWorld = players.ColdWorld
 		h.LoginDenied = players.NotifyEntryDenied
 		h.ProfileURL = players.ProfileURL
@@ -193,7 +200,9 @@ func main() {
 		h.WebOrigin = players.PublicURL
 		h.SNSList = players.SNSList
 		server.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == "/pv_account/get_token" {
+			if strings.HasPrefix(r.URL.Path, "/relation/") || r.URL.Path == "/v2/purchase/ReqIAPRef" {
+				players.Relations(w, r)
+			} else if r.URL.Path == "/pv_account/get_token" {
 				players.TokenHandler(w, r)
 			} else if r.URL.Path == "/account/Unregister" {
 				players.UnregisterHandler(w, r)

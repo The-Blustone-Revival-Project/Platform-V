@@ -2,6 +2,7 @@
 package player
 
 import (
+	"blustone-platformv/internal/accounts"
 	"blustone-platformv/internal/nicknames"
 	"blustone-platformv/internal/registry"
 	"bytes"
@@ -24,7 +25,7 @@ func TestValidationIncludesDisplayIdentityAndRequiresOwnScope(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	login, e := s.Accounts.Authenticate(ctx, "_SR", v.PVID, v.Token)
+	login, e := s.Accounts.Authenticate(accounts.WithServerSelection(ctx, 4), "_SR", v.PVID, v.Token)
 	if e != nil {
 		t.Fatal(e)
 	}

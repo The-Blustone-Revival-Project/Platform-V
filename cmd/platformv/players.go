@@ -5,6 +5,7 @@ import (
 	"blustone-platformv/internal/accounts"
 	"blustone-platformv/internal/blobphotos"
 	"blustone-platformv/internal/exportsign"
+	"blustone-platformv/internal/mailbox"
 	"blustone-platformv/internal/player"
 	"blustone-platformv/internal/registry"
 	"blustone-platformv/internal/storage"
@@ -162,6 +163,11 @@ func playerRuntime(log *slog.Logger, store *storage.SQLite, account accounts.Ser
 	if !ok {
 		return nil, nil, bad
 	}
+	worlds, err := mailbox.Load(os.Getenv("MAIL_GRANTS_FILE"))
+	if err != nil {
+		return nil, nil, bad
+	}
+	service.Mail = &mailbox.Service{Store: store, App: app, Worlds: worlds, Authorize: reg.AuthorizeValidator}
 	h.Players = player.Handler{Service: service, Identities: identities, PhotoClient: client, Log: log}
 	// A trusted CA and validate scope are necessary, but never activate a game
 	// identity on their own. Pin it to the current accepting server owner.

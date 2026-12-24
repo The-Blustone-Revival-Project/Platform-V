@@ -6,6 +6,7 @@ package httpapi
 
 import (
 	"blustone-platformv/internal/accounts"
+	"blustone-platformv/internal/mailbox"
 	"blustone-platformv/internal/nicknames"
 	"blustone-platformv/internal/observability"
 	"blustone-platformv/internal/pushoptions"
@@ -64,6 +65,7 @@ func (c Config) validate(registry bool) error {
 }
 
 type Handler struct {
+	Mail        *mailbox.Service
 	GameOptions func(context.Context, uint32, string, []pushoptions.Option, bool) ([]pushoptions.Option, error)
 	// PVSupportURL reloads the platform customer_service destination. Missing
 	// configuration falls back to the existing localized PV support page.
@@ -116,6 +118,10 @@ func accountFailureData(pvid uint64) map[string]any {
 }
 
 func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/message/") && h.Mail != nil {
+		h.mail(w, r)
+		return
+	}
 	if r.URL.Path == "/push/GetOption" || r.URL.Path == "/push/SetOption" {
 		h.gameOptions(w, r)
 		return
@@ -286,6 +292,25 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := accounts.WithServerSelection(r.Context(), int32(id))
+	// A fresh guest starts at zero. Check returning credentials before exposing
+	// an ID to a world and before replacing an existing OTP.
+	var free uint32
+	if route == "/v2/account/Login" && h.Mail != nil && h.Mail.HasSummary(server.ID) {
+		if e := h.Service.ValidateLogin(ctx, h.Config.AppCode, uint32(pvid), r.PostForm.Get("vs_token")); e != nil {
+			if errors.Is(e, accounts.ErrCredentials) || errors.Is(e, accounts.ErrFrozen) {
+				fail(3)
+			} else {
+				fail(14)
+			}
+			return
+		}
+		summary, e := h.Mail.Summary(ctx, server.ID, uint32(pvid))
+		if e != nil {
+			fail(14)
+			return
+		}
+		free = summary.Free
+	}
 	var result accounts.Login
 	if route == "/v2/account/RegisterGuest" {
 		result, err = h.Service.Register(ctx, h.Config.AppCode)
@@ -336,7 +361,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// values are deliberate; this service does not invent a game inventory.
 	data := map[string]any{"pvid": result.Account.PVID, "vs_token": result.VSToken, "otp": result.OTP,
 		"nick_name": result.Account.Nickname, "nickname_confirm": confirmed, "email": "", "profile_url": profile, "profile_status": "",
-		"iap_quantity": 0, "action_benefit_quantity": 0, "iap_buy_cnt": []any{}, "begin_utc": result.Account.CreatedAt.Unix(),
+		"iap_quantity": 0, "action_benefit_quantity": free, "iap_buy_cnt": []any{}, "begin_utc": result.Account.CreatedAt.Unix(),
 		"new_res_ver": server.ResourceVersion, "country_code": "US", "srv_id": server.ID, "server_url": server.PublicURL,
 		"login_day_count": 0, "web_token": "", "iv": "", "sns_list": map[string]string{"7": strconv.FormatUint(uint64(result.Account.PVID), 10)},
 		"url_list": worldLinks}

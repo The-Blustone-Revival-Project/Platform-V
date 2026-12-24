@@ -161,3 +161,7 @@ Maintenance pages support both site-root and nested-prefix static hosting. Their
 Browser hosting can optionally separate authentication with `LOGIN_PUBLIC_URL` (defaults to `PLAYER_PUBLIC_URL`). Discord sign-in and guest-link OAuth use that origin; My Info, exports and support remain on `PLAYER_PUBLIC_URL`. See [split browser origins](docs/web-hosting.md#separate-login-and-account-origins).
 
 Game-notification settings are documented in [the native/Natara preference guide](docs/game-notification-preferences.md). This does not register push tokens or enable game-message delivery.
+
+### Mail
+
+See [world and platform mail](docs/mail.md) for native routes, publisher permissions, SQLite storage and the synchronous inventory grant contract.

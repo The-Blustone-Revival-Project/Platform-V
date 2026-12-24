@@ -132,9 +132,9 @@ Content-Type: application/json
     "en":{"name":"Classic World","description":"Original-style rules"},
     "ja":{"name":"Classic World JP","description":"Japanese-supported world"}
   },
-  "public_url":"https://classic.example.invalid",
+  "public_url":"http://classic.example.invalid",
   "resource_version":"202612130001",
-  "resource_download_url":"https://resources.example.invalid/classic",
+  "resource_download_url":"http://resources.example.invalid/classic",
   "health_check_url":"https://classic.example.invalid/readyz"
 }
 ```
@@ -151,9 +151,9 @@ Example response, before health checks have admitted it:
         "en":{"name":"Classic World","description":"Original-style rules"},
         "ja":{"name":"Classic World JP","description":"Japanese-supported world"}
       },
-      "public_url":"https://classic.example.invalid",
+      "public_url":"http://classic.example.invalid",
       "resource_version":"202612130001",
-      "resource_download_url":"https://resources.example.invalid/classic",
+      "resource_download_url":"http://resources.example.invalid/classic",
       "health_check_url":"https://classic.example.invalid/readyz",
       "maintenance_starts_at":null,"crowded":false,"new":false,"new_expires_at":null,
       "health":{"status":"unknown","consecutive_failures":0,"consecutive_successes":0,"checked_at":null},
@@ -166,7 +166,7 @@ Example response, before health checks have admitted it:
 }
 ```
 
-Times are UTC RFC3339, with optional fractional seconds. IDs are positive signed-32-bit integers; 4 is not reserved. Resource versions are **quoted decimal uint64 strings**, not JSON numbers. All three URLs must be HTTPS, maximum 2048 characters, without userinfo, query or fragment. Paths are permitted. The health host must be permitted in operator configuration before registration.
+Times are UTC RFC3339, with optional fractional seconds. IDs are positive signed-32-bit integers; 4 is not reserved. Resource versions are **quoted decimal uint64 strings**, not JSON numbers. For registration and PATCH, `public_url` and `resource_download_url` accept HTTP or HTTPS. For Blustone 2.8.0.1, supply direct HTTP URLs that do not redirect to HTTPS. PV preserves the supplied scheme. The `health_check_url` must use HTTPS. All three URLs must be absolute, at most 2048 bytes, without userinfo, query or fragment. Paths are permitted. The health host must be permitted in operator configuration before registration.
 
 Supported language codes match the native client: `en`, `ko`, `ja`, `zh`, `zh-hant`. `languages` is a unique nonempty array; its first member supplies the fallback localization when a client translation is missing. Every supported language needs a localization; additional native-language translations are allowed. Names are nonblank, up to 120 UTF-8 bytes; descriptions up to 1000 bytes. Send both `name` and `description`, including an empty description when appropriate.
 
@@ -490,3 +490,12 @@ listed immediately. Unsupported deletion requests remain blocked with
 and a recipient are configured, or record manual resolution. Changing a
 flag does not recall existing work. Drain accepted jobs before retiring a
 worker. Do not use transient readiness failures to change declarations.
+
+## Platform Manda eligibility
+
+Only a PV owner can call `PUT /servers/{id}/platform-manda` with
+`{"enabled":true}` or `{"enabled":false}` under the normal revision and
+idempotency rules. The field `supports_platform_manda` defaults to false.
+Ownership transfer clears this permission. Export and erasure capabilities
+survive transfer. This is a future eligibility flag only. Keep it off for
+Fixture World. There is no paid balance, checkout or spending operation.

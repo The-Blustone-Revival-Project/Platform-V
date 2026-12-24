@@ -2,7 +2,6 @@
 package player
 
 import (
-	"blustone-platformv/internal/messagequeue"
 	"blustone-platformv/internal/registry"
 	"database/sql"
 	"errors"
@@ -130,8 +129,8 @@ func (h ServiceMessageAdminHandler) ServeHTTP(w http.ResponseWriter, r *http.Req
 			if m.Status == "cancelled" && v.Action == "cancel" && m.Reason == v.Reason {
 				return nil
 			}
-			if m.Status == "completed" || m.Status == "cancelled" || (m.Status == "leased" && h.Service.now().Before(m.LeaseUntil)) {
-				return messagequeue.ErrConflict
+			if m.Sending || m.Status == "completed" || m.Status == "cancelled" || (m.Status == "leased" && h.Service.now().Before(m.LeaseUntil)) {
+				return errOutboxConflict
 			}
 			if v.Action == "cancel" {
 				m.Status = "cancelled"
@@ -144,7 +143,7 @@ func (h ServiceMessageAdminHandler) ServeHTTP(w http.ResponseWriter, r *http.Req
 						if m.App == c.App && m.Kind == chatErasure && c.Kind == "chat" {
 							recipient = id
 						}
-						if m.App == c.App && m.Kind == gameErasure && m.Subject != "" && c.Kind == "game" {
+						if m.App == c.App && m.Kind == gameErasure && m.Subject != "" && c.Kind == "game" && st.Servers[m.ServerID].SupportsDeletion && !st.Servers[m.ServerID].Erased {
 							for _, world := range c.Servers {
 								if world == m.ServerID {
 									recipient = id
@@ -154,7 +153,7 @@ func (h ServiceMessageAdminHandler) ServeHTTP(w http.ResponseWriter, r *http.Req
 					}
 				}
 				if recipient == "" {
-					return messagequeue.ErrConflict
+					return errOutboxConflict
 				}
 				m.Recipient = recipient
 				m.Status = "pending"
@@ -163,8 +162,7 @@ func (h ServiceMessageAdminHandler) ServeHTTP(w http.ResponseWriter, r *http.Req
 			}
 			m.ReviewedBy = actor
 			m.ReviewedAt = h.Service.now()
-			m.Worker = ""
-			m.LeaseHash = ""
+
 			m.LeaseUntil = time.Time{}
 			q.Events[m.ID] = m
 			return nil
@@ -172,7 +170,7 @@ func (h ServiceMessageAdminHandler) ServeHTTP(w http.ResponseWriter, r *http.Req
 		switch {
 		case errors.Is(e, sql.ErrNoRows):
 			send(w, 404, map[string]string{"error": "not_found"})
-		case errors.Is(e, messagequeue.ErrConflict):
+		case errors.Is(e, errOutboxConflict):
 			send(w, 409, map[string]string{"error": "resolution_conflict"})
 		case e != nil:
 			send(w, 503, map[string]string{"error": "message_queue_unavailable"})

@@ -153,11 +153,11 @@ func (t *Tracker) Wrap(surface string, next http.Handler) http.Handler {
 // log content or unbounded labels. Query strings never enter this function.
 var routes = strings.Fields(`
 /healthz /readyz /v2/account/RegisterGuest /v2/account/Login /account/Unregister /account/ConfirmNickname
-/pv_account/get_token /launcher/GetBaseInfo /web/login /web/account /web/return
+/push/GetOption /push/SetOption /pv_account/get_token /launcher/GetBaseInfo /web/login /web/account /web/return
 /oauth/discord/start /oauth/discord/callback /web-api/me /web-api/complete
 /web-api/link /web-api/delete /web-api/export /web-api/export/redeem
 /web-api/logout /web-api/support /profiles/{photo} /exports/signing-key /support
-/internal/accounts/v1/validate
+/internal/accounts/v1/validate /internal/accounts/v1/notifications /internal/natara/v1/notifications/authorize
 /internal/natara/v1/me /internal/natara/v1/principals /internal/natara/v1/principals/{discord_id}
 /internal/natara/v1/policies/terms /internal/natara/v1/policies/privacy /internal/natara/v1/account/login-url
 /internal/natara/v1/servers /internal/natara/v1/servers/{id}
@@ -170,9 +170,8 @@ var routes = strings.Fields(`
 /internal/natara/v1/players/me/requests/{request_id}
 /internal/natara/v1/players/me/requests/{request_id}/export
 /internal/natara/v1/players/me/photo /internal/natara/v1/players/{pvid}/freeze
-/internal/natara/v1/players/me/notifications
-/internal/natara/v1/notifications/claim /internal/natara/v1/notifications/ack
-/internal/services/v1/messages/claim /internal/services/v1/messages/ack /internal/services/v1/messages/renew
+/internal/natara/v1/players/me/preferred-world /internal/natara/v1/players/me/game-notifications /internal/natara/v1/players/me/notifications
+/internal/services/v1/messages/export
 /internal/natara/v1/service-messages/list /internal/natara/v1/service-messages/resolve
 `)
 

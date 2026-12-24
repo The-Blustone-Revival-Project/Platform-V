@@ -1,37 +1,40 @@
-# Service-message queue
+# Account work and broker cutover
 
-Implemented in Platform-V; not deployed by this change. Chat and game-service
-consumers are separate integrations. The off-VM deletion journal and restore
-replay are not implemented here.
+PV records intent in the same SQLite transaction as the account change.
+Only the independent Queue service leases work to consumers. The private
+PV service listener accepts export contributions. It cannot dispatch jobs.
+See [account workers](player-services.md#independent-account-workers) for
+the broker roles, mounted credentials and collection deadline.
 
-## Shared engine, isolated audiences
+## Upgrade sequence
 
-PV uses one lease/retry engine for existing player notices and new service
-messages. The old `notifications-v1` encrypted document, IDs, field names,
-preferences, outstanding leases and five-minute expiry remain unchanged. New
-service deliveries use a separate `service-messages-v1` encrypted document in the
-same accounts SQLite database. Both commit through the existing transaction and
-storage adapters; no broker, container or dependency was added.
+1. Back up both databases. Review pending, blocked and leased erasures in the
+   owner list. Reconcile ambiguous Discord sends before moving producers.
+2. Provision the workflow contracts, scheduler and identity grants on Queue.
+   Configure PV and Chat with separate broker client certificates. Verify the
+   original PV notification scope and recipient mappings for private callbacks.
+3. Pause writers briefly and stop the old consumers and publishers. Do not mix
+   old and new binaries on the same databases. Start the new broker consumers
+   and PV workers, then resume requests.
+4. Pending PV requests and recipient outboxes publish under their original
+   random IDs. Previously leased work waits for the later of retry time and
+   lease expiry. Notifications retain their original expiry. Completed,
+   cancelled and blocked deliveries stay closed to automatic publication.
+5. Check broker receipts, blocked counts and dead letters. Verify a synthetic
+   account export, consent check and deletion before retiring the old images.
+   Rollback requires stopping writers and reconciling accepted jobs against
+   the checkpoint. Never blindly replay Discord sends or restore erased data.
 
-This is shared infrastructure, not a shared mailbox. User notice preferences and
-five-minute expiry never suppress or expire deletion tasks. Existing notification
-consumers need no changes. A notifications, management or validation permission
-alone does not authorize service-message access.
+A network outage leaves work in the encrypted outbox. Broker retries use
+identical keys. A crash after Discord accepted a DM can still cause duplicates.
+No retroactive recipient discovery is possible if historical erasures lack
+a recorded recipient.
 
 ## Configuration
-
-Enable `PLAYER_FEATURES` and its existing private registry listener first. Set
-`SERVICE_MESSAGES_CONFIG_FILE` to an operator-controlled JSON file, for example
-`/config/service-messages.json`, based on
-[the example](../config/service-messages.example.json). The default is unset:
-service-task production is off, and the private worker API denies access.
-Enabling an empty configuration records missing destinations as blocked work.
-It does not retroactively discover or notify services for old deletion requests.
 
 | Setting | Default | Constraints |
 | --- | --- | --- |
 | `SERVICE_MESSAGES_CONFIG_FILE` | unset | Exact URI SAN to stable recipient mappings, independent of other scopes. |
-| `SERVICE_MESSAGE_LEASE` | `2m` | Whole seconds, 5 seconds to 15 minutes. |
 | `SERVICE_MESSAGE_RETENTION` | `720h` | Completed/cancelled delivery retention; whole seconds, 1 hour to 365 days. |
 
 Restart PV after changing subscriptions or durations. Invalid configuration fails
@@ -75,12 +78,12 @@ An enqueue failure rolls back erasure. Existing deletion request idempotency
 applies; tasks have different opaque IDs for each recipient.
 
 - `player.erasure_requested.v1` has only `payload.pvid` as a decimal string.
-- `discord_user.erasure_requested.v1` has only `payload.discord_user_id` as a string.
+- `discord_user.erasure_requested.v1` carries discord_user_id, event_id and the original created_at cutoff.
 
 Neither message contains the other audience's identifier, a global request ID,
 credentials, profile, nickname, reason, other destinations or internal worker
 metadata. Game recipients are selected from recorded visits, including visits to
-now-disabled or removed server listings. Incomplete history creates a blocked
+now-disabled server listings. Missing, erased or unsupported worlds are blocked for review. Incomplete history creates a blocked
 `coverage_incomplete` marker; PV never broadcasts a PVID to unvisited partners.
 An unconfigured visited game or linked Chat destination creates a
 `recipient_unconfigured` blocked task. Guests without a Discord link produce no
@@ -92,76 +95,15 @@ activity if the user returns or creates a new account while delivery is delayed.
 Enable Chat dispatch only with corresponding player-facing scope communication.
 PV does not delete Discord's own messages or independent providers' copies.
 
-## Private worker API
+## Broker delivery
 
-All three endpoints require POST JSON, a verified mTLS chain and an explicitly
-mapped certificate identity. Body limit is 16 KiB. Duplicate/unknown properties,
-query parameters and invalid limits are rejected. Responses are direct JSON,
-not the native encrypted client envelope. See
-[the OpenAPI contract](service-messages-openapi.json).
-
-`POST /internal/services/v1/messages/claim`:
-
-```json
-{"limit":20}
-```
-
-Default 20, maximum 100; an idle queue returns `{"data":[]}`. PV chooses eligible
-deliveries for the certificate's recipient. Example game response:
-
-```json
-{
-  "data": [{
-    "id": "<43-character opaque delivery ID>",
-    "type": "player.erasure_requested.v1",
-    "created_at": "2027-01-01T12:00:00Z",
-    "payload": {"pvid":"2143556402"},
-    "lease_until": "2027-01-01T12:02:00Z",
-    "lease_token": "<43-character opaque token>"
-  }]
-}
-```
-
-Chat receives the other type and `{"discord_user_id":"123456789012345678"}`.
-IDs/tokens are URL-safe strings; only token hashes are persisted. Competing workers
-cannot simultaneously claim the same delivery. Expired leases are reclaimed with
-new tokens. Poll modestly, such as every five seconds while idle, and claim only
-what the worker can process within its leases.
-
-`POST /internal/services/v1/messages/ack`:
-
-```json
-{"id":"<delivery ID>","lease_token":"<current token>","outcome":"completed"}
-```
-
-| Outcome | Meaning |
-| --- | --- |
-| `completed` | Authorized erasure durably finished, or the subject was already absent. Never means merely accepted or scheduled. |
-| `retry` | Temporary failure. Optional integer `retry_after_seconds` 0–86400. PV applies at least its jittered exponential backoff. |
-| `blocked` | Operator review needed. Required `reason`: `manual_review_required`, `retained_evidence` or `unsupported_scope`. No arbitrary text. |
-
-Success is `{"acknowledged":true}`. The same terminal acknowledgement with the
-same service/token/outcome is idempotent; a changed blocked reason conflicts.
-Retry releases the lease. Pending/blocked jobs have no silent TTL. Late/stale
-leases return 409; unknown and cross-recipient IDs both return 404. Missing
-subscriptions return 403; queue failure returns 503. Malformed input returns
-400/413/415. Data rows are not included in error responses.
-
-`POST /internal/services/v1/messages/renew`:
-
-```json
-{"id":"<delivery ID>","lease_token":"<current token>"}
-```
-
-Returns `{"lease_until":"<RFC3339 timestamp>"}` using the configured lease from
-now. Renew before expiry. Expired leases cannot be revived. Subscription authority
-is checked for every request, so revoked workers cannot renew or acknowledge.
-A known successful erasure whose acknowledgement was lost should retry its ack,
-not restart destructive work unnecessarily.
-
-Delivery is at least once. Consumers need durable task state keyed by delivery ID
-and idempotent erasure. Worker failure after deletion and before ack may redeliver.
-A new certificate mapped to the same stable recipient can recover its work.
+Chat consumes account-delete-chat with only discord_user_id, event_id,
+created_at and the event type. The cutoff is immutable. Each world consumes
+account-delete-world-ID with only pvid and the event type. Acknowledge after
+durable local erasure. Retry holds or storage failures, and reconcile dead
+letters before redrive. The parent confirms PV cleanup separately.
+PV marks a recipient completed only on a successful broker receipt.
+Once submission starts, PV cannot safely cancel or reroute that event.
 
 ## Review, progress and retention
 
@@ -201,29 +143,3 @@ schedule. Startup/hourly retention does not constitute forensic disk erasure.
 Hourly `service_message_summary` logs contain pending/blocked counts and oldest
 outstanding age, not account identifiers. Worker request logs contain status,
 count, duration and outcome only. No new external analytics service is required.
-
-## Boundaries and verification
-
-No Chat/game consumer is implemented in this repository. Until recipients are
-configured and consumers acknowledge work, PV must not claim their data is erased.
-Harassment/security evidence exceptions must be reviewed and represented honestly;
-workers must not acknowledge full completion while silently retaining such data.
-Original policy drafts remain undeployed.
-
-The off-VM deletion journal and tested restore reconciliation remain separate,
-unimplemented work. This local transactional queue survives a process restart,
-but cannot independently survive loss of the VM or rollback to an older backup.
-Do not describe it as a completed disaster-recovery safeguard.
-
-Tests cover payload isolation, strict configuration, revoked/unverified identities,
-competing workers, stale tokens, renewal, reopened SQLite persistence, transaction
-rollback, guest requests, incomplete visit coverage, terminal retention, blocked
-work and PV-owner review. Existing notification tests continue to cover expiry,
-consent, incidents, leases and acknowledgement compatibility.
-
-### Cross-project acceptance
-
-A local test against the actual Chat implementation passed, including interrupted
-partial cleanup and fresh-process redelivery over the real mTLS bridge. See
-[the acceptance report](chat-erasure-acceptance.md) for reproduction, source hashes
-and limits. Production subscriptions remain disabled until explicitly deployed.

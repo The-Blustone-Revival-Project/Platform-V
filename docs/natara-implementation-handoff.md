@@ -14,7 +14,7 @@ Read these files with this brief:
 | [Server-management API](natara-api.md) | Roles, registry revisions, mutations, health, ordering and examples. |
 | [Player services](player-services.md) | Account lifecycle, photos, exports and deployment. |
 | [Nickname API](nicknames.md) and [policy](nickname-policy.md) | Uniqueness, approval authority and mandatory reservations. |
-| [Notification worker](natara-notifications.md) | Consent, claim/ack, leases, expiry and delivery outcomes. |
+| [Notification worker](natara-notifications.md) | Consent, delivery authorization, expiry and delivery outcomes. |
 | [Signed exports](signed-exports.md) | Authentic export attachment retrieval and handling. |
 | [Cryptography](cryptography.md) | Required private TLS policy. |
 
@@ -30,7 +30,7 @@ The normal private origin is `https://accounts:8091`, under `/internal/natara/v1
 
 Provision an independent client certificate with an exact URI SAN entry in PV's `NATARA_IDENTITIES_FILE`. The example `spiffe://blustone.local/natara` has `manage`, `catalog`, `notifications`, and `nickname_approve`. Scope changes require restarting PV. A dedicated notification worker may use its own notifications-only identity. A trusted certificate chain alone does not grant scope. Certificate issuance and revocation remain operator tasks; bot server registration does not issue partner certificates.
 
-For human operations, set exactly one `X-Discord-User-ID` from the authenticated Discord interaction. Never accept it as an editable command argument or let an LLM select it. Keep Discord IDs as decimal strings, including in JavaScript. Worker claim/ack operations have no human actor header. Catalog reads need no actor. Game PVID/OTP validation is a separate service scope, not a bot requirement.
+For human operations, set exactly one `X-Discord-User-ID` from the authenticated Discord interaction. Never accept it as an editable command argument or let an LLM select it. Keep Discord IDs as decimal strings, including in JavaScript. Worker authorization checks have no human actor header. Catalog reads need no actor. Game PVID/OTP validation is a separate service scope, not a bot requirement.
 
 The Go bridge accepts JSON on stdin and produces `{status,etag,idempotency_replayed,body}` on stdout. An HTTP error still exits zero: inspect status/body. A nonzero process exit means no authoritative HTTP result. Invoke with an argument array and no shell; never put credentials into arguments or logs. See the reference invocation in [the API guide](natara-api.md#tls-capable-reference-client). Its response reader is bounded at 8 MiB; photo-bearing exports can be larger. For large exports use a compatible bounded HTTP client or deliberately extend the bridge's response handling instead of silently truncating attachments.
 
@@ -50,7 +50,7 @@ Persist a prepared operation before transmitting a mutation: actor, method, path
 | Registry mutations | JSON, Idempotency-Key and quoted If-Match revision; read first. Receipts last seven days. |
 | Player mutations | JSON and Idempotency-Key; no registry If-Match. Includes nickname availability checks. Receipts last seven days. |
 | Photo refresh | Natural PUT semantics; no durable receipt guarantee. Reconcile summary after uncertainty; a repeated actual refresh may create another URL. |
-| Notification claim/ack | Lease protocol; no actor, registry revision or command Idempotency-Key. |
+| Notification authorization | No actor, registry revision or command Idempotency-Key. |
 
 On timeout/503, retry boundedly with jitter using the prepared operation. On 412, fetch current state, show the change and obtain a new deliberate edit/key. Never automatically overwrite a conflicting registry update. On 409, distinguish stale lease, name taken, idempotency conflict and other domain conflicts. Parse both string and structured `error` values; handlers do not all use an identical error wrapper. Sanitize user-facing messages. A replayed success can contain an old revision; fetch again before another edit. Do not keep retrying an uncertain command beyond receipt retention without reconciliation/operator review.
 
@@ -128,18 +128,9 @@ Freeze preserves vs_token but invalidates OTP and blocks authentication. Unfreez
 
 ## Notifications and Discord delivery
 
-Implement a separate pull worker using notifications scope. All current deliveries are private DMs with an explicit recipient; public guild broadcasts are not implemented in this queue. Preferences default off. General announcements need a separate explicit guild/channel policy and must not be inferred from DM failure.
-
-1. POST `/notifications/claim` with a small limit (default 20, maximum 100); idle polling around five seconds is sufficient initially.
-2. Validate delivery type, kind and timestamps. Current kinds are account_suspended, maintenance_entry_denied and maintenance_reminder. Unknown kinds/destinations must not be sent blindly; alert the operator and allow expiry rather than inventing content.
-3. Check both expires_at and lease_until immediately before sending. Defaults: notice lifetime five minutes, lease 30 seconds; PV settings are configurable. Keep batches small enough to finish before leases expire.
-4. Apply Discord global and per-route pacing. Handle Retry-After through the Discord library. Escape user-controlled server/name text and disable allowed mentions.
-5. POST `/notifications/ack` with id, lease_token and outcome: delivered after Discord acceptance, undeliverable for permanent DM refusal, retry for transient failure (optional retry_after_seconds). Never publicly fall back when DMs are disabled.
-6. Handle 409 stale/replaced lease, 410 expiry and 404 erased/purged records without sending again. If sending succeeded but ack was uncertain, retry the same ack before resending. Persist enough local event/message IDs to reconcile known deliveries.
-
-Exactly-once Discord delivery is not guaranteed across crashes. Lease recovery can duplicate a send; do not claim otherwise. Stop/circuit-break on invalid bot credentials or widespread DM restrictions. Opt-out, canceled incidents and account erasure suppress queued events at claim time; a claimed event still requires worker-side deadline checks. Queued notices contain no OTP or vs_token. A user-initiated account/status command remains the fallback if delivery fails.
-
-Notify privately about suspension and maintenance entry denial using the supplied fields. A maintenance denial can advise restarting/signing in again to refresh the server list. Do not claim a notification refreshed the client's server screen or cleared its credential state. No original Firebase push route is supported; the restoration notification path is Discord, not Android/iOS push.
+Use the independent broker for all delivery. See [notification authorization](natara-notifications.md)
+and the [cutover guide](service-message-queue.md). Expired or denied notices
+must never reach Discord. Guild announcements require their own subscriptions.
 
 ## Logging, privacy and bot persistence
 
@@ -223,3 +214,29 @@ explicit current-owner acceptance per server using
 `PUT /internal/natara/v1/servers/{id}/operator-agreement`. PV enforces this before
 online eligibility; existing worlds are not grandfathered. Full settings updates
 must preserve `operator_agreement`. Bot UI and production rollout are separate.
+
+
+## World-specific page links
+
+Owners can register, read and PATCH the five optional `web_links` destinations
+through the existing server endpoints. Nested null clears a link; omitted keys
+are preserved. Customer service falls back to PV support. See the complete
+[Natara workflow and login projection](world-web-links.md). Platform policy and
+account-page URLs remain outside these owner overrides.
+
+
+## Player world choice
+
+Offer Preferred world in the private account menu and from conversation.
+Show available catalog entries and an Automatic option. Require a player
+click before PUT. Always bind the write to the originating Discord user.
+See the [preferred-world contract](natara-api.md#preferred-world).
+
+## Native game notification preferences
+
+The native GetOption/SetOption APIs and Natara GET/PATCH
+`/internal/natara/v1/players/me/game-notifications` share account-bound storage.
+Guests can save choices; Natara edits only the linked actor's own preferences.
+Chat can deliver opted-in DMs. Do Not Disturb suppresses gameplay and maintenance, while suspension notices follow account consent. Push-token registration stays unpublished.
+See [the schema, option IDs and integration workflow](game-notification-preferences.md).
+Existing `/players/me/notifications` account-alert settings remain separate.

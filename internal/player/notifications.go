@@ -3,8 +3,9 @@ package player
 
 import (
 	"blustone-platformv/internal/accounts"
-	"blustone-platformv/internal/messagequeue"
+
 	"blustone-platformv/internal/registry"
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -14,9 +15,6 @@ import (
 	"strings"
 	"time"
 )
-
-var ErrNotificationConflict = messagequeue.ErrConflict
-var ErrNotificationExpired = messagequeue.ErrExpired
 
 type NotificationPreferences struct {
 	Account   bool    `json:"account_notices"`
@@ -38,23 +36,9 @@ type Notice struct {
 	ResumeAt   *time.Time `json:"resume_at,omitempty"`
 	Created    time.Time  `json:"created_at"`
 	Expires    time.Time  `json:"expires_at"`
+	WorldOwner string     `json:"world_owner,omitempty"`
 	Incident   string     `json:"incident"`
-	messagequeue.Lease
-}
-type NoticeDelivery struct {
-	Delivery   string     `json:"delivery"`
-	ID         string     `json:"id"`
-	Recipient  string     `json:"recipient_discord_id"`
-	PVID       uint32     `json:"pvid"`
-	Kind       string     `json:"kind"`
-	ServerID   int32      `json:"server_id,omitempty"`
-	ServerName string     `json:"server_name,omitempty"`
-	StartsAt   *time.Time `json:"maintenance_starts_at,omitempty"`
-	ResumeAt   *time.Time `json:"resume_at,omitempty"`
-	Created    time.Time  `json:"created_at"`
-	Expires    time.Time  `json:"expires_at"`
-	LeaseUntil time.Time  `json:"lease_until"`
-	LeaseToken string     `json:"lease_token"`
+	outboxState
 }
 type noticeState struct {
 	Preferences map[string]NotificationPreferences `json:"preferences"`
@@ -67,12 +51,6 @@ func (s *Service) notificationTTL() time.Duration {
 		return s.NotificationTTL
 	}
 	return 5 * time.Minute
-}
-func (s *Service) notificationLease() time.Duration {
-	if s.NotificationLease > 0 {
-		return s.NotificationLease
-	}
-	return 30 * time.Second
 }
 func (s *Service) reminderLead() time.Duration {
 	if s.NotificationLead > 0 {
@@ -94,7 +72,12 @@ func (s *Service) noticeTx(ctx context.Context, tx *sql.Tx, fn func(*noticeState
 	if e = fn(&st); e != nil {
 		return e
 	}
+	previous := b
 	b, e = json.Marshal(st)
+	// Polling and authorization reads must not create journal churn on idle systems.
+	if e == nil && bytes.Equal(previous, b) {
+		return nil
+	}
 	if e != nil {
 		return e
 	}
@@ -131,7 +114,11 @@ func serverIncident(v registry.Server) string {
 	}
 	return fmt.Sprintf("server:%d:health:%d:%d", v.ID, v.Health.Generation, v.Health.Incident)
 }
-func (s *Service) enqueue(st *noticeState, n Notice) error {
+func (s *Service) enqueue(ctx context.Context, tx *sql.Tx, st *noticeState, n Notice) error {
+	allowed, err := s.preferenceAllows(ctx, tx, st, n)
+	if err != nil || !allowed {
+		return err
+	}
 	now := s.now()
 	key := n.Recipient + ":" + n.Kind + ":" + n.Incident
 	if _, exists := st.Seen[key]; exists {
@@ -143,7 +130,9 @@ func (s *Service) enqueue(st *noticeState, n Notice) error {
 	}
 	n.ID = id
 	n.Created = now
-	n.Expires = now.Add(s.notificationTTL())
+	if n.Expires.IsZero() {
+		n.Expires = now.Add(s.notificationTTL())
+	}
 	n.Status = "pending"
 	n.Next = now
 	if n.Kind == "maintenance_reminder" && n.StartsAt != nil && n.StartsAt.Before(n.Expires) {
@@ -155,7 +144,7 @@ func (s *Service) enqueue(st *noticeState, n Notice) error {
 }
 
 // Notification consent is explicit. Turning a category off also prevents
-// already-queued events from being leased. Mutation shares the player receipt tx.
+// already-queued events from being sent. Mutation shares the player receipt tx.
 func (s *Service) setNotificationPreferences(ctx context.Context, tx *sql.Tx, actor string, p NotificationPreferences) error {
 	if len(p.Servers) > 100 {
 		return errors.New("invalid_notification_preferences")
@@ -194,7 +183,7 @@ func (s *Service) freezeNotice(ctx context.Context, tx *sql.Tx, id uint32, resum
 	return s.noticeTx(ctx, tx, func(st *noticeState) error {
 		for actor, v := range players.Links {
 			if v.PVID == id && st.Preferences[actor].Account {
-				return s.enqueue(st, Notice{Recipient: actor, PVID: id, Kind: "account_suspended", ResumeAt: resume, Incident: fmt.Sprintf("freeze:%d:%d", id, epoch)})
+				return s.enqueue(ctx, tx, st, Notice{Recipient: actor, PVID: id, Kind: "account_suspended", ResumeAt: resume, Incident: fmt.Sprintf("freeze:%d:%d", id, epoch)})
 			}
 		}
 		return nil
@@ -225,7 +214,7 @@ func (s *Service) NotifyEntryDenied(ctx context.Context, id int32, pvid uint32, 
 		}
 		for actor, who := range players.Links {
 			if who.PVID == pvid && st.Preferences[actor].Entry {
-				return s.enqueue(st, Notice{Recipient: actor, PVID: pvid, Kind: "maintenance_entry_denied", ServerID: id, ServerName: noticeName(v), StartsAt: v.MaintenanceStartsAt, Incident: serverIncident(v)})
+				return s.enqueue(ctx, tx, st, Notice{Recipient: actor, PVID: pvid, Kind: "maintenance_entry_denied", ServerID: id, ServerName: noticeName(v), StartsAt: v.MaintenanceStartsAt, Incident: serverIncident(v)})
 			}
 		}
 		return nil
@@ -234,7 +223,7 @@ func (s *Service) NotifyEntryDenied(ctx context.Context, id int32, pvid uint32, 
 func (s *Service) notificationSweep(st *noticeState) {
 	now := s.now()
 	for id, n := range st.Events {
-		if (n.Status == "pending" || n.Status == "leased") && !now.Before(n.Expires) {
+		if (n.Status == "publishing" || n.Status == "pending" || n.Status == "leased") && !now.Before(n.Expires) {
 			n.Status = "expired"
 			st.Events[id] = n
 		}
@@ -292,7 +281,7 @@ func (s *Service) NotificationsTick(ctx context.Context) error {
 				if now.Before(due) || !now.Before(due.Add(s.notificationTTL())) || !now.Before(*v.MaintenanceStartsAt) {
 					continue
 				}
-				if e = s.enqueue(st, Notice{Recipient: actor, PVID: who.PVID, Kind: "maintenance_reminder", ServerID: id, ServerName: noticeName(v), StartsAt: v.MaintenanceStartsAt, Incident: serverIncident(v)}); e != nil {
+				if e = s.enqueue(ctx, tx, st, Notice{Recipient: actor, PVID: who.PVID, Kind: "maintenance_reminder", ServerID: id, ServerName: noticeName(v), StartsAt: v.MaintenanceStartsAt, Incident: serverIncident(v)}); e != nil {
 					return e
 				}
 			}
@@ -313,7 +302,7 @@ func noticeAllowed(st *noticeState, n Notice) bool {
 	return false
 }
 
-// Recheck cancellation and administrative changes before claiming a notice.
+// Recheck cancellation and administrative changes before publishing a notice.
 func (s *Service) noticeCurrent(ctx context.Context, tx *sql.Tx, n Notice, worlds registry.State) bool {
 	if n.Kind == "account_suspended" {
 		var frozen bool
@@ -321,6 +310,9 @@ func (s *Service) noticeCurrent(ctx context.Context, tx *sql.Tx, n Notice, world
 		return tx.QueryRowContext(ctx, "SELECT frozen,resume_at FROM accounts WHERE pvid=?", n.PVID).Scan(&frozen, &resume) == nil && frozen && (!resume.Valid || s.now().Before(time.Unix(resume.Int64, 0)))
 	}
 	v, ok := worlds.Servers[n.ServerID]
+	if gameKind(n.Kind) {
+		return ok && !v.Disabled && v.Owner == n.WorldOwner
+	}
 	if !ok || v.Disabled || serverIncident(v) != n.Incident {
 		return false
 	}
@@ -330,10 +322,10 @@ func (s *Service) noticeCurrent(ctx context.Context, tx *sql.Tx, n Notice, world
 	return v.ClientState(s.now()) == 5
 }
 
-// ClaimNotices leases atomically across consumers. Expiry takes precedence over
-// leases, and lease tokens are returned once but only their hashes are persisted.
-func (s *Service) ClaimNotices(ctx context.Context, worker string, limit int) ([]NoticeDelivery, error) {
-	out := []NoticeDelivery{}
+// Reserve a publication before network I/O. A crash after submission
+// replays the same stable key, so only the broker owns delivery leases.
+func (s *Service) nextNotices(ctx context.Context, limit int) ([]Notice, error) {
+	out := []Notice{}
 	worlds, e := s.Servers(ctx)
 	if e != nil {
 		return nil, e
@@ -356,23 +348,21 @@ func (s *Service) ClaimNotices(ctx context.Context, worker string, limit int) ([
 		})
 		for _, id := range ids {
 			n := st.Events[id]
-			if n.Status != "pending" && n.Status != "leased" {
+			if !n.ready(s.now()) && n.Status != "publishing" {
 				continue
 			}
-			if !noticeAllowed(st, n) || !s.noticeCurrent(ctx, tx, n, worlds) {
+			allowed, err := s.preferenceAllows(ctx, tx, st, n)
+			if err != nil {
+				return err
+			}
+			if !allowed || !s.noticeCurrent(ctx, tx, n, worlds) {
 				n.Status = "cancelled"
 				st.Events[id] = n
 				continue
 			}
-			if s.now().Before(n.Next) || (n.Status == "leased" && s.now().Before(n.LeaseUntil)) {
-				continue
-			}
-			lease, e := n.Lease.Claim(s.now(), s.notificationLease(), n.Expires, worker)
-			if e != nil {
-				return e
-			}
+			n.Status = "publishing"
 			st.Events[id] = n
-			out = append(out, NoticeDelivery{Delivery: "dm", ID: n.ID, Recipient: n.Recipient, PVID: n.PVID, Kind: n.Kind, ServerID: n.ServerID, ServerName: n.ServerName, StartsAt: n.StartsAt, ResumeAt: n.ResumeAt, Created: n.Created, Expires: n.Expires, LeaseUntil: n.LeaseUntil, LeaseToken: lease})
+			out = append(out, n)
 			if len(out) >= limit {
 				break
 			}
@@ -381,38 +371,17 @@ func (s *Service) ClaimNotices(ctx context.Context, worker string, limit int) ([
 	})
 	return out, e
 }
-
-// AckNotice is idempotent for the same terminal outcome. A send accepted by
-// Discord immediately before a crash may still be duplicated after lease expiry.
-func (s *Service) AckNotice(ctx context.Context, worker, id, lease, outcome string, retry time.Duration) error {
-	var result error
-	e := s.noticeChange(ctx, func(st *noticeState, _ *sql.Tx) error {
-		s.notificationSweep(st)
+func (s *Service) markPublished(ctx context.Context, id string) error {
+	return s.noticeChange(ctx, func(st *noticeState, _ *sql.Tx) error {
 		n, ok := st.Events[id]
-		if !ok {
-			return sql.ErrNoRows
+		if ok && n.Status == "publishing" {
+			n.Status = "published"
+			st.Events[id] = n
 		}
-		if !n.Lease.Matches(worker, lease) {
-			return ErrNotificationConflict
-		}
-		if n.Status == "expired" {
-			result = ErrNotificationExpired
-			return nil
-		}
-		if outcome != "delivered" && outcome != "undeliverable" && outcome != "retry" {
-			return errors.New("invalid_notification_outcome")
-		}
-		if err := n.Lease.Ack(s.now(), worker, lease, outcome, retry, outcome != "retry"); err != nil {
-			return err
-		}
-		st.Events[id] = n
 		return nil
 	})
-	if e != nil {
-		return e
-	}
-	return result
 }
+
 func (s *Service) eraseNotices(ctx context.Context, tx *sql.Tx, actor string) error {
 	return s.noticeTx(ctx, tx, func(st *noticeState) error {
 		delete(st.Preferences, actor)

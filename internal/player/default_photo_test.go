@@ -83,7 +83,7 @@ func TestSharedDefaultSurvivesRefreshDeletionAndCleanup(t *testing.T) {
 	command(t, s, "2001", "delete-photo-owner", func(st *State, tx *sql.Tx) (any, error) {
 		return s.DataRequest(ctx, tx, st, "2001", "deletion", v.PVID, registry.State{})
 	})
-	if e = s.CompleteDeletions(ctx); e != nil {
+	if e = runDeletionJobs(ctx, s); e != nil {
 		t.Fatal(e)
 	}
 	if e = s.CleanPhotos(ctx); e != nil {

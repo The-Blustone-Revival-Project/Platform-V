@@ -54,7 +54,7 @@ func TestRemovedPlayerRoutesPreserveSupportedRequestAccess(t *testing.T) {
 	if w := call("GET", path, "", "2001", ""); w.Code != 200 {
 		t.Fatal("individual request removed", w.Code, w.Body.String())
 	}
-	if w := call("GET", path+"/export", "", "2001", ""); w.Code != 200 {
+	if w := call("GET", path+"/export", "", "2001", ""); w.Code != 202 {
 		t.Fatal("normal export removed", w.Code, w.Body.String())
 	}
 	if w := call("GET", path, "", "2002", ""); w.Code != 404 {

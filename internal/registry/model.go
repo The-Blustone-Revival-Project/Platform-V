@@ -39,6 +39,9 @@ type Text struct {
 // ResourceVersion uses a decimal string on the management API to avoid loss of
 // uint64 precision in JavaScript/Discord bots. Client wire projection is numeric.
 type Fields struct {
+	SupportsExport      bool            `json:"supports_export"`
+	SupportsDeletion    bool            `json:"supports_deletion"`
+	WebLinks            WebLinks        `json:"web_links,omitempty"`
 	Languages           []string        `json:"languages"`
 	Localizations       map[string]Text `json:"localizations"`
 	PublicURL           string          `json:"public_url"`
@@ -47,15 +50,38 @@ type Fields struct {
 	HealthCheckURL      string          `json:"health_check_url"`
 }
 type Patch struct {
-	Languages           *[]string        `json:"languages,omitempty"`
-	Localizations       *map[string]Text `json:"localizations,omitempty"`
-	PublicURL           *string          `json:"public_url,omitempty"`
-	ResourceVersion     *uint64          `json:"resource_version,string,omitempty"`
-	ResourceDownloadURL *string          `json:"resource_download_url,omitempty"`
-	HealthCheckURL      *string          `json:"health_check_url,omitempty"`
+	SupportsExport      *bool              `json:"supports_export,omitempty"`
+	SupportsDeletion    *bool              `json:"supports_deletion,omitempty"`
+	WebLinks            map[string]*string `json:"web_links,omitempty"`
+	Languages           *[]string          `json:"languages,omitempty"`
+	Localizations       *map[string]Text   `json:"localizations,omitempty"`
+	PublicURL           *string            `json:"public_url,omitempty"`
+	ResourceVersion     *uint64            `json:"resource_version,string,omitempty"`
+	ResourceDownloadURL *string            `json:"resource_download_url,omitempty"`
+	HealthCheckURL      *string            `json:"health_check_url,omitempty"`
 }
 
 func (p Patch) apply(f *Fields) {
+	if p.SupportsExport != nil {
+		f.SupportsExport = *p.SupportsExport
+	}
+	if p.SupportsDeletion != nil {
+		f.SupportsDeletion = *p.SupportsDeletion
+	}
+	if p.WebLinks != nil {
+		links := WebLinks{}
+		for key, value := range f.WebLinks {
+			links[key] = value
+		}
+		f.WebLinks = links
+		for key, value := range p.WebLinks {
+			if value == nil {
+				delete(f.WebLinks, key)
+			} else {
+				f.WebLinks[key] = *value
+			}
+		}
+	}
 	if p.Languages != nil {
 		f.Languages = *p.Languages
 	}
@@ -122,6 +148,9 @@ type Server struct {
 // boolean. Epoch means "already active; original start unknown". The next write
 // stores only the timestamp; no independent maintenance flag remains.
 func (s *Server) UnmarshalJSON(data []byte) error {
+	// Before declarations existed, subscribed worlds received erasure work.
+	// Preserve that behavior on old records only. New Fields default to false.
+	s.SupportsDeletion = true
 	type plain Server
 	v := struct {
 		*plain
@@ -130,6 +159,10 @@ func (s *Server) UnmarshalJSON(data []byte) error {
 	}{plain: (*plain)(s)}
 	if err := json.Unmarshal(data, &v); err != nil {
 		return err
+	}
+	if s.Erased {
+		s.SupportsDeletion = false
+		s.SupportsExport = false
 	}
 	if v.Deleted != nil && *v.Deleted {
 		s.Disabled = true
@@ -212,6 +245,9 @@ func validURL(value string) bool {
 	return e == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && u.RawQuery == "" && u.Fragment == "" && u.Opaque == "" && len(value) <= 2048
 }
 func (f Fields) validate(policy *ProbePolicy) error {
+	if err := f.WebLinks.Validate(); err != nil {
+		return err
+	}
 	if len(f.Languages) == 0 || len(f.Languages) > 5 || len(f.Localizations) > 5 {
 		return fail(422, "invalid_server", "Specify supported languages and localizations")
 	}

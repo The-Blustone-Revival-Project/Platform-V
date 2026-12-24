@@ -1,6 +1,6 @@
 # PV player services and Natara integration
 
-This unreleased v1 iteration implements Discord-created/linked accounts, player self-service, freeze policy, copied Discord profile photos and PV-only data requests. Real Discord acceptance tests require operator credentials. The earlier [native web-login simulation](web-login-simulation.md) establishes the client handoff; it does not establish Discord's browser/MFA compatibility.
+This unreleased v1 iteration implements Discord-created/linked accounts, player self-service, freeze policy, copied Discord profile photos and distributed account requests. Real Discord acceptance tests require operator credentials. The earlier [native web-login simulation](web-login-simulation.md) establishes the client handoff; it does not establish Discord's browser/MFA compatibility.
 
 ## Enable in Docker
 
@@ -102,7 +102,7 @@ Example request summary:
 {"data":{"id":"opaque-request-id","pvid":123,"kind":"deletion","created_at":"2026-12-13T00:00:00Z","pv_status":"completed","external":[]}}
 ```
 
-Exports and deletion operate on PV-held data only. `external` is retained as an always-empty compatibility field. No partner work is queued or submitted, and the former server-outcome mutation route is not exposed. A future authenticated partner API will be designed separately. Natara handles its own user confirmations, polling and private file delivery; PV sends no Discord messages.
+See the independent account workers below for service contributions and erasures. The legacy external field remains empty. Natara handles its own user confirmations, polling and private file delivery; PV sends no Discord messages.
 
 ## Freeze, revocation and server access
 
@@ -171,7 +171,7 @@ Wrong/expired/revoked/frozen/deleted credentials return HTTP 401 `{"valid":false
 
 ## Natara notifications
 
-The durable encrypted PV outbox and mTLS claim/ack API are implemented. Natara pulls pending notices; PV never calls Discord. Default undelivered TTL is **five minutes**, configurable through `NOTIFICATION_TTL`. Leases default to 30 seconds and are capped by expiry. Claim and acknowledgement both enforce the deadline.
+PV publishes consent-gated notifications through the [independent broker](natara-notifications.md).
 
 Notifications require explicit linked-player consent. Implemented producers cover account suspensions, valid-credential maintenance entry denials and opt-in scheduled maintenance reminders. General maintenance should use server announcements, not unsolicited bulk DMs. Full worker integration, Discord pacing and actual sending belong to the separate Natara bot. No Discord messages are sent by PV tests.
 
@@ -186,9 +186,9 @@ The implemented guest export flow provides **PV-held data only**, authorized thr
 
 > This export contains your Platform-V account data only. Your game progress and other game data are hosted separately by the game servers and are not included. Requesting game-server data through this guest export feature is not currently supported.
 
-Guest export must not require Discord linking or introduce email collection/delivery. Partner-server export support for guests is deferred to a future iteration. Both guest and Discord-linked exports are PV-only. Partner privacy operations are deferred to a future authenticated API. The guest PV-only export flow is implemented through the My Info page and a five-minute, one-use browser download handoff. Real-client download compatibility remains untested; the private link can be opened in a normal browser.
+Guest export must not require Discord linking or introduce email collection/delivery. Partner-server export support for guests is deferred to a future iteration. Linked players may request a combined package through Natara. The guest PV-only export flow is implemented through the My Info page and a five-minute, one-use browser download handoff. Real-client download compatibility remains untested; the private link can be opened in a normal browser.
 
-PV signs every new export at creation and retains the signed package unchanged. Natara retrieves the owner-only `/players/me/requests/{request_id}/export` endpoint and delivers its `data` object as an attachment, with readable JSON in `payload`. The separate `/signed-export` route is removed. Configure the export key and Docker overlay described in [signed exports](signed-exports.md); missing signing configuration makes export creation fail with 503. Historical unsigned snapshots return 409 `export_signature_unavailable` rather than being re-signed or delivered unsigned. Authenticated browser exports also require signing. No import capability is added.
+PV signs every new export on completion and retains the signed package unchanged. Natara retrieves the owner-only `/players/me/requests/{request_id}/export` endpoint and delivers its `data` object as an attachment, with readable JSON in `payload`. The separate `/signed-export` route is removed. Configure the export key and Docker overlay described in [signed exports](signed-exports.md); missing signing configuration makes export creation fail with 503. Historical unsigned snapshots return 409 `export_signature_unavailable` rather than being re-signed or delivered unsigned. Authenticated browser exports also require signing. No import capability is added.
 
 ## Native account unregistration
 
@@ -216,3 +216,112 @@ Activity updates commit in the same SQLite transaction as registration or OTP ro
 All account pages and maintenance have independent English, Korean, Japanese, Simplified Chinese and Traditional Chinese HTML documents. GetBaseInfo expands `{locale}` in configured URL-list addresses; native language codes `zh`/`zh-hant` map to `zh-CN`/`zh-TW`. My Info consumes its ticket at `/web/account?lang=...` and redirects to the localized page. The browser session and OAuth attempt preserve this selection through linking, completion and export. Page headings and maintenance explanations are not rewritten by JavaScript. Runtime account data/errors use messages already present in each page's HTML. See [web hosting](web-hosting.md) for paths and editing guidance.
 
 New PV export snapshots include nickname confirmation, normalized uniqueness key, assignment time/source and structured Natara approval metadata, plus retained Discord discriminator and profile photo revision. Both guest browser exports and linked-account exports use this snapshot builder. Credentials and browser capabilities remain excluded; existing signed snapshots are unchanged.
+
+
+## Native game notification preferences
+
+The native GetOption/SetOption APIs and Natara GET/PATCH
+`/internal/natara/v1/players/me/game-notifications` share account-bound storage.
+Guests can save choices; Natara edits only the linked actor's own preferences.
+Chat can deliver opted-in DMs. Do Not Disturb suppresses gameplay and maintenance, while suspension notices follow account consent. Push-token registration stays unpublished.
+See [the schema, option IDs and integration workflow](game-notification-preferences.md).
+Existing `/players/me/notifications` account-alert settings remain separate.
+
+## Independent account workers
+
+Enable in PV with an HTTPS origin in `ACCOUNT_QUEUE_ORIGIN`, a CA file in
+`ACCOUNT_QUEUE_CA`, and separate mounted client certificate and key files.
+Use both suffixes `_CERT` and `_KEY` for each prefix below.
+
+| Prefix | Queue permissions |
+| --- | --- |
+| ACCOUNT_QUEUE_PV | Publish account-export and account-delete |
+| ACCOUNT_QUEUE_EXPORT | Consume account-export |
+| ACCOUNT_QUEUE_ERASURE | Consume account-delete and publish account-delete-chat and each approved account-delete-world-ID |
+
+Keep `SERVICE_MESSAGES_CONFIG_FILE` configured for recipient routing. Configure
+the same identities and subscriptions on every PV instance. Run the worker
+loop against the same local database. Each pass checks for new work every two
+seconds when idle. Missing broker settings prevent publication. Outstanding work remains local
+until configured, subject to the normal notification and export deadlines.
+See the [cutover guide](service-message-queue.md).
+
+Natara receives a pending request ID. Poll the individual request until completed
+before fetching the signed export. A premature download returns 202 with status.
+The encrypted snapshot records request-time PV data. The worker signs it once.
+Deletion invalidates pending and completed snapshots immediately. One-use browser
+exports remain synchronous. Browser exports cover PV only. Natara can collect Chat and game data as described below.
+
+Deletion revokes access and records recipient work in one local transaction.
+The parent worker finishes registry and photo cleanup. The relay sends Chat the
+Discord ID, immutable event ID and original UTC cutoff, and each visited world
+only its PVID. PV reports recipient completion after observing a done receipt.
+An in-flight submission cannot be cancelled locally because its acknowledgement
+may have been lost. Review queue dead letters and privacy_queue_work_pending
+warnings, correct the cause and redrive the original job before receipt expiry.
+Do not infer downstream completion from PV completion.
+
+For a disposable empty workflow broker on loopback port 19443, set
+`TEST_PRIVACY_QUEUE_DIR` to the absolute generated workflow credential root
+and `TEST_PRIVACY_RECIPIENTS=1` to exercise both recipient acknowledgements with
+`go test ./internal/player -run TestPrivacyWorkers -count=1`. Omit the second
+variable only to leave synthetic work for separate Chat and world tests.
+
+## Combined Natara exports
+
+Use the workflow queue profile. Grant the export identity consume access to
+export-results and publish access to export-chat and each export-world-ID.
+Set `"exports": true` on Chat in SERVICE_MESSAGES_CONFIG_FILE to enable
+Chat contributions. For games, the registration fields below replace the
+per-subscription exports switch. Configure a separate mTLS recipient for
+Chat and one for each world. Confirm each operator's
+participation and player disclosures before enabling collection.
+
+ACCOUNT_EXPORT_WINDOW defaults to 5m and accepts Go durations from 1s to 10m.
+PV persists the request-time platform snapshot, Chat entry and distinct
+visited worlds before dispatch. Unsupported services require no wait.
+Each participating service receives its own random part_id and only its
+Discord user ID or PVID. It must upload before acknowledging the job.
+
+    POST /internal/services/v1/messages/export
+    Content-Type: application/json
+
+    {"part_id":"opaque-value-from-job","status":"completed","data":{"save":null}}
+
+Use declined or too_large without data if necessary. Maximum body 2 MiB,
+combined contribution data 4 MiB. The first accepted response wins. HTTP 200
+means accepted. HTTP 410 means closed or unknown to this certificate.
+Stop retrying both. Retry transient failures. Keep identifiers out of logs.
+
+PV signs when no participants remain pending or the local deadline passes,
+even if the broker is unavailable. Each signed payload includes export_version,
+generated_at, complete, server_history_complete, platform and contributions.
+Each contribution records service, optional server_id, status and successful
+data. Missing history, unsupported, declined, failed, expired, cancelled or
+oversized contributions produce a partial export. The platform object's
+game_data_included flag describes only that section. Signatures attest to
+what PV received. They cannot certify the truth of a partner's claims.
+Schedules and erasure requests retain their existing semantics.
+
+## World account capabilities
+
+A world owner or PV owner can declare two independent booleans on
+`POST /internal/natara/v1/servers` or change them with
+`PATCH /internal/natara/v1/servers/{id}`. Use the normal registry ETag and
+idempotency key. Omitting a field in PATCH preserves its value.
+
+    {"supports_export":true,"supports_deletion":false}
+
+New records start with both off. Older records preserve their previous
+deletion behavior and start with exports off. Reconfirm export support
+in Natara after upgrading, even if the old game subscription set exports.
+Ownership transfers preserve both settings. The new owner must accept
+the operator agreement. A declaration grants no
+certificate, subscription, broker role or access to another server.
+
+PV snapshots declarations at request creation. Unsupported exports are
+listed immediately. Unsupported deletion requests remain blocked with
+`deletion_unsupported` for follow-up. A PV owner may resume after support
+and a recipient are configured, or record manual resolution. Changing a
+flag does not recall existing work. Drain accepted jobs before retiring a
+worker. Do not use transient readiness failures to change declarations.

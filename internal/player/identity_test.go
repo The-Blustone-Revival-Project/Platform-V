@@ -129,7 +129,7 @@ func TestExportOwnedServersAndDeletionErasesRowsPreservingIDs(t *testing.T) {
 	if e != nil || allowed {
 		t.Fatal("pending owner remained available", e)
 	}
-	if e = s.CompleteDeletions(ctx); e != nil {
+	if e = runDeletionJobs(ctx, s); e != nil {
 		t.Fatal(e)
 	}
 	after, _ := s.Registry.Repo.Read(ctx)

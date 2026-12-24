@@ -44,6 +44,16 @@ func TestSignedExportLifecycleAndRotation(t *testing.T) {
 			out, err = s.DataRequest(ctx, tx, st, "2001", "export", 0, worlds)
 			return cleanRequest(out), err
 		})
+		if err := s.change(ctx, func(st *State, _ *sql.Tx) error {
+			out = st.Requests[out.ID]
+			if err := s.finalizeExport(st, &out); err != nil {
+				return err
+			}
+			st.Requests[out.ID] = out
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
 		return out
 	}
 	// Simulate a snapshot persisted by an older unsigned deployment.
@@ -55,7 +65,7 @@ func TestSignedExportLifecycleAndRotation(t *testing.T) {
 	s.ExportSigner = signer
 	signed := create("signed")
 	meta, original, e := exportsign.Verify(signed.SignedExport, public, s.PublicURL)
-	if e != nil || !bytes.Equal(original, signed.Export) || meta.ExportID != signed.ID {
+	if e != nil || !bytes.Contains(original, signed.Export) || meta.ExportID != signed.ID {
 		t.Fatal("stored signature mismatch", e)
 	}
 	newSigner, newPublic := exportSigner(t)

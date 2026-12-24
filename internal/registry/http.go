@@ -112,7 +112,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.Notifications.ServeHTTP(w, r)
 		return
 	}
-	if r.URL.Path == "/internal/accounts/v1/validate" && h.Validation != nil {
+	if (r.URL.Path == "/internal/accounts/v1/validate" || r.URL.Path == "/internal/accounts/v1/notifications") && h.Validation != nil {
 		h.Validation.ServeHTTP(w, r)
 		return
 	}

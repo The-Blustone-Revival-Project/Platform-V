@@ -10,6 +10,22 @@ Discovery echoes the form's decimal `res_ver` as a JSON unsigned integer, includ
 
 With the Natara registry enabled, every discovery request reads its current catalog: language order, localization, recommended server, maintenance/health, Crowded/New and disabled records use the existing registry rules. No management listener is exposed publicly. Without the registry, the startup `servers.json` order is used, servers are shown Normal, and the first server is recommended. Optional `name` and `description` fields label static records; absent names become `Server <ID>`. Static routing has no live health/maintenance metadata; enable the registry for that functionality.
 
+### Saved accounts and automatic login
+
+Discovery remains shared. In player-service deployments PV resolves the
+literal `srv_id=0` on Login after verifying the saved PVID and vs_token.
+It uses the player's [preferred world](natara-api.md#preferred-world), then
+the most recent recorded login world when no choice was saved. For accounts
+without either, PV uses the catalog recommendation for the submitted language
+(default English). Visits use second precision. Ties use the lower world ID.
+
+Normal registry admission applies after selection. An offline or disabled
+choice does not silently transfer a player to another world. An explicit ID
+takes precedence for that login and leaves the saved preference intact.
+Guest registration, duplicate fields and unknown nonzero IDs retain their
+existing validation. Static-only deployments have no player preference resolver.
+See [BlueStacks observations](cold-world-selection.md).
+
 ## Configure discovery
 
 Set `DISCOVERY_FILE` to [config/discovery.json](../config/discovery.json). Base Docker Compose enables it and mounts the config directory read-only. Without the environment variable, discovery is disabled (404), preserving deployments that route it elsewhere.

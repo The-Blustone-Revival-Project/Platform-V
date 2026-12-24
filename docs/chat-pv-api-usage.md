@@ -65,11 +65,8 @@ HTTPS interface; none should be added to the public Transport catalog.
 | POST | `/internal/accounts/v1/validate` | **No** | Used by game services to validate PVID/OTP, not by Chat. |
 | GET | `N/players/me/notifications` | **Yes** | Read notification preferences before showing/toggling controls. |
 | PUT | `N/players/me/notifications` | **Yes** | Saves preference toggles; current UI clears server_ids to the default selection behavior. |
-| POST | `N/notifications/claim` | **Optional worker** | Notification worker; NATARA_NOTIFICATIONS_ENABLED=1. |
-| POST | `N/notifications/ack` | **Optional worker** | Acknowledges delivery/refusal/retry; same notification-worker opt-in. |
-| POST | `/internal/services/v1/messages/claim` | **Optional worker** | Erasure worker; NATARA_ERASURE_ENABLED=1 plus explicit subscription. |
-| POST | `/internal/services/v1/messages/ack` | **Optional worker** | Completed/retry/blocked outcomes; same erasure-worker opt-in. |
-| POST | `/internal/services/v1/messages/renew` | **Optional worker** | Long-running erasure lease renewal; same erasure-worker opt-in. |
+| POST | `N/notifications/authorize` | Optional | Final DM consent |
+| POST | `/internal/services/v1/messages/export` | Optional | Account contribution |
 | POST | `N/service-messages/list` | **No** | PV queue-review API exists, but Chat has no action/menu/tool calling it. |
 | POST | `N/service-messages/resolve` | **No** | PV supports resume/cancel, but Chat has no action/menu/tool calling it. |
 
@@ -136,7 +133,7 @@ counted as available PV implementation here.
   optional `NATARA_ERASURE_ENABLED=1` / `NATARA_NOTIFICATIONS_ENABLED=1` workers.
 - [Notification worker](https://github.com/The-Blustone-Revival-Project/Blustone-Chat/blob/f02efcc/player_notifications.py)
   and [erasure worker](https://github.com/The-Blustone-Revival-Project/Blustone-Chat/blob/f02efcc/chat_erasure.py):
-  claim/ack plus erasure lease renewal.
+  broker consumption and renewal.
 - [PV Natara contract](natara-openapi.json),
   [service-message contract](service-messages-openapi.json),
   [registry handler](../internal/registry/http.go),

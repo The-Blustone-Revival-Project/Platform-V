@@ -8,6 +8,7 @@ import (
 	"blustone-platformv/internal/httpapi"
 	"blustone-platformv/internal/nicknames"
 	"blustone-platformv/internal/observability"
+	"blustone-platformv/internal/pushoptions"
 	"blustone-platformv/internal/registry"
 	"blustone-platformv/internal/storage"
 	"context"
@@ -98,6 +99,9 @@ func main() {
 	h.Nicknames = nicknames.Default(reserved)
 	h.ConfirmName = store.ConfirmNickname
 	h.NameConfirmed = store.NicknameConfirmed
+	h.GameOptions = func(ctx context.Context, id uint32, otp string, patch []pushoptions.Option, writing bool) ([]pushoptions.Option, error) {
+		return pushoptions.Native(ctx, store, config.AppCode, id, otp, patch, writing, time.Now().UTC())
+	}
 
 	// Device submissions use an in-process channel owned by the API.
 	deviceAnalytics, err := deviceAnalyticsRuntimeForMode(mode)
@@ -109,6 +113,23 @@ func main() {
 		defer deviceAnalytics.Close()
 		if os.Getenv("DEVICE_ANALYTICS_ENABLED") == "true" {
 			h.DeviceObservation = deviceAnalytics.Enqueue
+		}
+	}
+	if path := os.Getenv("DISCOVERY_FILE"); path != "" {
+		h.PVSupportURL = func(context.Context) (string, error) {
+			cfg, err := discovery.Load(path)
+			if err != nil {
+				return "", err
+			}
+			for _, entry := range cfg.URLs {
+				if entry.Key == "customer_service" {
+					if entry.Parameters != "" {
+						return "", errors.New("customer_service must not require native parameter formatting")
+					}
+					return entry.Address, nil
+				}
+			}
+			return "", nil
 		}
 	}
 	server := &http.Server{Addr: env("LISTEN_ADDR", ":8090"), Handler: h, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
@@ -146,7 +167,7 @@ func main() {
 	if reg != nil {
 		h.ServerLookup = func(ctx context.Context, id int32) (httpapi.Server, bool, error) {
 			v, ok, e := reg.Resolve(ctx, id)
-			return httpapi.Server{ID: v.ID, PublicURL: v.PublicURL, ResourceVersion: v.ResourceVersion, ResourceDownloadURL: v.ResourceDownloadURL}, ok, e
+			return httpapi.Server{ID: v.ID, PublicURL: v.PublicURL, ResourceVersion: v.ResourceVersion, ResourceDownloadURL: v.ResourceDownloadURL, WebLinks: v.WebLinks}, ok, e
 		}
 		server.Handler = h
 		servers = append(servers, management)
@@ -165,6 +186,7 @@ func main() {
 	}
 	var playerDone chan struct{}
 	if players != nil && mode.api {
+		h.ColdWorld = players.ColdWorld
 		h.LoginDenied = players.NotifyEntryDenied
 		h.ProfileURL = players.ProfileURL
 		players.Nicknames = h.Nicknames

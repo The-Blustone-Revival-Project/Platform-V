@@ -7,6 +7,7 @@ import (
 	"blustone-platformv/internal/accounts"
 	"blustone-platformv/internal/exportsign"
 	"blustone-platformv/internal/nicknames"
+	"blustone-platformv/internal/pushoptions"
 	"blustone-platformv/internal/registry"
 	"blustone-platformv/internal/storage"
 	"bytes"
@@ -27,6 +28,7 @@ import (
 var ErrNotLinked = errors.New("Discord identity is not linked")
 
 type Identity struct {
+	PreferredWorld       *int32    `json:"preferred_world_id,omitempty"`
 	PVID                 uint32    `json:"pvid"`
 	DiscordID            string    `json:"discord_id"`
 	Token                string    `json:"-"`
@@ -53,6 +55,9 @@ type External struct {
 	Status   string `json:"status"`
 }
 type Request struct {
+	Collection *Collection `json:"collection,omitempty"`
+
+	Job          string            `json:"job,omitempty"`
 	ID           string            `json:"id"`
 	Actor        string            `json:"-"`
 	Owner        string            `json:"owner"`
@@ -93,6 +98,8 @@ type State struct {
 // erasure and filesystem cleanup have separate durability boundaries; pending
 // deletion requests bridge those boundaries and survive process restarts.
 type Service struct {
+	ExportWindow time.Duration
+	Privacy      *PrivacyQueues
 	// ProfileOrigin separates public image URLs from browser/account origins.
 	ProfileOrigin  string
 	PhotoPublisher interface {
@@ -106,9 +113,10 @@ type Service struct {
 	PublicURL, LoginURL, SupportContact, PhotoDir, AppCode string
 	Now                                                    func() time.Time
 	Retention                                              time.Duration
-	NotificationTTL, NotificationLease, NotificationLead   time.Duration
+	Publisher, BroadcastPublisher                          *NoticePublisher
+	NotificationTTL, NotificationLead                      time.Duration
 	Messages                                               *MessageSubscriptions
-	MessageLease, MessageRetention                         time.Duration
+	MessageRetention                                       time.Duration
 	ExportSigner                                           *exportsign.Signer
 }
 
@@ -421,16 +429,28 @@ func (s *Service) dataRequestIdentity(ctx context.Context, tx *sql.Tx, st *State
 			}
 		}
 		assignment := map[string]any{"normalized_key": nameKey, "confirmed_at": confirmedAt, "source": nameSource, "approval": approval}
-		r.Export, e = json.Marshal(map[string]any{"scope": "platform-v", "game_data_included": false, "nickname_confirmed": nameConfirmed, "nickname_assignment": assignment, "discord_discriminator": v.DiscordDiscriminator, "profile_photo_revision": v.PhotoRevision, "statistics": stats, "notification_preferences": preferences, "notifications": notices, "owned_servers": ownedServers, "display_name": displayName(v, nickname), "discord_display_name": v.DiscordName, "display_name_override": v.DisplayNameOverride, "frozen": frozen, "resume_at": resumeAt, "avatar_hash": v.AvatarHash, "prior_requests": prior, "platform_role": servers.Roles[actor], "profile_photo_png_base64": photoData, "pvid": v.PVID, "app_code": app, "nickname": nickname, "created_at": time.Unix(created, 0).UTC(), "discord_id": actor, "linked_at": v.LinkedAt, "profile_url": profileURL, "server_access": history, "account_login_history_since_creation": !unknown})
+		gamePreferences, err := pushoptions.ReadTx(ctx, s.Store, tx, v.PVID)
+		if err != nil {
+			return r, err
+		}
+		r.Export, e = json.Marshal(map[string]any{"scope": "platform-v", "game_data_included": false, "nickname_confirmed": nameConfirmed, "nickname_assignment": assignment, "discord_discriminator": v.DiscordDiscriminator, "profile_photo_revision": v.PhotoRevision, "statistics": stats, "notification_preferences": preferences, "preferred_world_id": v.PreferredWorld, "game_notification_preferences": gamePreferences, "notifications": notices, "owned_servers": ownedServers, "display_name": displayName(v, nickname), "discord_display_name": v.DiscordName, "display_name_override": v.DisplayNameOverride, "frozen": frozen, "resume_at": resumeAt, "avatar_hash": v.AvatarHash, "prior_requests": prior, "platform_role": servers.Roles[actor], "profile_photo_png_base64": photoData, "pvid": v.PVID, "app_code": app, "nickname": nickname, "created_at": time.Unix(created, 0).UTC(), "discord_id": actor, "linked_at": v.LinkedAt, "profile_url": profileURL, "server_access": history, "account_login_history_since_creation": !unknown})
 		if e != nil {
 			return r, e
 		}
-		r.SignedExport, e = s.ExportSigner.Sign(s.PublicURL, r.ID, r.CreatedAt, r.Export)
-		if e != nil {
-			return r, e
+		if !snapshotOnly {
+			r.Collection, e = s.planExport(r.CreatedAt, history, unknown || coverage > created, servers)
+			if e != nil {
+				return r, e
+			}
+			r.PVStatus = "pending"
+		} else {
+			r.SignedExport, e = s.ExportSigner.Sign(s.PublicURL, r.ID, r.CreatedAt, r.Export)
+			if e != nil {
+				return r, e
+			}
 		}
 	} else {
-		if e = s.enqueueErasures(ctx, tx, &r, actor, history, unknown || coverage > created); e != nil {
+		if e = s.enqueueErasures(ctx, tx, &r, actor, history, unknown || coverage > created, servers); e != nil {
 			return r, e
 		}
 		// Keep permanent ID reservations. Remove credentials, linkage and PV visit
@@ -444,6 +464,7 @@ func (s *Service) dataRequestIdentity(ctx context.Context, tx *sql.Tx, st *State
 		r.RegistryDone = actor == ""
 		for key, prior := range st.Requests {
 			if prior.PVID == v.PVID && prior.Kind == "export" {
+				prior.Collection = nil
 				prior.Export = nil
 				prior.SignedExport = nil
 				prior.PVStatus = "deleted"
@@ -511,52 +532,46 @@ func (s *Service) Cleanup(ctx context.Context) error {
 	})
 }
 
-// CompleteDeletions retries registry anonymization, then removes unreferenced
-// profile files. It marks requests complete only after both steps succeed.
-func (s *Service) CompleteDeletions(ctx context.Context) error {
-	pending := []Request{}
-	if e := s.change(ctx, func(st *State, _ *sql.Tx) error {
-		for _, r := range st.Requests {
-			if r.Kind == "deletion" && r.PVStatus == "pending" {
-				pending = append(pending, r)
-			}
+// The broker supplies one durable request ID. Repeated delivery after
+// successful cleanup or retention expiry is harmless.
+func (s *Service) completeDeletion(ctx context.Context, id string) error {
+	matches := func(r Request) bool { return id != "" && r.ID == id && r.Kind == "deletion" && r.PVStatus == "pending" }
+	var r Request
+	if err := s.change(ctx, func(st *State, _ *sql.Tx) error {
+		r = st.Requests[id]
+		return nil
+	}); err != nil {
+		return err
+	}
+	if !matches(r) {
+		return nil
+	}
+	if !r.RegistryDone {
+		if s.Registry == nil {
+			return errors.New("registry_required")
 		}
-		return nil
-	}); e != nil {
-		return e
-	}
-	if len(pending) == 0 {
-		return nil
-	}
-	for _, r := range pending {
-		if !r.RegistryDone {
-			if s.Registry == nil {
-				return errors.New("registry_required")
+		if e := s.Registry.EraseOwner(ctx, r.Owner); e != nil {
+			return e
+		}
+		if e := s.change(ctx, func(st *State, _ *sql.Tx) error {
+			v, ok := st.Requests[r.ID]
+			if ok {
+				v.RegistryDone = true
+				st.Requests[r.ID] = v
 			}
-			if e := s.Registry.EraseOwner(ctx, r.Owner); e != nil {
-				return e
-			}
-			if e := s.change(ctx, func(st *State, _ *sql.Tx) error {
-				v, ok := st.Requests[r.ID]
-				if ok {
-					v.RegistryDone = true
-					st.Requests[r.ID] = v
-				}
-				return nil
-			}); e != nil {
-				return e
-			}
+			return nil
+		}); e != nil {
+			return e
 		}
 	}
 	if e := s.CleanPhotos(ctx); e != nil {
 		return e
 	}
 	return s.change(ctx, func(st *State, _ *sql.Tx) error {
-		for k, r := range st.Requests {
-			if r.Kind == "deletion" && r.PVStatus == "pending" && r.RegistryDone {
-				r.PVStatus = "completed"
-				st.Requests[k] = r
-			}
+		current := st.Requests[id]
+		if matches(current) && current.RegistryDone {
+			current.PVStatus = "completed"
+			st.Requests[id] = current
 		}
 		return nil
 	})

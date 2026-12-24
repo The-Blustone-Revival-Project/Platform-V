@@ -100,7 +100,7 @@ func TestNativeUnregisterGuestAndLinked(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			if err := s.CompleteDeletions(ctx); err != nil {
+			if err := runDeletionJobs(ctx, s); err != nil {
 				t.Fatal(err)
 			}
 		})

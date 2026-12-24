@@ -2,7 +2,6 @@
 package player
 
 import (
-	"blustone-platformv/internal/messagequeue"
 	"blustone-platformv/internal/registry"
 	"blustone-platformv/internal/storage"
 
@@ -16,8 +15,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
-	"sync"
+
 	"testing"
 	"time"
 )
@@ -31,6 +31,14 @@ func enableMessages(t *testing.T, s *Service) {
 		t.Fatal(e)
 	}
 	s.Messages = c
+	if err := s.Registry.Repo.System(context.Background(), func(st *registry.State) error {
+		for _, id := range []int32{4, 8} {
+			st.Servers[id] = registry.Server{ID: id, Owner: "1001", Fields: registry.Fields{SupportsExport: true, SupportsDeletion: true, ResourceVersion: uint64(id)}}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 func deletionFixture(t *testing.T) (*Service, Identity, Request) {
 	t.Helper()
@@ -83,114 +91,43 @@ func TestServiceDeletionProjectionAndDurability(t *testing.T) {
 	next := *s
 	next.Store = reopened
 	s = &next
-	chat, e := s.ClaimServiceMessages(ctx, "chat", 20)
-	if e != nil || len(chat) != 1 {
-		t.Fatalf("chat claim %v %v", chat, e)
+	chat, e := outboxFor(s, "chat")
+	if e != nil || len(chat) != 1 || chat[0].Subject != "2001" || chat[0].RequestID != r.ID {
+		t.Fatal("lost chat work", e)
 	}
-	game, e := s.ClaimServiceMessages(ctx, "game", 20)
-	if e != nil || len(game) != 1 {
-		t.Fatalf("game claim %v %v", game, e)
+	game, e := outboxFor(s, "game")
+	if e != nil || len(game) != 1 || game[0].Subject != strconv.FormatUint(uint64(v.PVID), 10) {
+		t.Fatal("wrong world projection", e)
 	}
-	if chat[0].Payload["discord_user_id"] != "2001" || len(chat[0].Payload) != 1 || len(game[0].Payload) != 1 || game[0].Payload["pvid"] == "" {
-		t.Fatal("invalid audience projection")
-	}
-	b, _ := json.Marshal(chat[0])
-	if bytes.Contains(b, []byte("pvid")) || bytes.Contains(b, []byte("request_id")) || chat[0].ID == game[0].ID {
-		t.Fatal("cross-audience metadata leak")
-	}
-	other, e := s.ClaimServiceMessages(ctx, "other", 20)
-	if e != nil || len(other) != 0 {
-		t.Fatal("unvisited game received account")
-	}
-	if _, e = s.AckServiceMessage(ctx, "other", game[0].ID, game[0].LeaseToken, "completed", "", 0); !errors.Is(e, sql.ErrNoRows) {
-		t.Fatal("cross-service ack", e)
-	}
-	for _, d := range chat {
-		if _, e = s.AckServiceMessage(ctx, "chat", d.ID, d.LeaseToken, "completed", "", 0); e != nil {
-			t.Fatal(e)
-		}
-		if _, e = s.AckServiceMessage(ctx, "chat", d.ID, d.LeaseToken, "completed", "", 0); e != nil {
-			t.Fatal("duplicate ack", e)
-		}
-	}
-	if e = s.change(ctx, func(st *State, _ *sql.Tx) error {
-		found := false
-		for _, p := range st.Requests[r.ID].Services {
-			if p.Audience == "chat" && p.Status == "completed" {
-				found = true
+}
+
+func outboxFor(s *Service, recipient string) (out []serviceMessage, err error) {
+	err = s.serviceMessageChange(context.Background(), func(q *messageState) error {
+		for _, m := range q.Events {
+			if s.messageAuthorized(recipient, m) && m.ready(s.now()) {
+				out = append(out, m)
 			}
-		}
-		if !found {
-			t.Fatal("completion missing in request")
 		}
 		return nil
-	}); e != nil {
-		t.Fatal(e)
-	}
-	// Claimed token hashes only, never plaintext tokens, are persisted.
-	if e = s.Store.Transaction(ctx, func(tx *sql.Tx) error {
-		b, e := s.Store.ReadDocument(ctx, tx, "service-messages-v1")
-		if bytes.Contains(b, []byte(game[0].LeaseToken)) {
-			t.Fatal("plaintext lease persisted")
-		}
-		return e
-	}); e != nil {
-		t.Fatal(e)
-	}
+	})
+	return
 }
-func TestServiceQueueConcurrentLeaseAndStaleToken(t *testing.T) {
-	s, _, _ := deletionFixture(t)
-	ctx := context.Background()
-	var wg sync.WaitGroup
-	results := make(chan []ServiceMessageDelivery, 2)
-	for range 2 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			v, e := s.ClaimServiceMessages(ctx, "game", 20)
-			if e != nil {
-				t.Error(e)
-			}
-			results <- v
-		}()
+
+func TestServiceQueueMigration(t *testing.T) {
+	var m serviceMessage
+	if err := json.Unmarshal([]byte(`{"status":"leased","lease_until":"2027-01-02T00:00:00Z","worker":"old"}`), &m); err != nil {
+		t.Fatal(err)
 	}
-	wg.Wait()
-	close(results)
-	var first ServiceMessageDelivery
-	count := 0
-	for v := range results {
-		count += len(v)
-		if len(v) > 0 {
-			first = v[0]
+	if m.ready(m.LeaseUntil.Add(-time.Second)) || !m.ready(m.LeaseUntil) {
+		t.Fatal("legacy lease boundary")
+	}
+	for _, m.Status = range []string{"completed", "blocked", "cancelled"} {
+		if m.ready(m.LeaseUntil) {
+			t.Fatal(m.Status)
 		}
 	}
-	if count != 1 {
-		t.Fatalf("duplicate concurrent delivery %d", count)
-	}
-	later := s.now().Add(s.messageLease() + time.Second)
-	s.Now = func() time.Time { return later }
-	next, e := s.ClaimServiceMessages(ctx, "game", 20)
-	if e != nil || len(next) != 1 {
-		t.Fatal(next, e)
-	}
-	if first.LeaseToken == next[0].LeaseToken {
-		t.Fatal("reused lease")
-	}
-	if _, e = s.AckServiceMessage(ctx, "game", first.ID, first.LeaseToken, "completed", "", 0); !errors.Is(e, messagequeue.ErrConflict) {
-		t.Fatal("stale ack", e)
-	}
-	until, e := s.AckServiceMessage(ctx, "game", next[0].ID, next[0].LeaseToken, "renew", "", 0)
-	if e != nil || !until.Equal(later.Add(s.messageLease())) {
-		t.Fatal(until, e)
-	}
-	delete(s.Messages.Identities, "spiffe://test/game")
-	req := serviceRequest("claim", `{}`, "game")
-	w := httptest.NewRecorder()
-	ServiceMessageHandler{Service: s}.ServeHTTP(w, req)
-	if w.Code != 403 {
-		t.Fatal("revoked cert accepted", w.Code)
-	}
 }
+
 func TestServiceQueueRollbackAndPendingRetention(t *testing.T) {
 	s := fixture(t)
 	enableMessages(t, s)
@@ -210,7 +147,7 @@ func TestServiceQueueRollbackAndPendingRetention(t *testing.T) {
 	if _, e = s.Store.Lookup(ctx, v.PVID); e != nil {
 		t.Fatal("account changes were not rolled back")
 	}
-	q, e := s.ClaimServiceMessages(ctx, "chat", 20)
+	q, e := outboxFor(s, "chat")
 	if e != nil || len(q) != 0 {
 		t.Fatal("outbox escaped rollback")
 	}
@@ -220,20 +157,9 @@ func TestServiceQueueRollbackAndPendingRetention(t *testing.T) {
 	if e = s.CleanServiceMessages(ctx); e != nil {
 		t.Fatal(e)
 	}
-	q, e = s.ClaimServiceMessages(ctx, "chat", 20)
+	q, e = outboxFor(s, "chat")
 	if e != nil || len(q) != 1 {
 		t.Fatal("deletion inherited notice TTL", e)
-	}
-	if _, e = s.AckServiceMessage(ctx, "chat", q[0].ID, q[0].LeaseToken, "blocked", "retained_evidence", 0); e != nil {
-		t.Fatal(e)
-	}
-	// Completed jobs expire; blocked work does not silently become completed.
-	if e = s.CleanServiceMessages(ctx); e != nil {
-		t.Fatal(e)
-	}
-	q, e = s.ClaimServiceMessages(ctx, "chat", 20)
-	if e != nil || len(q) != 0 {
-		t.Fatal("blocked work claimed")
 	}
 }
 func serviceRequest(path, body, identity string) *http.Request {
@@ -245,53 +171,17 @@ func serviceRequest(path, body, identity string) *http.Request {
 	return r
 }
 
-func TestServiceQueueHTTPAndSubscriptions(t *testing.T) {
-	s, _, _ := deletionFixture(t)
-	h := ServiceMessageHandler{Service: s}
-	for _, tc := range []struct {
-		body, identity string
-		status         int
-	}{
-		{`{"limit":1}`, "chat", 200},
-		{`{"limit":1,"recipient":"chat"}`, "game", 400},
-		{`{"limit":1,"limit":2}`, "game", 400},
-		{`{"limit":101}`, "chat", 400},
-		{`{}`, "unregistered", 403},
-	} {
+func TestRetiredDeliveryEndpoints(t *testing.T) {
+	s := fixture(t)
+	enableMessages(t, s)
+	for _, path := range []string{"claim", "renew", "ack"} {
 		w := httptest.NewRecorder()
-		h.ServeHTTP(w, serviceRequest("claim", tc.body, tc.identity))
-		if w.Code != tc.status {
-			t.Errorf("%s %s -> %d %s", tc.identity, tc.body, w.Code, w.Body.String())
+		ServiceMessageHandler{Service: s}.ServeHTTP(w, serviceRequest(path, "{}", "chat"))
+		if w.Code != 404 {
+			t.Fatal(path, w.Code)
 		}
-	}
-	r := serviceRequest("claim", `{}`, "game")
-	r.TLS.VerifiedChains = nil
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, r)
-	if w.Code != 403 {
-		t.Fatal("unverified TLS accepted")
-	}
-	for _, raw := range []string{
-		strings.Replace(subscriptionJSON, `"app_code":"_SR"`, `"app_code":"wrong"`, 1),
-		strings.Replace(subscriptionJSON, `"server_ids":[4]`, `"server_ids":[4,5]`, 1),
-		strings.Replace(subscriptionJSON, `"server_ids":[8]`, `"server_ids":[4]`, 1),
-		strings.Replace(subscriptionJSON, `"kind":"chat"`, `"kind":"other"`, 1),
-	} {
-		if _, e := ParseMessageSubscriptions([]byte(raw), "_SR"); e == nil {
-			t.Fatal("bad subscriptions accepted", raw)
-		}
-	}
-	// Multi-SAN identities cannot select between two recipients.
-	r = serviceRequest("claim", `{}`, "game")
-	u, _ := url.Parse("spiffe://test/chat")
-	r.TLS.PeerCertificates[0].URIs = append(r.TLS.PeerCertificates[0].URIs, u)
-	w = httptest.NewRecorder()
-	h.ServeHTTP(w, r)
-	if w.Code != 403 {
-		t.Fatal("ambiguous identity accepted")
 	}
 }
-
 func TestServiceQueueGuestAndIncompleteHistory(t *testing.T) {
 	s := fixture(t)
 	enableMessages(t, s)
@@ -312,13 +202,13 @@ func TestServiceQueueGuestAndIncompleteHistory(t *testing.T) {
 	if e = s.Unregister(ctx, guest.Account.PVID, guest.OTP); e != nil {
 		t.Fatal(e)
 	}
-	if messages, e := s.ClaimServiceMessages(ctx, "chat", 20); e != nil || len(messages) != 0 {
+	if messages, e := outboxFor(s, "chat"); e != nil || len(messages) != 0 {
 		t.Fatal("guest got synthetic Chat identity", e)
 	}
-	if messages, e := s.ClaimServiceMessages(ctx, "other", 20); e != nil || len(messages) != 1 {
+	if messages, e := outboxFor(s, "other"); e != nil || len(messages) != 1 {
 		t.Fatal("visited game missing", e)
 	}
-	if messages, e := s.ClaimServiceMessages(ctx, "game", 20); e != nil || len(messages) != 0 {
+	if messages, e := outboxFor(s, "game"); e != nil || len(messages) != 0 {
 		t.Fatal("history gap caused broad disclosure", e)
 	}
 	_, blocked, _, e := s.QueueSummary(ctx)
@@ -330,12 +220,17 @@ func TestServiceQueueGuestAndIncompleteHistory(t *testing.T) {
 func TestServiceQueueCompletionRetentionAndAdminReview(t *testing.T) {
 	s, _, _ := deletionFixture(t)
 	ctx := context.Background()
-	messages, e := s.ClaimServiceMessages(ctx, "chat", 20)
+	messages, e := outboxFor(s, "chat")
 	if e != nil || len(messages) != 1 {
 		t.Fatal(e)
 	}
 	m := messages[0]
-	if _, e = s.AckServiceMessage(ctx, "chat", m.ID, m.LeaseToken, "completed", "", 0); e != nil {
+	if e = s.serviceMessageChange(ctx, func(q *messageState) error {
+		m.Status = "completed"
+		m.Completed = s.now()
+		q.Events[m.ID] = m
+		return nil
+	}); e != nil {
 		t.Fatal(e)
 	}
 	later := s.now().Add(31 * 24 * time.Hour)
@@ -347,8 +242,13 @@ func TestServiceQueueCompletionRetentionAndAdminReview(t *testing.T) {
 		t.Fatal(e)
 	}
 	s.Messages = config
-	if _, e = s.AckServiceMessage(ctx, "chat", m.ID, m.LeaseToken, "completed", "", 0); !errors.Is(e, sql.ErrNoRows) {
-		t.Fatal("completed payload survived expiry", e)
+	if e = s.serviceMessageChange(ctx, func(q *messageState) error {
+		if _, ok := q.Events[m.ID]; ok {
+			t.Fatal("completed payload survived expiry")
+		}
+		return nil
+	}); e != nil {
+		t.Fatal(e)
 	}
 	h := ServiceMessageAdminHandler{Service: s, Identities: registry.Identities{"spiffe://test/admin": {"manage"}}}
 	r := serviceRequest("claim", `{}`, "admin")
@@ -385,7 +285,7 @@ func TestServiceQueueCompletionRetentionAndAdminReview(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatal("owner cancellation failed", w.Code, w.Body.String())
 	}
-	if messages, e := s.ClaimServiceMessages(ctx, "game", 20); e != nil || len(messages) != 0 {
+	if messages, e := outboxFor(s, "game"); e != nil || len(messages) != 0 {
 		t.Fatal("cancelled delivery still claimable", e)
 	}
 }

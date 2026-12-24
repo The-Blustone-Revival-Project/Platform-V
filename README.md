@@ -14,6 +14,7 @@ Implemented routes:
 | `POST /account/ConfirmNickname` | Validates PVID/OTP and atomically confirms a unique filtered nickname. |
 | `POST /account/Unregister` | With player services enabled, validates PVID/OTP and deletes the account through the durable privacy workflow. |
 | `POST /pv_tracker/MarkAP` | Compatibility acknowledgement; does not read or retain event payloads. |
+| `POST /push/GetOption`, `POST /push/SetOption` | Read/update game notification choices shared with Natara. See [DM delivery](docs/game-notification-preferences.md). |
 | `GET /healthz` | Process liveness. |
 | `GET /readyz` | SQLite availability. |
 
@@ -24,6 +25,8 @@ Discord and Natara player-account functions are implemented behind the optional 
 [Player self-service planning](docs/player-self-service-plan.md) records account ownership, lifecycle and PV-only data-request scope. Partner-server cooperation is deferred to a future authenticated API; no email subsystem is included.
 
 The approved [server registry and Natara management decisions](docs/server-registry-decisions.md) cover ownership, multilingual ordering, preferred servers, health checks and display status. Enable `compose.natara.yaml` alongside the base Compose file to use the durable registry and its separate mTLS listener. Without that opt-in, the account service retains startup-file routing. Do not expose the management listener through public transport.
+
+Server owners can configure [world news, community, guides and support links](docs/world-web-links.md) through Natara. Successful login selects the world links and restores PV support when no world customer-service override is set.
 
 Registry-backed worlds also require [current-owner operator agreement acceptance](docs/operator-agreement.md) before going online. Configure the published agreement in platform settings and obtain explicit acceptance through Natara; missing configuration fails closed, including for existing worlds.
 
@@ -129,7 +132,7 @@ signing review and reusable [service-policy drafting](docs/policy-planning.md).
 | [Game-server validation](docs/game-server-validation.md) | PVID/OTP validation, mTLS certificates and failure handling. |
 | [Static web hosting](docs/web-hosting.md) | Localized account/maintenance pages, browser authorization and Caddy/CDN deployment. |
 | [Service messages](docs/service-message-queue.md) | Audience-isolated Chat/game erasure tasks and the shared queue engine. |
-| [Notifications](docs/natara-notifications.md) | Consent, expiring notifications and Natara's claim/ack worker. |
+| [Notifications](docs/natara-notifications.md) | Consent, expiring notifications and Natara's delivery authorization worker. |
 | [Signed exports](docs/signed-exports.md) | Required export signatures, keys and offline verification; no import feature. |
 | [Device analytics](docs/device-analytics.md) | Optional period-scoped collection and thresholded device reports. |
 | [Logging and analytics](docs/analytics.md) | Basic Docker logs and optional Grafana/Loki/Alloy monitoring. |
@@ -156,3 +159,5 @@ their upstream licenses, as described in [analytics](docs/analytics.md).
 Maintenance pages support both site-root and nested-prefix static hosting. Their animation keeps persistent image layers instead of repeatedly changing image URLs. Run `npm --prefix web run test:maintenance` to check page paths, locale navigation and cache-eviction resilience. Production-specific configuration, custom artwork and operator records are maintained separately from this public application repository.
 
 Browser hosting can optionally separate authentication with `LOGIN_PUBLIC_URL` (defaults to `PLAYER_PUBLIC_URL`). Discord sign-in and guest-link OAuth use that origin; My Info, exports and support remain on `PLAYER_PUBLIC_URL`. See [split browser origins](docs/web-hosting.md#separate-login-and-account-origins).
+
+Game-notification settings are documented in [the native/Natara preference guide](docs/game-notification-preferences.md). This does not register push tokens or enable game-message delivery.

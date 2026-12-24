@@ -311,7 +311,7 @@ Game backends should use the separate [game-server validation guide](game-server
 
 ## Notification worker
 
-The durable notification queue, dedicated notifications certificate scope, player consent, claim/ack API and five-minute expiry are implemented. See [Natara notification API](natara-notifications.md). Worker endpoints do not require a Discord actor header. Public-channel broadcasts are separate; all current deliveries are explicitly private DMs.
+Chat consumes the independent queue and calls PV for [delivery authorization](natara-notifications.md).
 
 
 ## Signed export delivery
@@ -337,12 +337,8 @@ receipts, device aggregates, or Loki logs.
 
 ## Service-message workers and review
 
-[The shared queue guide](service-message-queue.md) and
-[OpenAPI](service-messages-openapi.json) define the new private erasure worker API,
-explicit subscriptions, payload isolation, PV-owner review and additive deletion
-request progress. Existing notification endpoints are unchanged. For Chat worker
-implementation, use [the handoff prompt](chat-erasure-handoff.md).
-
+The [broker guide](service-message-queue.md) covers account work and
+[private uploads](service-messages-openapi.json).
 
 ## Policy page links
 
@@ -428,3 +424,69 @@ operator, platform administrator and bot service permissions distinct. A game
 validation identity has only `validate` scope and a pinned server/owner binding;
 Natara cannot provision certificates or bypass agreement activation. See
 [game credential provisioning](game-server-validation.md).
+
+
+## World-specific page links
+
+Owners can register, read and PATCH the five optional `web_links` destinations
+through the existing server endpoints. Nested null clears a link; omitted keys
+are preserved. Customer service falls back to PV support. See the complete
+[Natara workflow and login projection](world-web-links.md). Platform policy and
+account-page URLs remain outside these owner overrides.
+
+
+## Preferred world
+
+Use private mTLS `manage` and the caller's `X-Discord-User-ID`. This setting
+belongs to the linked player. Never accept an actor or PVID from message text.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/internal/natara/v1/players/me/preferred-world` | Read the stored choice |
+| PUT | `/internal/natara/v1/players/me/preferred-world` | Replace or clear the choice |
+
+Send JSON `{"server_id":4}` to choose stable world 4 or `{"server_id":null}`
+to restore Automatic. Require an Idempotency-Key for PUT. Reuse it only
+with the original payload on retry. Both return HTTP 200 with
+`{"data":{"server_id":4}}` or the equivalent null result. A replay returns
+the original receipt. Read again for current state.
+
+Only currently available worlds may be newly selected. Show localized names
+from the catalog and offer Automatic even when the saved world disappears.
+Expect 404 not_linked, 409 world_unavailable or idempotency_conflict, and
+422 invalid_world_preference for invalid choices such as zero. The setting
+is exported as preferred_world_id and removed with the linked account.
+Saving changes no active session, OTP, discovery response or visit count.
+See [automatic login resolution](discovery.md#saved-accounts-and-automatic-login).
+
+## Native game notification preferences
+
+The native GetOption/SetOption APIs and Natara GET/PATCH
+`/internal/natara/v1/players/me/game-notifications` share account-bound storage.
+Guests can save choices; Natara edits only the linked actor's own preferences.
+Chat can deliver opted-in DMs. Do Not Disturb suppresses gameplay and maintenance, while suspension notices follow account consent. Push-token registration stays unpublished.
+See [the schema, option IDs and integration workflow](game-notification-preferences.md).
+Existing `/players/me/notifications` account-alert settings remain separate.
+
+## World account capabilities
+
+A world owner or PV owner can declare two independent booleans on
+`POST /internal/natara/v1/servers` or change them with
+`PATCH /internal/natara/v1/servers/{id}`. Use the normal registry ETag and
+idempotency key. Omitting a field in PATCH preserves its value.
+
+    {"supports_export":true,"supports_deletion":false}
+
+New records start with both off. Older records preserve their previous
+deletion behavior and start with exports off. Reconfirm export support
+in Natara after upgrading, even if the old game subscription set exports.
+Ownership transfers preserve both settings. The new owner must accept
+the operator agreement. A declaration grants no
+certificate, subscription, broker role or access to another server.
+
+PV snapshots declarations at request creation. Unsupported exports are
+listed immediately. Unsupported deletion requests remain blocked with
+`deletion_unsupported` for follow-up. A PV owner may resume after support
+and a recipient are configured, or record manual resolution. Changing a
+flag does not recall existing work. Drain accepted jobs before retiring a
+worker. Do not use transient readiness failures to change declarations.

@@ -51,8 +51,12 @@ func run() error {
 	defer tr.CloseIdleConnections()
 	var body io.Reader
 	if *method != "GET" {
-		data, e := io.ReadAll(io.LimitReader(os.Stdin, (128<<10)+1))
-		if e != nil || len(data) > 128<<10 {
+		limit := 128 << 10
+		if p.Path == "/internal/services/v1/messages/export" {
+			limit = 2 << 20
+		}
+		data, e := io.ReadAll(io.LimitReader(os.Stdin, int64(limit)+1))
+		if e != nil || len(data) > limit {
 			return fmt.Errorf("invalid or oversized stdin")
 		}
 		body = strings.NewReader(string(data))

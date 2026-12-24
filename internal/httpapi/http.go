@@ -8,6 +8,8 @@ import (
 	"blustone-platformv/internal/accounts"
 	"blustone-platformv/internal/nicknames"
 	"blustone-platformv/internal/observability"
+	"blustone-platformv/internal/pushoptions"
+	"blustone-platformv/internal/registry"
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,12 +23,13 @@ import (
 )
 
 type Server struct {
-	ID                  int32  `json:"id"`
-	Name                string `json:"name,omitempty"`
-	Description         string `json:"description,omitempty"`
-	PublicURL           string `json:"public_url"`
-	ResourceVersion     uint64 `json:"resource_version"`
-	ResourceDownloadURL string `json:"resource_download_url,omitempty"`
+	WebLinks            registry.WebLinks `json:"web_links,omitempty"`
+	ID                  int32             `json:"id"`
+	Name                string            `json:"name,omitempty"`
+	Description         string            `json:"description,omitempty"`
+	PublicURL           string            `json:"public_url"`
+	ResourceVersion     uint64            `json:"resource_version"`
+	ResourceDownloadURL string            `json:"resource_download_url,omitempty"`
 }
 type Config struct {
 	AppCode           string   `json:"app_code"`
@@ -48,6 +51,9 @@ func (c Config) validate(registry bool) error {
 	}
 	seen := map[int32]bool{}
 	for _, s := range c.Servers {
+		if err := s.WebLinks.Validate(); err != nil {
+			return err
+		}
 		u, err := url.Parse(s.PublicURL)
 		if s.ID <= 0 || seen[s.ID] || err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 			return errors.New("invalid server configuration")
@@ -58,10 +64,15 @@ func (c Config) validate(registry bool) error {
 }
 
 type Handler struct {
-	Service accounts.Service
-	Config  Config
-	Log     *slog.Logger
+	GameOptions func(context.Context, uint32, string, []pushoptions.Option, bool) ([]pushoptions.Option, error)
+	// PVSupportURL reloads the platform customer_service destination. Missing
+	// configuration falls back to the existing localized PV support page.
+	PVSupportURL func(context.Context) (string, error)
+	Service      accounts.Service
+	Config       Config
+	Log          *slog.Logger
 	// When enabled, the durable registry replaces startup-file server routing.
+	ColdWorld    func(context.Context, uint32, string) (int32, error)
 	ServerLookup func(context.Context, int32) (Server, bool, error)
 	ProfileURL   func(context.Context, uint32) (string, error)
 	LoginDenied  func(context.Context, int32, uint32, string) error
@@ -105,6 +116,10 @@ func accountFailureData(pvid uint64) map[string]any {
 }
 
 func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/push/GetOption" || r.URL.Path == "/push/SetOption" {
+		h.gameOptions(w, r)
+		return
+	}
 	// Compatibility only. Transport verifies/decrypts the protected request; PV
 	// deliberately does not read, parse, log, aggregate or persist its AP payload.
 	// Keep this before account parsing, observation hooks and account request logs.
@@ -211,8 +226,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(w, code, map[string]string{"nick_name": name})
 		return
 	}
-	// Only echo an unambiguous uint32 identity submitted for login. No lookup,
-	// credential issuance, or account creation occurs before server admission.
+	// Only echo an unambiguous uint32 identity. No OTP is issued before admission.
 	if route == "/v2/account/Login" {
 		var parseErr error
 		pvid, parseErr = strconv.ParseUint(r.PostForm.Get("pvid"), 10, 32)
@@ -228,6 +242,28 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail(2)
 		return
 	}
+	if route == "/v2/account/Login" && r.PostForm.Get("srv_id") == "0" && h.ColdWorld != nil {
+		// Verify before consulting private preferences or visit history. Authenticate
+		// rechecks credentials after admission and remains the only OTP issuer here.
+		if _, e := h.Service.VerifyCredential(r.Context(), h.Config.AppCode, uint32(pvid), r.PostForm.Get("vs_token")); e != nil {
+			if errors.Is(e, accounts.ErrNotFound) || errors.Is(e, accounts.ErrCredentials) {
+				fail(3)
+			} else {
+				fail(14)
+			}
+			return
+		}
+		chosen, e := h.ColdWorld(r.Context(), uint32(pvid), r.PostForm.Get("lang"))
+		if e != nil {
+			fail(14)
+			return
+		}
+		if chosen <= 0 {
+			fail(3)
+			return
+		}
+		id = int64(chosen)
+	}
 	server, ok, lookupErr := h.server(r.Context(), int32(id))
 	if lookupErr != nil {
 		code = 14
@@ -242,6 +278,11 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		fail(3)
+		return
+	}
+	worldLinks, linkErr := h.worldWebLinks(r.Context(), server.WebLinks, r.PostForm.Get("lang"))
+	if linkErr != nil {
+		fail(14)
 		return
 	}
 	ctx := accounts.WithServerSelection(r.Context(), int32(id))
@@ -298,9 +339,9 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		"iap_quantity": 0, "action_benefit_quantity": 0, "iap_buy_cnt": []any{}, "begin_utc": result.Account.CreatedAt.Unix(),
 		"new_res_ver": server.ResourceVersion, "country_code": "US", "srv_id": server.ID, "server_url": server.PublicURL,
 		"login_day_count": 0, "web_token": "", "iv": "", "sns_list": map[string]string{"7": strconv.FormatUint(uint64(result.Account.PVID), 10)},
-		"url_list": []any{}}
+		"url_list": worldLinks}
 	if server.ResourceDownloadURL != "" {
-		data["url_list"] = []any{map[string]string{"url_key": "cdn", "address": server.ResourceDownloadURL, "param_format": ""}}
+		data["url_list"] = append(data["url_list"].([]any), map[string]string{"url_key": "cdn", "address": server.ResourceDownloadURL, "param_format": ""})
 	}
 	if h.WebOrigin != "" {
 		urls := data["url_list"].([]any)

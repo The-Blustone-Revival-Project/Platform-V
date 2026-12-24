@@ -8,8 +8,8 @@ import (
 	"time"
 )
 
-// RunWorkers maintains PV-owned lifecycle work and the separate Natara notification
-// queue and private service-message tasks. Nothing is emailed.
+// RunWorkers maintains account state and relays durable outboxes.
+// Consumers lease work only from the independent broker.
 func (s *Service) RunWorkers(ctx context.Context, log *slog.Logger, concurrency int) {
 	if err := s.CleanServiceMessages(ctx); err != nil {
 		log.Error("service_message_cleanup_failed")
@@ -40,14 +40,51 @@ func (s *Service) RunWorkers(ctx context.Context, log *slog.Logger, concurrency 
 			}
 		})
 	}
+	// Keep the local deadline independent of broker retries and worker slots.
+	group.Go(func() {
+		ticker := time.NewTicker(2 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if s.expireExports(ctx) != nil {
+					log.Warn("export_finalization_pending")
+				}
+			}
+		}
+	})
+	if s.Privacy != nil {
+		every(2*time.Second, func() {
+			if s.privacyTick(ctx) != nil && ctx.Err() == nil {
+				log.Warn("privacy_queue_work_pending")
+			}
+		})
+	}
+	if s.Privacy == nil {
+		log.Warn("account_broker_unconfigured_outbox_pending")
+	}
+	if s.Publisher == nil {
+		log.Warn("notification_broker_unconfigured")
+	}
+	if s.BroadcastPublisher != nil {
+		every(15*time.Second, func() {
+			if err := s.broadcastTick(ctx); err != nil {
+				log.Error("maintenance_broadcast_failed")
+			}
+		})
+	}
+	if s.Publisher != nil {
+		every(2*time.Second, func() {
+			if err := s.publishNotices(ctx); err != nil {
+				log.Error("notification_publish_failed")
+			}
+		})
+	}
 	every(15*time.Second, func() {
 		if err := s.NotificationsTick(ctx); err != nil {
 			log.Error("notification_scheduler_failed")
-		}
-	})
-	every(time.Minute, func() {
-		if err := s.CompleteDeletions(ctx); err != nil {
-			log.Error("player_deletion_pending")
 		}
 	})
 	every(time.Hour, func() {

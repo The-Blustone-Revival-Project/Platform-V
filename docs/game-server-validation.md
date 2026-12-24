@@ -180,9 +180,7 @@ Before deployment, verify: valid credential gives matching PVID/name/photo; wron
 
 ## Account erasure messages
 
-A game server can poll the [service-message queue](service-message-queue.md) using
-this same private HTTPS/mTLS origin. Validation authority alone grants no queue
-access: the operator must explicitly map the certificate URI SAN to that world's
-subscription. Deletion payloads contain only PVID, never the player's Discord ID.
-The backend must implement idempotent erasure and acknowledge durable completion.
-See the queue guide and its OpenAPI contract for claim, ack, renewal and failures.
+Each world consumes account-delete-world-ID and export-world-ID on the
+[independent broker](service-message-queue.md). Validation permissions do not
+grant queue access. Upload exports separately to PV using the subscribed
+world certificate. Acknowledge deletion only after durable cleanup.

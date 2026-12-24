@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package player
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+)
+
+func TestBroadcastMaintenanceTransitions(t *testing.T) {
+	s := fixture(t)
+	now := noticeClock(s)
+	ctx := context.Background()
+	var kinds, keys []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var job struct {
+			Payload map[string]string `json:"payload"`
+			TTL     int               `json:"ttl_seconds"`
+		}
+		if r.URL.Path != "/v1/broadcast/submit" || json.NewDecoder(r.Body).Decode(&job) != nil || job.TTL != 300 || job.Payload["server_id"] != "4" || job.Payload["type"] != "notification.broadcast.v1" || job.Payload["recipient_discord_id"] != "" {
+			t.Error("bad public payload")
+		}
+		kinds = append(kinds, job.Payload["kind"])
+		keys = append(keys, r.Header.Get("Idempotency-Key"))
+		if len(keys) == 1 {
+			w.WriteHeader(503)
+			return
+		}
+		w.Write([]byte(`{"id":"success"}`))
+	}))
+	defer server.Close()
+	s.BroadcastPublisher = &NoticePublisher{server.Client(), server.URL + "/v1/notification/submit"}
+	s.BroadcastPublisher.SetBroadcastEndpoint()
+	tick := func() {
+		t.Helper()
+		if err := s.broadcastTick(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	notificationWorld(t, s, nil)
+	tick()
+	if len(keys) != 0 {
+		t.Fatal("baseline caused a broadcast")
+	}
+	start := now.Add(time.Hour)
+	notificationWorld(t, s, &start)
+	if err := s.broadcastTick(ctx); err == nil {
+		t.Fatal("missed failed publication")
+	}
+	tick()
+	tick()
+	*now = start
+	tick()
+	tick()
+	notificationWorld(t, s, nil)
+	tick()
+	tick()
+	if len(keys) != 4 || keys[0] == "" || keys[0] != keys[1] || keys[1] == keys[2] || kinds[1] != "maintenance_reminder" || kinds[2] != "maintenance_started" || kinds[3] != "maintenance_completed" {
+		t.Fatal(kinds, keys)
+	}
+}

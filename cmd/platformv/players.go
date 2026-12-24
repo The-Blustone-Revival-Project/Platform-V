@@ -78,19 +78,29 @@ func playerRuntime(log *slog.Logger, store *storage.SQLite, account accounts.Ser
 		}
 		service.Messages = config
 	}
-	for name, target := range map[string]*time.Duration{"SERVICE_MESSAGE_LEASE": &service.MessageLease, "SERVICE_MESSAGE_RETENTION": &service.MessageRetention} {
-		fallback := "2m"
-		minimum, maximum := 5*time.Second, 15*time.Minute
-		if name == "SERVICE_MESSAGE_RETENTION" {
-			fallback = "720h"
-			minimum = time.Hour
-			maximum = 365 * 24 * time.Hour
-		}
-		value, err := time.ParseDuration(env(name, fallback))
-		if err != nil || value < minimum || value > maximum || value%time.Second != 0 {
+	if origin := os.Getenv("ACCOUNT_QUEUE_ORIGIN"); origin != "" {
+		if service.Messages == nil {
 			return nil, nil, bad
 		}
-		*target = value
+		q, err := player.NewPrivacyQueues(origin, os.Getenv("ACCOUNT_QUEUE_CA"), os.Getenv)
+		if err != nil {
+			return nil, nil, bad
+		}
+		service.Privacy = q
+		if raw := os.Getenv("ACCOUNT_EXPORT_WINDOW"); raw != "" {
+			window, err := time.ParseDuration(raw)
+			if err != nil || window < time.Second || window > 10*time.Minute {
+				return nil, nil, bad
+			}
+			service.ExportWindow = window
+		}
+	}
+	{
+		retention, err := time.ParseDuration(env("SERVICE_MESSAGE_RETENTION", "720h"))
+		if err != nil || retention < time.Hour || retention > 365*24*time.Hour || retention%time.Second != 0 {
+			return nil, nil, bad
+		}
+		service.MessageRetention = retention
 	}
 	if profileOrigin := strings.TrimSuffix(os.Getenv("PROFILE_PUBLIC_URL"), "/"); profileOrigin != "" {
 		parsed, err := url.Parse(profileOrigin)
@@ -109,11 +119,8 @@ func playerRuntime(log *slog.Logger, store *storage.SQLite, account accounts.Ser
 		}
 		service.PhotoPublisher = publisher
 	}
-	for key, target := range map[string]*time.Duration{"NOTIFICATION_TTL": &service.NotificationTTL, "NOTIFICATION_LEASE": &service.NotificationLease, "NOTIFICATION_REMINDER_LEAD": &service.NotificationLead} {
+	for key, target := range map[string]*time.Duration{"NOTIFICATION_TTL": &service.NotificationTTL, "NOTIFICATION_REMINDER_LEAD": &service.NotificationLead} {
 		fallback := "5m"
-		if key == "NOTIFICATION_LEASE" {
-			fallback = "30s"
-		}
 		if key == "NOTIFICATION_REMINDER_LEAD" {
 			fallback = "2h"
 		}
@@ -171,6 +178,21 @@ func playerRuntime(log *slog.Logger, store *storage.SQLite, account accounts.Ser
 	}
 	validator := player.Validator{Service: service, Identities: identities, Bindings: bindings}
 	h.Validation = validator
+	if origin := os.Getenv("NOTIFICATION_QUEUE_ORIGIN"); origin != "" {
+		publisher, err := player.NewNoticePublisher(origin, os.Getenv("NOTIFICATION_QUEUE_CA"), os.Getenv("NOTIFICATION_QUEUE_CERT"), os.Getenv("NOTIFICATION_QUEUE_KEY"))
+		if err != nil {
+			return nil, nil, err
+		}
+		service.Publisher = publisher
+	}
+	if origin := os.Getenv("BROADCAST_QUEUE_ORIGIN"); origin != "" {
+		publisher, err := player.NewNoticePublisher(origin, os.Getenv("BROADCAST_QUEUE_CA"), os.Getenv("BROADCAST_QUEUE_CERT"), os.Getenv("BROADCAST_QUEUE_KEY"))
+		if err != nil {
+			return nil, nil, err
+		}
+		publisher.SetBroadcastEndpoint()
+		service.BroadcastPublisher = publisher
+	}
 	previousVerify := management.TLSConfig.VerifyConnection
 	management.TLSConfig.VerifyConnection = func(state tls.ConnectionState) error {
 		if previousVerify != nil {

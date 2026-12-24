@@ -4,6 +4,7 @@ package player
 import (
 	"blustone-platformv/internal/nicknames"
 	"blustone-platformv/internal/observability"
+	"blustone-platformv/internal/pushoptions"
 	"blustone-platformv/internal/registry"
 	"database/sql"
 	"encoding/json"
@@ -31,6 +32,9 @@ func failure(w http.ResponseWriter, e error) {
 	case "invalid_notification_preferences", "invalid_request_kind", "confirmation_required", "resume_requires_freeze", "resume_must_be_future", "invalid_avatar", "invalid_avatar_image", "avatar_too_large":
 		status = 422
 		code = "invalid_request"
+	case "world_unavailable":
+		status = 409
+		code = "world_unavailable"
 	case "export_signature_unavailable":
 		status = 409
 		code = "export_signature_unavailable"
@@ -148,6 +152,54 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	var fn func(*State, *sql.Tx) (any, error)
 	switch {
+	case path == "me/preferred-world" && r.Method == "PUT":
+		pref, err := parseWorldPreference(body)
+		if err != nil {
+			send(w, 422, map[string]string{"error": "invalid_world_preference"})
+			return
+		}
+		// Resolve outside the account transaction. Owner availability reads the same store.
+		available := true
+		var lookupErr error
+		if pref.ID != nil {
+			_, available, lookupErr = h.Service.Registry.Resolve(r.Context(), *pref.ID)
+		}
+		fn = func(st *State, _ *sql.Tx) (any, error) {
+			v, ok := st.Links[actor]
+			if !ok {
+				return nil, ErrNotLinked
+			}
+			if lookupErr != nil {
+				return nil, lookupErr
+			}
+			if !available {
+				return nil, errWorldUnavailable
+			}
+			v.PreferredWorld = pref.ID
+			st.Links[actor] = v
+			return pref, nil
+		}
+	case path == "me/game-notifications" && r.Method == "PATCH":
+		var v struct {
+			Options json.RawMessage `json:"options"`
+		}
+		if decode(body, &v) != nil {
+			send(w, 400, map[string]string{"error": "invalid_game_preferences"})
+			return
+		}
+		patch, err := pushoptions.Parse(v.Options)
+		if err != nil {
+			send(w, 422, map[string]string{"error": "invalid_game_preferences"})
+			return
+		}
+		fn = func(st *State, tx *sql.Tx) (any, error) {
+			v, ok := st.Links[actor]
+			if !ok {
+				return nil, ErrNotLinked
+			}
+			rows, err := pushoptions.UpdateTx(r.Context(), h.Service.Store, tx, v.PVID, patch)
+			return gamePreferenceView(rows), err
+		}
 	case path == "me/notifications" && r.Method == "PUT":
 		var v NotificationPreferences
 		if decode(body, &v) != nil {
@@ -313,10 +365,6 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		failure(w, e)
 		return
 	}
-	if e := h.Service.CompleteDeletions(r.Context()); e != nil {
-		send(w, 503, map[string]string{"error": "cleanup_pending"})
-		return
-	}
 	if replayed {
 		w.Header().Set("Idempotency-Replayed", "true")
 	}
@@ -328,6 +376,33 @@ func decode(b []byte, v any) error {
 	return d.Decode(v)
 }
 func (h Handler) get(w http.ResponseWriter, r *http.Request, actor, path string) {
+	if path == "me/preferred-world" {
+		v, e := h.Service.Linked(r.Context(), actor)
+		if e != nil {
+			failure(w, e)
+			return
+		}
+		send(w, 200, map[string]any{"data": worldPreference{ID: v.PreferredWorld}})
+		return
+	}
+	if path == "me/game-notifications" {
+		var rows []pushoptions.Option
+		err := h.Service.change(r.Context(), func(st *State, tx *sql.Tx) error {
+			v, ok := st.Links[actor]
+			if !ok {
+				return ErrNotLinked
+			}
+			var err error
+			rows, err = pushoptions.ReadTx(r.Context(), h.Service.Store, tx, v.PVID)
+			return err
+		})
+		if err != nil {
+			failure(w, err)
+			return
+		}
+		send(w, 200, map[string]any{"data": gamePreferenceView(rows)})
+		return
+	}
 	if path == "me/notifications" {
 		if _, e := h.Service.Linked(r.Context(), actor); e != nil {
 			failure(w, e)
@@ -377,6 +452,13 @@ func (h Handler) get(w http.ResponseWriter, r *http.Request, actor, path string)
 		if !ok || v.Owner != actor {
 			return sql.ErrNoRows
 		}
+		// A status read can also close overdue work after a worker outage.
+		if v.Collection != nil && v.PVStatus == "pending" && !h.Service.now().Before(v.Collection.Deadline) {
+			if err := h.Service.finalizeExport(st, &v); err != nil {
+				return err
+			}
+			st.Requests[v.ID] = v
+		}
 		if len(parts) == 3 {
 			result = cleanRequest(v)
 			return nil
@@ -384,6 +466,11 @@ func (h Handler) get(w http.ResponseWriter, r *http.Request, actor, path string)
 		if len(parts) == 4 && parts[3] == "export" && v.Kind == "export" {
 			if len(v.Export) == 0 {
 				return sql.ErrNoRows
+			}
+			if v.PVStatus == "pending" {
+				status = 202
+				result = cleanRequest(v)
+				return nil
 			}
 			if len(v.SignedExport) == 0 {
 				return errors.New("export_signature_unavailable")

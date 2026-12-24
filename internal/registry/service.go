@@ -101,6 +101,11 @@ func (s *Service) Update(ctx context.Context, c Command, id int32, p Patch) (Rep
 			return nil, e
 		}
 		oldURL := v.HealthCheckURL
+		for key := range p.WebLinks {
+			if !slices.Contains(WebLinkKeys(), key) {
+				return nil, fail(422, "invalid_web_link", "Unknown world web-link key")
+			}
+		}
 		p.apply(&v.Fields)
 		if e = v.Fields.validate(s.Probes); e != nil {
 			return nil, e
@@ -154,6 +159,7 @@ func (s *Service) Transfer(ctx context.Context, c Command, id int32, owner strin
 			return nil, fail(422, "invalid_owner", "Recipient must have a Server Owner or PV Owner role")
 		}
 		if v.Owner != owner {
+			// Capabilities belong to the world. Acceptance belongs to its owner.
 			v.AgreementAcceptance = nil
 		}
 		v.Owner = owner

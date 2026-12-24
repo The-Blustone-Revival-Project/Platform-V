@@ -53,7 +53,7 @@ func fields(version int, languages ...string) Fields {
 	for _, l := range languages {
 		names[l] = Text{fmt.Sprintf("World %d %s", version, l), "Synthetic world"}
 	}
-	return Fields{languages, names, "https://game.example", uint64(version), "https://resources.example/pack", "https://health.example/readyz"}
+	return Fields{Languages: languages, Localizations: names, PublicURL: "https://game.example", ResourceVersion: uint64(version), ResourceDownloadURL: "https://resources.example/pack", HealthCheckURL: "https://health.example/readyz"}
 }
 
 func TestDisabledRetainsIdentityAndOwnershipHistory(t *testing.T) {

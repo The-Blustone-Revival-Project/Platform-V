@@ -90,3 +90,12 @@ explicit current-owner acceptance per server using
 `PUT /internal/natara/v1/servers/{id}/operator-agreement`. PV enforces this before
 online eligibility; existing worlds are not grandfathered. Full settings updates
 must preserve `operator_agreement`. Bot UI and production rollout are separate.
+
+
+## World-specific page links
+
+Owners can register, read and PATCH the five optional `web_links` destinations
+through the existing server endpoints. Nested null clears a link; omitted keys
+are preserved. Customer service falls back to PV support. See the complete
+[Natara workflow and login projection](world-web-links.md). Platform policy and
+account-page URLs remain outside these owner overrides.

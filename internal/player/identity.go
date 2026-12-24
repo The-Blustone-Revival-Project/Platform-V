@@ -92,6 +92,14 @@ func (h Validator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body, e := io.ReadAll(http.MaxBytesReader(w, r.Body, 16<<10))
+	if r.URL.Path == "/internal/accounts/v1/notifications" {
+		if e != nil {
+			send(w, 400, map[string]string{"error": "invalid_request"})
+			return
+		}
+		h.gameNotice(w, r, body)
+		return
+	}
 	var request struct {
 		PVID uint32 `json:"pvid"`
 		OTP  string `json:"otp"`

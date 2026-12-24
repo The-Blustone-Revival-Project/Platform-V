@@ -261,7 +261,7 @@ func TestPVOnlyExportDeleteAndIDReservation(t *testing.T) {
 		deletion, e = s.DataRequest(ctx, tx, st, "2001", "deletion", v.PVID, servers)
 		return cleanRequest(deletion), e
 	})
-	if e = s.CompleteDeletions(ctx); e != nil {
+	if e = runDeletionJobs(ctx, s); e != nil {
 		t.Fatal(e)
 	}
 	if _, e = s.Store.Lookup(ctx, v.PVID); !errors.Is(e, accounts.ErrNotFound) {

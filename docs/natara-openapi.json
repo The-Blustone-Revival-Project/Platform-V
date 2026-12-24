@@ -3892,82 +3892,9 @@
         }
       }
     },
-    "/internal/natara/v1/notifications/claim": {
+    "/internal/natara/v1/notifications/authorize": {
       "post": {
-        "summary": "Lease notifications",
-        "description": "Requires notifications mTLS scope; manage/catalog alone are insufficient. No actor or idempotency header. Default delivery TTL five minutes. Consumers must check expires_at and lease_until before sending.",
-        "security": [
-          {
-            "mutualTLS": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "limit": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 100,
-                    "default": 20
-                  }
-                },
-                "required": [],
-                "additionalProperties": false
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/NotificationDelivery"
-                      }
-                    }
-                  },
-                  "required": [
-                    "data"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Malformed request"
-          },
-          "403": {
-            "description": "Certificate scope required"
-          },
-          "404": {
-            "description": "Unknown event"
-          },
-          "409": {
-            "description": "Lease conflict"
-          },
-          "410": {
-            "description": "Notification expired"
-          },
-          "503": {
-            "description": "Authority unavailable"
-          }
-        }
-      }
-    },
-    "/internal/natara/v1/notifications/ack": {
-      "post": {
-        "summary": "Acknowledge notification lease",
+        "summary": "Authorize a queued DM by PV notice ID",
         "description": "Requires notifications mTLS scope; manage/catalog alone are insufficient. No actor or idempotency header. Default delivery TTL five minutes. Consumers must check expires_at and lease_until before sending.",
         "security": [
           {
@@ -3982,28 +3909,13 @@
                 "type": "object",
                 "properties": {
                   "id": {
-                    "type": "string"
-                  },
-                  "lease_token": {
-                    "type": "string"
-                  },
-                  "outcome": {
-                    "enum": [
-                      "delivered",
-                      "undeliverable",
-                      "retry"
-                    ]
-                  },
-                  "retry_after_seconds": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 86400
+                    "type": "string",
+                    "minLength": 43,
+                    "maxLength": 43
                   }
                 },
                 "required": [
-                  "id",
-                  "lease_token",
-                  "outcome"
+                  "id"
                 ],
                 "additionalProperties": false
               }
@@ -4016,16 +3928,49 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "acknowledged": {
-                      "type": "boolean"
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "allowed": {
+                          "const": false
+                        }
+                      },
+                      "required": [
+                        "allowed"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "allowed": {
+                          "const": true
+                        },
+                        "payload": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "string"
+                          }
+                        },
+                        "created_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "expires_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      },
+                      "required": [
+                        "allowed",
+                        "payload",
+                        "created_at",
+                        "expires_at"
+                      ],
+                      "additionalProperties": false
                     }
-                  },
-                  "required": [
-                    "acknowledged"
-                  ],
-                  "additionalProperties": false
+                  ]
                 }
               }
             }
@@ -4035,15 +3980,6 @@
           },
           "403": {
             "description": "Certificate scope required"
-          },
-          "404": {
-            "description": "Unknown event"
-          },
-          "409": {
-            "description": "Lease conflict"
-          },
-          "410": {
-            "description": "Notification expired"
           },
           "503": {
             "description": "Authority unavailable"
@@ -4644,6 +4580,338 @@
           }
         }
       }
+    },
+    "/internal/natara/v1/players/me/preferred-world": {
+      "get": {
+        "summary": "Read the linked player\u2019s preferred world (null means automatic)",
+        "description": "Own linked Discord identity, or own retained requests after deletion. No registry If-Match header. See player-services.md.",
+        "security": [
+          {
+            "mutualTLS": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Discord-User-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$",
+              "description": "Canonical uint64 Discord snowflake; never convert to a JavaScript number."
+            },
+            "description": "Actor asserted by trusted Natara from the authenticated Discord interaction."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; original command receipt may contain an earlier progress snapshot.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PreferredWorld"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "403": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "404": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "409": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "413": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "415": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "422": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "503": {
+            "description": "Request refused or unavailable; see player-services.md."
+          }
+        }
+      },
+      "put": {
+        "summary": "Choose an available world or send null to restore automatic selection",
+        "description": "Own linked Discord identity, or own retained requests after deletion. No registry If-Match header. See player-services.md.",
+        "security": [
+          {
+            "mutualTLS": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Discord-User-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$",
+              "description": "Canonical uint64 Discord snowflake; never convert to a JavaScript number."
+            },
+            "description": "Actor asserted by trusted Natara from the authenticated Discord interaction."
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+            },
+            "description": "Stable per-mutation operation ID; preserve exact JSON bytes on retries. Receipts retained seven days."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; original command receipt may contain an earlier progress snapshot.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PreferredWorld"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "403": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "404": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "409": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "413": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "415": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "422": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "503": {
+            "description": "Request refused or unavailable; see player-services.md."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreferredWorld"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/natara/v1/players/me/game-notifications": {
+      "get": {
+        "summary": "Read the linked account game notification preferences",
+        "description": "Own linked Discord identity, or own retained requests after deletion. No registry If-Match header. See player-services.md.",
+        "security": [
+          {
+            "mutualTLS": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Discord-User-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$",
+              "description": "Canonical uint64 Discord snowflake; never convert to a JavaScript number."
+            },
+            "description": "Actor asserted by trusted Natara from the authenticated Discord interaction."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; original command receipt may contain an earlier progress snapshot.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/GameNotificationPreferences"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "403": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "404": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "409": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "413": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "415": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "422": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "503": {
+            "description": "Request refused or unavailable; see player-services.md."
+          }
+        }
+      },
+      "patch": {
+        "summary": "Patch the same game preferences edited by the native client",
+        "description": "Own linked Discord identity, or own retained requests after deletion. No registry If-Match header. See player-services.md.",
+        "security": [
+          {
+            "mutualTLS": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Discord-User-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$",
+              "description": "Canonical uint64 Discord snowflake; never convert to a JavaScript number."
+            },
+            "description": "Actor asserted by trusted Natara from the authenticated Discord interaction."
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+            },
+            "description": "Stable per-mutation operation ID; preserve exact JSON bytes on retries. Receipts retained seven days."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; original command receipt may contain an earlier progress snapshot.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/GameNotificationPreferences"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "403": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "404": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "409": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "413": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "415": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "422": {
+            "description": "Request refused or unavailable; see player-services.md."
+          },
+          "503": {
+            "description": "Request refused or unavailable; see player-services.md."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "options": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/components/schemas/GameNotificationOption"
+                        },
+                        "maxItems": 10
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "options"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4720,6 +4988,15 @@
             "format": "uri",
             "maxLength": 2048,
             "description": "HTTPS URL without userinfo, query or fragment."
+          },
+          "supports_export": {
+            "type": "boolean"
+          },
+          "supports_deletion": {
+            "type": "boolean"
+          },
+          "web_links": {
+            "$ref": "#/components/schemas/WorldWebLinksPatch"
           }
         },
         "required": [
@@ -4780,6 +5057,15 @@
             "format": "uri",
             "maxLength": 2048,
             "description": "HTTPS URL without userinfo, query or fragment."
+          },
+          "supports_export": {
+            "type": "boolean"
+          },
+          "supports_deletion": {
+            "type": "boolean"
+          },
+          "web_links": {
+            "$ref": "#/components/schemas/WorldWebLinksPatch"
           }
         },
         "required": [],
@@ -4965,6 +5251,15 @@
                 "type": "null"
               }
             ]
+          },
+          "supports_export": {
+            "type": "boolean"
+          },
+          "supports_deletion": {
+            "type": "boolean"
+          },
+          "web_links": {
+            "$ref": "#/components/schemas/WorldWebLinks"
           }
         },
         "required": [
@@ -4984,7 +5279,9 @@
           "created_at",
           "updated_at",
           "disabled",
-          "agreement_acceptance"
+          "agreement_acceptance",
+          "supports_export",
+          "supports_deletion"
         ],
         "additionalProperties": false
       },
@@ -5730,77 +6027,6 @@
         "required": [],
         "additionalProperties": false
       },
-      "NotificationDelivery": {
-        "type": "object",
-        "properties": {
-          "delivery": {
-            "const": "dm"
-          },
-          "id": {
-            "type": "string"
-          },
-          "recipient_discord_id": {
-            "type": "string",
-            "pattern": "^[1-9][0-9]*$",
-            "description": "Canonical uint64 Discord snowflake; never convert to a JavaScript number."
-          },
-          "pvid": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 4294967295
-          },
-          "kind": {
-            "enum": [
-              "account_suspended",
-              "maintenance_entry_denied",
-              "maintenance_reminder"
-            ]
-          },
-          "server_id": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 2147483647
-          },
-          "server_name": {
-            "type": "string"
-          },
-          "maintenance_starts_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "resume_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "expires_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "lease_until": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "lease_token": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "delivery",
-          "id",
-          "recipient_discord_id",
-          "pvid",
-          "kind",
-          "created_at",
-          "expires_at",
-          "lease_until",
-          "lease_token"
-        ],
-        "additionalProperties": false
-      },
       "OperatorAgreement": {
         "type": "object",
         "properties": {
@@ -5861,6 +6087,201 @@
           "sha256",
           "owner_discord_id",
           "accepted_at"
+        ],
+        "additionalProperties": false
+      },
+      "WorldWebLinks": {
+        "type": "object",
+        "properties": {
+          "notice": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048,
+            "pattern": "^https?://",
+            "description": "Absolute HTTP(S) browser URL without userinfo; query/fragment allowed. Optional {locale} selects en/ko/ja/zh-CN/zh-TW. Never put account credentials in these URLs."
+          },
+          "community": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048,
+            "pattern": "^https?://",
+            "description": "Absolute HTTP(S) browser URL without userinfo; query/fragment allowed. Optional {locale} selects en/ko/ja/zh-CN/zh-TW. Never put account credentials in these URLs."
+          },
+          "tip": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048,
+            "pattern": "^https?://",
+            "description": "Absolute HTTP(S) browser URL without userinfo; query/fragment allowed. Optional {locale} selects en/ko/ja/zh-CN/zh-TW. Never put account credentials in these URLs."
+          },
+          "help_desk": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048,
+            "pattern": "^https?://",
+            "description": "Absolute HTTP(S) browser URL without userinfo; query/fragment allowed. Optional {locale} selects en/ko/ja/zh-CN/zh-TW. Never put account credentials in these URLs."
+          },
+          "customer_service": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048,
+            "pattern": "^https?://",
+            "description": "Absolute HTTP(S) browser URL without userinfo; query/fragment allowed. Optional {locale} selects en/ko/ja/zh-CN/zh-TW. Never put account credentials in these URLs."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "WorldWebLinksPatch": {
+        "type": "object",
+        "properties": {
+          "notice": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048,
+                "pattern": "^https?://",
+                "description": "Absolute HTTP(S) browser URL without userinfo; query/fragment allowed. Optional {locale} selects en/ko/ja/zh-CN/zh-TW. Never put account credentials in these URLs."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "community": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048,
+                "pattern": "^https?://",
+                "description": "Absolute HTTP(S) browser URL without userinfo; query/fragment allowed. Optional {locale} selects en/ko/ja/zh-CN/zh-TW. Never put account credentials in these URLs."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tip": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048,
+                "pattern": "^https?://",
+                "description": "Absolute HTTP(S) browser URL without userinfo; query/fragment allowed. Optional {locale} selects en/ko/ja/zh-CN/zh-TW. Never put account credentials in these URLs."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "help_desk": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048,
+                "pattern": "^https?://",
+                "description": "Absolute HTTP(S) browser URL without userinfo; query/fragment allowed. Optional {locale} selects en/ko/ja/zh-CN/zh-TW. Never put account credentials in these URLs."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "customer_service": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048,
+                "pattern": "^https?://",
+                "description": "Absolute HTTP(S) browser URL without userinfo; query/fragment allowed. Optional {locale} selects en/ko/ja/zh-CN/zh-TW. Never put account credentials in these URLs."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "GameNotificationOption": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "enum": [
+              "do_not_disturb",
+              "temple_detect",
+              "hot_deal",
+              "time_limit_event",
+              "friend_request",
+              "msg_receive",
+              "gvg_register",
+              "gvg_defense",
+              "gvg_offense",
+              "gvg_result"
+            ]
+          },
+          "is_active": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "is_active"
+        ],
+        "additionalProperties": false
+      },
+      "GameNotificationPreferences": {
+        "type": "object",
+        "properties": {
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GameNotificationOption"
+            }
+          },
+          "discord_linked": {
+            "const": true
+          },
+          "delivery_implemented": {
+            "const": true
+          }
+        },
+        "required": [
+          "options",
+          "discord_linked",
+          "delivery_implemented"
+        ],
+        "additionalProperties": false
+      },
+      "PreferredWorld": {
+        "type": "object",
+        "properties": {
+          "server_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "server_id"
         ],
         "additionalProperties": false
       }

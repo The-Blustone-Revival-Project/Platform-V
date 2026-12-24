@@ -108,14 +108,13 @@ paths['/internal/accounts/v1/validate']={'post':{'summary':'Validate PVID/OTP an
 
 # Worker queue uses its own certificate scope, without a Discord actor header.
 schemas['NotificationPreferences']=obj({'account_notices':boolean,'entry_notices':boolean,'maintenance_reminders':boolean,'server_ids':{**arr(id_schema),'maxItems':100,'uniqueItems':True}})
-schemas['NotificationDelivery']=obj({'delivery':{'const':'dm'},'id':string,'recipient_discord_id':snowflake,'pvid':pvid,'kind':{'enum':['account_suspended','maintenance_entry_denied','maintenance_reminder']},'server_id':id_schema,'server_name':string,'maintenance_starts_at':time,'resume_at':time,'created_at':time,'expires_at':time,'lease_until':time,'lease_token':string},['delivery','id','recipient_discord_id','pvid','kind','created_at','expires_at','lease_until','lease_token'])
 schemas['Health']['properties']['incident']={'type':'integer','minimum':0,'description':'Stable health-outage counter for incident deduplication.'}
 player_op('get','me/notifications','Read notification consent',ref('NotificationPreferences'))
 player_op('put','me/notifications','Replace notification consent; all omitted flags are false',ref('NotificationPreferences'),ref('NotificationPreferences'))
 for suffix,body,response in [
- ('claim',obj({'limit':{'type':'integer','minimum':0,'maximum':100,'default':20}}),obj({'data':arr(ref('NotificationDelivery'))},['data'])),
- ('ack',obj({'id':string,'lease_token':string,'outcome':{'enum':['delivered','undeliverable','retry']},'retry_after_seconds':{'type':'integer','minimum':0,'maximum':86400}},['id','lease_token','outcome']),obj({'acknowledged':boolean},['acknowledged']))]:
- paths['/internal/natara/v1/notifications/'+suffix]={'post':{'summary':'Lease notifications' if suffix=='claim' else 'Acknowledge notification lease','description':'Requires notifications mTLS scope; manage/catalog alone are insufficient. No actor or idempotency header. Default delivery TTL five minutes. Consumers must check expires_at and lease_until before sending.','security':[{'mutualTLS':[]}],'requestBody':{'required':True,'content':{'application/json':{'schema':body}}},'responses':{'200':{'description':'Success','content':{'application/json':{'schema':response}}},'400':{'description':'Malformed request'},'403':{'description':'Certificate scope required'},'404':{'description':'Unknown event'},'409':{'description':'Lease conflict'},'410':{'description':'Notification expired'},'503':{'description':'Authority unavailable'}}}}
+ ('authorize',obj({'id':{**string,'minLength':43,'maxLength':43}},['id']),{'oneOf':[obj({'allowed':{'const':False}},['allowed']),obj({'allowed':{'const':True},'payload':{'type':'object','additionalProperties':string},'created_at':time,'expires_at':time},['allowed','payload','created_at','expires_at'])]}),
+]:
+ paths['/internal/natara/v1/notifications/'+suffix]={'post':{'summary':'Authorize a queued DM by PV notice ID','description':'Requires notifications mTLS scope; manage/catalog alone are insufficient. No actor or idempotency header. Default delivery TTL five minutes. Consumers must check expires_at and lease_until before sending.','security':[{'mutualTLS':[]}],'requestBody':{'required':True,'content':{'application/json':{'schema':body}}},'responses':{'200':{'description':'Success','content':{'application/json':{'schema':response}}},'400':{'description':'Malformed request'},'403':{'description':'Certificate scope required'},'503':{'description':'Authority unavailable'}}}}
 
 
 # Implemented contract revisions: removed routes stay unpublished on regeneration.
@@ -719,6 +718,29 @@ paths['/internal/natara/v1/operator-agreement']['get']['description']='Requires 
 validator=paths['/internal/accounts/v1/validate']['post']
 validator['description']='Private mTLS game identity with validate scope and operator-provisioned server/owner binding. Current owner must have accepted the current agreement. Checked at TLS establishment and every request, including keep-alive. No Discord actor header. Do not cache successful validations.'
 validator['responses']['403']['description']='validation_scope_required or validator_inactive: service identity has no current authorization. New inactive connections are refused during TLS; existing connections receive HTTP 403. No player metadata returned.'
+
+# Optional owner-managed destinations; PATCH merges keys and null clears a key.
+world_url={'type':'string','minLength':1,'maxLength':2048,'pattern':'^https?://','description':'Absolute HTTP(S) browser URL without userinfo; query/fragment allowed. Optional {locale} selects en/ko/ja/zh-CN/zh-TW. Never put account credentials in these URLs.'}
+world_keys=['notice','community','tip','help_desk','customer_service']
+schemas['WorldWebLinks']=obj({k:world_url for k in world_keys})
+schemas['WorldWebLinksPatch']=obj({k:nullable(world_url) for k in world_keys})
+for flag in ('supports_export','supports_deletion'):
+ for schema in ('ServerFields','ServerPatch','Server'):
+  schemas[schema]['properties'][flag]=boolean
+ schemas['Server']['required'].append(flag)
+schemas['ServerFields']['properties']['web_links']=nullable(ref('WorldWebLinks'))
+schemas['Server']['properties']['web_links']=ref('WorldWebLinks')
+schemas['ServerPatch']['properties']['web_links']=ref('WorldWebLinksPatch')
+
+# Shared game UI/Natara preference storage.
+option_ids=['do_not_disturb','temple_detect','hot_deal','time_limit_event','friend_request','msg_receive','gvg_register','gvg_defense','gvg_offense','gvg_result']
+schemas['GameNotificationOption']=obj({'id':{'type':'string','enum':option_ids},'is_active':{'type':'integer','enum':[0,1]}},['id','is_active'])
+schemas['GameNotificationPreferences']=obj({'options':arr(ref('GameNotificationOption')),'discord_linked':{'const':True},'delivery_implemented':{'const':True}},['options','discord_linked','delivery_implemented'])
+schemas['PreferredWorld']=obj({'server_id':nullable(id_schema)},['server_id'])
+player_op('get','me/preferred-world','Read the linked player’s preferred world (null means automatic)',ref('PreferredWorld'))
+player_op('put','me/preferred-world','Choose an available world or send null to restore automatic selection',ref('PreferredWorld'),ref('PreferredWorld'))
+player_op('get','me/game-notifications','Read the linked account game notification preferences',ref('GameNotificationPreferences'))
+player_op('patch','me/game-notifications','Patch the same game preferences edited by the native client',ref('GameNotificationPreferences'),obj({'options':nullable({**arr(ref('GameNotificationOption')),'maxItems':10})},['options']))
 
 doc={'openapi':'3.1.0','info':{'title':'Platform-V Internal Management and Account Validation','version':'1.0.0','description':'Private mTLS control API. Not the legacy PV public API. See natara-api.md for role, retry, health, TLS and bot integration requirements.'},'servers':[{'url':'https://accounts:8091'}],'paths':paths,'components':{'securitySchemes':{'mutualTLS':{'type':'mutualTLS','description':'TLS 1.3 hybrid P-384 + ML-KEM-1024. Exact certificate URI SAN scopes are enforced in addition to chain trust.'}},'schemas':schemas}}
 # Catch dangling local references before writing the contract.

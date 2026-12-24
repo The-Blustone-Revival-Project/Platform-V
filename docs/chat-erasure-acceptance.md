@@ -1,3 +1,5 @@
+> Historical evidence for the retired PV delivery API. See the [current workflow](service-message-queue.md).
+
 # PV–Chat erasure integration acceptance — December 22, 2026
 
 Result: **passed locally**. This is a synthetic acceptance test, not a production
@@ -42,30 +44,6 @@ memory-scrub/export callbacks are isolated test callbacks. Live Discord interact
 provider-held copies, real ambiguous legacy records, deployment configuration and
 full-VM disaster recovery remain outside this acceptance. The separate off-VM
 journal and restore reconciliation are still pending.
-
-## Reproduce
-
-Use the working Chat implementation and its already provisioned Python environment.
-The test skips unless explicitly enabled; it does not install dependencies.
-
-```powershell
-$env:BLUSTONE_CHAT_E2E_PATH='D:/blustone-chat'
-$env:BLUSTONE_CHAT_E2E_PYTHON='D:/blustone-chat/.venv/Scripts/python.exe'
-& D:/blustone-transport/.tools/go/bin/go.exe test ./internal/player `
-  -run '^TestChatQueueEndToEnd$' -count=1 -v -timeout 120s
-```
-
-The reusable harness is [the Go integration test](../internal/player/chat_queue_integration_test.go)
-and [the Python fixture/worker driver](../tools/test_chat_queue_worker.py).
-The driver imports only the selected Chat source checkout and uses its supplied
-temporary state directory, never the real Chat state directory.
-
-Supporting tests were run with Chat's Python 3.13.15 environment:
-
-```powershell
-# From the Chat checkout:
-./.venv/Scripts/python.exe -m unittest test_service_messages test_player_feedback test_scene_service test_quota_outage
-```
 
 ## Source provenance
 

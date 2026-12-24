@@ -2,7 +2,6 @@
 package player
 
 import (
-	"blustone-platformv/internal/messagequeue"
 	"blustone-platformv/internal/registry"
 	"context"
 	"crypto/tls"
@@ -25,6 +24,7 @@ type MessageSubscriptions struct {
 	Services   map[string]MessageService `json:"services"`
 }
 type MessageService struct {
+	Exports bool    `json:"exports,omitempty"`
 	Kind    string  `json:"kind"`
 	App     string  `json:"app_code"`
 	Servers []int32 `json:"server_ids"`
@@ -95,6 +95,9 @@ func (c *MessageSubscriptions) Recipient(state *tls.ConnectionState) (string, bo
 
 // Internal linkage stays encrypted in PV; it is never serialized to workers.
 type serviceMessage struct {
+	Sending bool `json:"sending,omitempty"`
+
+	Job        string    `json:"job,omitempty"`
 	App        string    `json:"app_code"`
 	ReviewedBy string    `json:"reviewed_by,omitempty"`
 	ReviewedAt time.Time `json:"reviewed_at,omitempty"`
@@ -107,18 +110,10 @@ type serviceMessage struct {
 	Created    time.Time `json:"created_at"`
 	Completed  time.Time `json:"completed_at,omitempty"`
 	Reason     string    `json:"reason,omitempty"`
-	messagequeue.Lease
+	outboxState
 }
 type messageState struct {
 	Events map[string]serviceMessage `json:"events"`
-}
-type ServiceMessageDelivery struct {
-	ID         string            `json:"id"`
-	Kind       string            `json:"type"`
-	Created    time.Time         `json:"created_at"`
-	Payload    map[string]string `json:"payload"`
-	LeaseUntil time.Time         `json:"lease_until"`
-	LeaseToken string            `json:"lease_token"`
 }
 
 // ServiceProgress is private request status, not a worker message. It contains
@@ -130,12 +125,6 @@ type ServiceProgress struct {
 	Reason   string `json:"reason,omitempty"`
 }
 
-func (s *Service) messageLease() time.Duration {
-	if s.MessageLease > 0 {
-		return s.MessageLease
-	}
-	return 2 * time.Minute
-}
 func (s *Service) messageRetention() time.Duration {
 	if s.MessageRetention > 0 {
 		return s.MessageRetention
@@ -165,17 +154,19 @@ func (s *Service) messageTx(ctx context.Context, tx *sql.Tx, fn func(*messageSta
 	}
 	return s.Store.WriteDocument(ctx, tx, "service-messages-v1", b)
 }
-func (s *Service) enqueueErasures(ctx context.Context, tx *sql.Tx, r *Request, actor string, history []Visit, coverageUnknown bool) error {
-	if s.Messages == nil {
-		return nil
+func (s *Service) enqueueErasures(ctx context.Context, tx *sql.Tx, r *Request, actor string, history []Visit, coverageUnknown bool, servers registry.State) error {
+	// Without a recipient retain the request for review, never a silent success.
+	var subscriptions map[string]MessageService
+	if s.Messages != nil {
+		subscriptions = s.Messages.Services
 	}
 	return s.messageTx(ctx, tx, func(q *messageState) error {
 		add := func(recipient, kind, subject string, world int32, reason string) error {
-			id, e := messagequeue.Token()
+			id, e := token()
 			if e != nil {
 				return e
 			}
-			m := serviceMessage{App: s.AccountsApp(), ID: id, RequestID: r.ID, Recipient: recipient, Kind: kind, Subject: subject, ServerID: world, Created: s.now(), Reason: reason, Lease: messagequeue.Lease{Status: "pending", Next: s.now()}}
+			m := serviceMessage{App: s.AccountsApp(), ID: id, RequestID: r.ID, Recipient: recipient, Kind: kind, Subject: subject, ServerID: world, Created: s.now(), Reason: reason, outboxState: outboxState{Status: "pending", Next: s.now()}}
 			if reason != "" {
 				m.Status = "blocked"
 			}
@@ -184,7 +175,7 @@ func (s *Service) enqueueErasures(ctx context.Context, tx *sql.Tx, r *Request, a
 		}
 		if actor != "" {
 			recipient := ""
-			for id, c := range s.Messages.Services {
+			for id, c := range subscriptions {
 				if c.Kind == "chat" {
 					recipient = id
 				}
@@ -206,7 +197,7 @@ func (s *Service) enqueueErasures(ctx context.Context, tx *sql.Tx, r *Request, a
 			}
 			seen[v.ServerID] = true
 			recipient := ""
-			for id, c := range s.Messages.Services {
+			for id, c := range subscriptions {
 				if c.Kind == "game" {
 					for _, world := range c.Servers {
 						if world == v.ServerID {
@@ -218,6 +209,11 @@ func (s *Service) enqueueErasures(ctx context.Context, tx *sql.Tx, r *Request, a
 			reason := ""
 			if recipient == "" {
 				reason = "recipient_unconfigured"
+			}
+			world, registered := servers.Servers[v.ServerID]
+			if !registered || world.Erased || !world.SupportsDeletion {
+				recipient = ""
+				reason = "deletion_unsupported"
 			}
 			if e := add(recipient, gameErasure, strconv.FormatUint(uint64(r.PVID), 10), v.ServerID, reason); e != nil {
 				return e
@@ -293,51 +289,6 @@ func (s *Service) serviceMessageChange(ctx context.Context, fn func(*messageStat
 		})
 	})
 }
-func (s *Service) ClaimServiceMessages(ctx context.Context, recipient string, limit int) ([]ServiceMessageDelivery, error) {
-	out := []ServiceMessageDelivery{}
-	if limit < 1 || limit > 100 {
-		return nil, errors.New("invalid_claim")
-	}
-	if !s.messageRecipient(recipient) {
-		return nil, errors.New("unknown_message_recipient")
-	}
-	e := s.serviceMessageChange(ctx, func(q *messageState) error {
-		ids := []string{}
-		for id, m := range q.Events {
-			if m.Recipient == recipient {
-				ids = append(ids, id)
-			}
-		}
-		sort.Slice(ids, func(i, j int) bool {
-			a, b := q.Events[ids[i]], q.Events[ids[j]]
-			if a.Created.Equal(b.Created) {
-				return a.ID < b.ID
-			}
-			return a.Created.Before(b.Created)
-		})
-		for _, id := range ids {
-			m := q.Events[id]
-			if !s.messageAuthorized(recipient, m) || !m.Ready(s.now()) {
-				continue
-			}
-			lease, e := m.Claim(s.now(), s.messageLease(), time.Time{}, recipient)
-			if e != nil {
-				return e
-			}
-			q.Events[id] = m
-			key := "pvid"
-			if m.Kind == chatErasure {
-				key = "discord_user_id"
-			}
-			out = append(out, ServiceMessageDelivery{ID: m.ID, Kind: m.Kind, Created: m.Created, Payload: map[string]string{key: m.Subject}, LeaseUntil: m.LeaseUntil, LeaseToken: lease})
-			if len(out) >= limit {
-				break
-			}
-		}
-		return nil
-	})
-	return out, e
-}
 func (s *Service) messageRecipient(id string) bool {
 	if s.Messages == nil {
 		return false
@@ -365,40 +316,6 @@ func (s *Service) messageAuthorized(recipient string, m serviceMessage) bool {
 		}
 	}
 	return false
-}
-func (s *Service) AckServiceMessage(ctx context.Context, recipient, id, token, outcome, reason string, retry time.Duration) (time.Time, error) {
-	var until time.Time
-	e := s.serviceMessageChange(ctx, func(q *messageState) error {
-		m, ok := q.Events[id]
-		// Hide cross-recipient existence. Configuration is checked again on every ack.
-		if !ok || !s.messageAuthorized(recipient, m) {
-			return sql.ErrNoRows
-		}
-		if outcome == "renew" {
-			if e := m.Renew(s.now(), s.messageLease(), recipient, token); e != nil {
-				return e
-			}
-			until = m.LeaseUntil
-		} else {
-			if outcome != "completed" && outcome != "retry" && outcome != "blocked" {
-				return errors.New("invalid_message_outcome")
-			}
-			terminal := outcome != "retry"
-			if m.Status == "blocked" && outcome == "blocked" && m.Reason != reason {
-				return messagequeue.ErrConflict
-			}
-			if e := m.Ack(s.now(), recipient, token, outcome, retry, terminal); e != nil {
-				return e
-			}
-			m.Reason = reason
-			if outcome == "completed" && m.Completed.IsZero() {
-				m.Completed = s.now()
-			}
-		}
-		q.Events[id] = m
-		return nil
-	})
-	return until, e
 }
 func (s *Service) CleanServiceMessages(ctx context.Context) error {
 	return s.serviceMessageChange(ctx, func(q *messageState) error {

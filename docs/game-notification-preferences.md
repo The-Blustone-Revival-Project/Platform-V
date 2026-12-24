@@ -18,7 +18,12 @@ SetOption additionally receives `option`, a JSON string:
 [{"id":"hot_deal","is_active":1},{"id":"friend_request","is_active":0}]
 ```
 
-PV verifies PVID/OTP and reads/writes preferences in one account transaction.
+Registration and each successful login save the selected world alongside the
+new OTP in one transaction. PV verifies PVID/OTP and reads or writes that
+world's preferences in one account transaction. The client cannot override
+the world in the form. A pre-upgrade OTP without a binding receives code 3
+and needs a fresh login. The native array always shows the selected world's
+choices, even while a separate global mute suppresses delivery.
 Invalid, frozen, expired, revoked or deleted credentials are rejected with
 logical result 3. Invalid preference/form values return 2; service/storage
 unavailability returns 14. These logical envelopes are protected by Transport.
@@ -45,9 +50,9 @@ default. Native `is_active` is always integer 0 or 1, never JSON true/false.
 
 These IDs and the array response shape follow the recovered CPVPush request and
 option parser and the existing Fixture World option integration. They do not
-establish the original notification scheduling/delivery semantics. Do Not Disturb suppresses all nine gameplay categories, maintenance
+establish the original notification scheduling/delivery semantics. World Do Not Disturb suppresses all nine gameplay categories, maintenance
 reminders and maintenance entry denials. Suspension notices still require
-account consent. Disabling quiet mode leaves individual choices unchanged.
+account consent and global mute off. Disabling quiet mode leaves individual choices unchanged.
 
 Guests may save preferences before linking Discord. Choices are keyed by PVID,
 so linking does not discard them. Only linked accounts can receive DMs. All gameplay categories default off.
@@ -63,7 +68,18 @@ GET   /internal/natara/v1/players/me/game-notifications
 PATCH /internal/natara/v1/players/me/game-notifications
 ```
 
-PATCH requires the existing durable `Idempotency-Key`, JSON content type and:
+PATCH requires the existing durable `Idempotency-Key` and JSON content type.
+Choose one of these scopes per request.
+
+- Set `{"global_do_not_disturb":true}` to silence all personal notifications,
+  including account suspensions, and cancel earlier pending DMs. Use false
+  to resume without changing any underlying choices. This does not silence
+  public guild posts or replies to player commands.
+- Set `{"server_id":4,"options":[{"id":"do_not_disturb","is_active":1}]}`
+  to mute world 4. The player must have visited that world (409 otherwise).
+  Writing the default value removes the override for that option.
+- Omit server_id to change inherited game defaults. Older account-wide
+  settings become these defaults. Global mute starts off. For example
 
 ```json
 {"options":[{"id":"hot_deal","is_active":1}]}
@@ -86,6 +102,9 @@ It does not require registry `If-Match`. Get and successful Patch return:
       {"id":"gvg_offense","is_active":0},
       {"id":"gvg_result","is_active":0}
     ],
+    "visited_server_ids": [4],
+    "world_overrides": {"4":[{"id":"do_not_disturb","is_active":1}]},
+    "global_do_not_disturb": false,
     "discord_linked": true,
     "delivery_implemented": true
   }
@@ -160,16 +179,13 @@ NOTIFICATION_TTL. Superseded or expired pending events are skipped. Jobs
 already accepted by Queue cannot be recalled by cancelling a schedule.
 Guild administrators choose channels and topics in Natara.
 
-## Delivery modes
+## Personal delivery
 
-By default Chat claims notices directly from PV. PV rechecks preferences at
-claim time. For the independent Queue, load its updated workflows configuration
-with notice_id support. Give PV publish access to notification and set
-NOTIFICATION_QUEUE_ORIGIN (HTTPS origin), NOTIFICATION_QUEUE_CA,
-NOTIFICATION_QUEUE_CERT and NOTIFICATION_QUEUE_KEY (mounted PEM paths).
-Run PV workers. This disables direct claims. Enable Chat notifications and set
-NATARA_NOTIFICATION_SOURCE=queue with its separate consumer credentials.
-Coordinate the change while old workers are stopped.
+Chat consumes the independent notification queue. Configure PV workers with
+NOTIFICATION_QUEUE_ORIGIN, NOTIFICATION_QUEUE_CA, NOTIFICATION_QUEUE_CERT
+and NOTIFICATION_QUEUE_KEY. Enable NATARA_NOTIFICATIONS_ENABLED=1 with
+the separate NATARA_QUEUE_ORIGIN, NATARA_QUEUE_CA, NATARA_QUEUE_CERT and
+NATARA_QUEUE_KEY settings in Chat.
 
 PV leases eligible events from its durable outbox and submits each with its
 original creation time and notice ID as idempotency key. Published means the
@@ -179,3 +195,12 @@ the notifications certificate scope. A denial suppresses delivery. On approval
 Chat compares the complete authorized payload, checks creation against erasures
 and respects the earliest applicable deadline. Outages cause bounded retries.
 A consent change cannot recall a DM already in flight.
+
+If a personal notification fails with Discord HTTP 403 and error 50007,
+Chat reports `{"id":"<notice_id>"}` to
+`POST /internal/natara/v1/notifications/dm-unavailable` using the notifications
+mTLS scope. This means DMs are unavailable. It cannot establish a deliberate
+block. PV verifies the current recipient link and unexpired outbox entry,
+applies global mute and returns `{"applied":true}`. A stale or repeated report
+returns false. Chat retries the report without resending the message within
+the job lifetime. Players can turn global mute off again in Natara.

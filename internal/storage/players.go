@@ -34,7 +34,7 @@ func (s *SQLite) ensurePlayerSchema() error {
 	if e != nil {
 		return e
 	}
-	for _, c := range []struct{ name, kind string }{{"credential_epoch", "INTEGER NOT NULL DEFAULT 0"}, {"frozen", "INTEGER NOT NULL DEFAULT 0"}, {"resume_at", "INTEGER"}} {
+	for _, c := range []struct{ name, kind string }{{"credential_epoch", "INTEGER NOT NULL DEFAULT 0"}, {"frozen", "INTEGER NOT NULL DEFAULT 0"}, {"resume_at", "INTEGER"}, {"otp_server_id", "INTEGER NOT NULL DEFAULT 0"}} {
 		if !columns[c.name] {
 			if _, e = s.db.Exec("ALTER TABLE accounts ADD COLUMN " + c.name + " " + c.kind); e != nil {
 				return e
@@ -54,7 +54,11 @@ func (s *SQLite) ensurePlayerSchema() error {
 	return nil
 }
 func recordVisit(ctx context.Context, tx *sql.Tx, id uint32, at time.Time) error {
+	// Called only on OTP issuance, in the transaction that installs that OTP.
 	server := accounts.SelectedServer(ctx)
+	if _, err := tx.ExecContext(ctx, "UPDATE accounts SET otp_server_id=? WHERE pvid=?", server, id); err != nil {
+		return err
+	}
 	if server <= 0 {
 		return nil
 	}
@@ -107,9 +111,9 @@ func (s *SQLite) SetCredentials(ctx context.Context, tx *sql.Tx, id uint32, hash
 		return e
 	}
 	if hash == nil {
-		_, e = tx.ExecContext(ctx, "UPDATE accounts SET otp_cipher=?,otp_expires_at=0,credential_epoch=credential_epoch+1 WHERE pvid=?", blob, id)
+		_, e = tx.ExecContext(ctx, "UPDATE accounts SET otp_server_id=0,otp_cipher=?,otp_expires_at=0,credential_epoch=credential_epoch+1 WHERE pvid=?", blob, id)
 	} else {
-		_, e = tx.ExecContext(ctx, "UPDATE accounts SET vs_hash=?,otp_cipher=?,otp_expires_at=0,credential_epoch=credential_epoch+1 WHERE pvid=?", hash, blob, id)
+		_, e = tx.ExecContext(ctx, "UPDATE accounts SET otp_server_id=0,vs_hash=?,otp_cipher=?,otp_expires_at=0,credential_epoch=credential_epoch+1 WHERE pvid=?", hash, blob, id)
 	}
 	return e
 }

@@ -20,7 +20,7 @@ func gameKind(kind string) bool {
 }
 
 // All sources use the same transaction for the consent decision and queue write.
-// Account suspension is independently opt-in and exempt from quiet mode.
+// Account suspension is independently opt-in and exempt only from world mute.
 func (s *Service) preferenceAllows(ctx context.Context, tx *sql.Tx, st *noticeState, n Notice) (bool, error) {
 	players, err := s.linkedTx(ctx, tx)
 	if err != nil {
@@ -30,13 +30,14 @@ func (s *Service) preferenceAllows(ctx context.Context, tx *sql.Tx, st *noticeSt
 	if !ok || who.PVID != n.PVID {
 		return false, nil
 	}
+	prefs, err := pushoptions.Load(ctx, s.Store, tx, n.PVID)
+	if err != nil || prefs.Global {
+		return false, err
+	}
 	if n.Kind == "account_suspended" {
 		return noticeAllowed(st, n), nil
 	}
-	rows, err := pushoptions.ReadTx(ctx, s.Store, tx, n.PVID)
-	if err != nil {
-		return false, err
-	}
+	rows := prefs.ForWorld(n.ServerID)
 	enabled := false
 	for _, row := range rows {
 		if row.ID == "do_not_disturb" && row.Active == 1 {

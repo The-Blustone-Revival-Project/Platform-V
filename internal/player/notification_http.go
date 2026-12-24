@@ -33,7 +33,8 @@ func (h NotificationHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		send(w, 403, map[string]string{"error": "notifications_scope_required"})
 		return
 	}
-	if r.URL.Path != "/internal/natara/v1/notifications/authorize" {
+	blocked := r.URL.Path == "/internal/natara/v1/notifications/dm-unavailable"
+	if !blocked && r.URL.Path != "/internal/natara/v1/notifications/authorize" {
 		http.NotFound(w, r)
 		return
 	}
@@ -67,7 +68,11 @@ func (h NotificationHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		send(w, 400, map[string]string{"error": "invalid_request"})
 		return
 	}
-	result, err := h.Service.authorizeNotice(r.Context(), req.ID)
+	handler := h.Service.authorizeNotice
+	if blocked {
+		handler = h.Service.dmUnavailable
+	}
+	result, err := handler(r.Context(), req.ID)
 	if err != nil {
 		send(w, 503, map[string]string{"error": "notification_unavailable"})
 		return

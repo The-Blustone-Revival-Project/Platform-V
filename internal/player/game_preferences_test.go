@@ -2,6 +2,7 @@
 package player
 
 import (
+	"blustone-platformv/internal/accounts"
 	"blustone-platformv/internal/httpapi"
 	"blustone-platformv/internal/pushoptions"
 	"blustone-platformv/internal/registry"
@@ -17,7 +18,7 @@ import (
 
 func TestNativeAndNataraShareGuestPreferencesAfterLinking(t *testing.T) {
 	s := fixture(t)
-	ctx := context.Background()
+	ctx := accounts.WithServerSelection(context.Background(), 4)
 	guest, err := s.Accounts.Register(ctx, "_SR")
 	if err != nil {
 		t.Fatal(err)
@@ -59,14 +60,15 @@ func TestNativeAndNataraShareGuestPreferencesAfterLinking(t *testing.T) {
 		}
 		var out struct {
 			Data struct {
-				Options  []pushoptions.Option `json:"options"`
-				Delivery bool                 `json:"delivery_implemented"`
+				Overrides map[int32][]pushoptions.Option `json:"world_overrides"`
+				Options   []pushoptions.Option           `json:"options"`
+				Delivery  bool                           `json:"delivery_implemented"`
 			} `json:"data"`
 		}
 		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || !out.Data.Delivery {
 			t.Fatal(w.Body.String(), err)
 		}
-		return out.Data.Options
+		return (pushoptions.Preferences{Options: out.Data.Options, Worlds: out.Data.Overrides}).ForWorld(4)
 	}
 	callBot("GET", "", "2001", "", 404)
 	ticket, err := s.WebToken(ctx, guest.Account.PVID, guest.OTP)
@@ -90,7 +92,7 @@ func TestNativeAndNataraShareGuestPreferencesAfterLinking(t *testing.T) {
 	if other[2].Active != 0 {
 		t.Fatal("cross-account preferences exposed")
 	}
-	body := `{"options":[{"id":"hot_deal","is_active":0},{"id":"friend_request","is_active":1}]}`
+	body := `{"server_id":4,"options":[{"id":"hot_deal","is_active":0},{"id":"friend_request","is_active":1}]}`
 	callBot("PATCH", body, "2001", "game-preferences-change", 200)
 	callBot("PATCH", body, "2001", "game-preferences-change", 200)
 	callNative("/push/GetOption", 3) // Linking revoked the old guest credential.
@@ -116,4 +118,64 @@ func TestNativeAndNataraShareGuestPreferencesAfterLinking(t *testing.T) {
 		return cleanRequest(r), err
 	})
 	callNative("/push/GetOption", 3)
+}
+
+func TestGlobalMuteAndDuplicateDMFailure(t *testing.T) {
+	s := fixture(t)
+	ctx := context.Background()
+	noticeClock(s)
+	who := link(t, s, "2001")
+	noticePrefs(t, s, "2001", NotificationPreferences{Account: true})
+	noticeFreeze(t, s, who.PVID)
+	jobs, err := s.nextNotices(ctx, 1)
+	if err != nil || len(jobs) != 1 {
+		t.Fatal(err)
+	}
+	n := jobs[0]
+	check := func(want bool) {
+		t.Helper()
+		if e := s.noticeChange(ctx, func(st *noticeState, tx *sql.Tx) error {
+			ok, e := s.preferenceAllows(ctx, tx, st, n)
+			if e != nil || ok != want {
+				t.Fatal("account notices", ok, e)
+			}
+			return nil
+		}); e != nil {
+			t.Fatal(e)
+		}
+	}
+	check(true)
+	handler := NotificationHandler{Service: s, Identities: registry.Identities{"spiffe://blustone.local/natara": {"notifications"}}}
+	report := func(expect string) {
+		r := trustedRequest("POST", "unused", `{"id":"`+n.ID+`"}`, "")
+		r.URL.Path = "/internal/natara/v1/notifications/dm-unavailable"
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != 200 || !strings.Contains(w.Body.String(), expect) {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+	report(`"applied":true`)
+	check(false)
+	if decision, e := s.authorizeNotice(ctx, n.ID); e != nil || decision["allowed"] != false {
+		t.Fatal("pending delivery", e)
+	}
+	h := Handler{Service: s, Identities: registry.Identities{"spiffe://blustone.local/natara": {"manage"}}}
+	patch := func(body, key string, want int) {
+		r := trustedRequest("PATCH", "me/game-notifications", body, "2001")
+		r.Header.Set("Idempotency-Key", key)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+	patch(`{"options":[],"server_id":null}`, "null-world-settings", 400)
+	patch(`{"options":[],"global_do_not_disturb":true}`, "mixed-settings", 400)
+	patch(`{"options":[],"server_id":999}`, "missing-world-settings", 409)
+	patch(`{"global_do_not_disturb":false}`, "manual-mute-reset", 200)
+	report(`"applied":false`)
+	check(true)
+	patch(`{"global_do_not_disturb":true}`, "manual-mute-set", 200)
+	check(false)
 }

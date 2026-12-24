@@ -4,6 +4,7 @@
 package pushoptions
 
 import (
+	"blustone-platformv/internal/accounts"
 	"blustone-platformv/internal/registry"
 	"blustone-platformv/internal/storage"
 	"context"
@@ -60,69 +61,115 @@ func Parse(raw []byte) ([]Option, error) {
 	}
 	return result, nil
 }
-func ReadTx(ctx context.Context, store *storage.SQLite, tx *sql.Tx, id uint32) ([]Option, error) {
-	raw, err := store.ReadGamePreferencesTx(ctx, tx, id)
-	if err != nil {
-		return nil, err
-	}
-	if len(raw) == 0 {
-		return defaults(), nil
-	}
-	rows, err := Parse(raw)
-	if err != nil || len(rows) != len(ids) {
-		return nil, fmt.Errorf("invalid stored game preferences")
-	}
-	return rows, nil
+
+// Preferences stays in the encrypted account row. Legacy arrays become the
+// inherited defaults, including the old gameplay-only mute.
+type Preferences struct {
+	Options []Option           `json:"options"`
+	Worlds  map[int32][]Option `json:"world_overrides"`
+	Global  bool               `json:"global_do_not_disturb"`
 }
-func UpdateTx(ctx context.Context, store *storage.SQLite, tx *sql.Tx, id uint32, patch []Option) ([]Option, error) {
-	// Validate typed callers too; neither HTTP surface can bypass the shared rules.
-	raw, err := json.Marshal(patch)
-	if err != nil {
-		return nil, err
+
+func Load(ctx context.Context, store *storage.SQLite, tx *sql.Tx, id uint32) (Preferences, error) {
+	p := Preferences{Options: defaults(), Worlds: make(map[int32][]Option)}
+	raw, err := store.ReadGamePreferencesTx(ctx, tx, id)
+	if err != nil || len(raw) == 0 {
+		return p, err
 	}
-	patch, err = Parse(raw)
-	if err != nil {
-		return nil, err
+	if raw[0] == '[' {
+		p.Options, err = Parse(raw)
+	} else {
+		err = json.Unmarshal(raw, &p)
 	}
-	rows, err := ReadTx(ctx, store, tx, id)
-	if err != nil {
-		return nil, err
+	if err != nil || len(p.Options) != len(ids) || p.Worlds == nil {
+		return p, fmt.Errorf("invalid stored game preferences")
 	}
-	changed := false
-	for _, p := range patch {
+	return p, nil
+}
+
+func (p Preferences) Save(ctx context.Context, store *storage.SQLite, tx *sql.Tx, id uint32) error {
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	return store.WriteGamePreferencesTx(ctx, tx, id, raw)
+}
+
+func apply(rows, patch []Option) {
+	for _, v := range patch {
 		for i := range rows {
-			if rows[i].ID == p.ID && rows[i].Active != p.Active {
-				rows[i].Active = p.Active
-				changed = true
+			if rows[i].ID == v.ID {
+				rows[i].Active = v.Active
 			}
 		}
 	}
-	if changed {
-		raw, err = json.Marshal(rows)
-		if err != nil {
-			return nil, err
-		}
-		if err = store.WriteGamePreferencesTx(ctx, tx, id, raw); err != nil {
-			return nil, err
-		}
-	}
-	return rows, nil
+}
+func (p Preferences) ForWorld(world int32) []Option {
+	rows := slices.Clone(p.Options)
+	apply(rows, p.Worlds[world])
+	return rows
 }
 
-// Verification and update commit atomically with OTP/freeze/deletion checks.
+// Only explicit differences override the account defaults. Resetting a world
+// to its defaults makes future default changes apply there again.
+func (p *Preferences) Patch(world int32, patch []Option) error {
+	raw, err := json.Marshal(patch)
+	if err != nil {
+		return err
+	}
+	if _, err = Parse(raw); err != nil || world < 0 {
+		return ErrInput
+	}
+	if world == 0 {
+		apply(p.Options, patch)
+		return nil
+	}
+	// A default may have changed since the last edit. Only reconsider the
+	// fields in this patch so an unrelated edit cannot erase a prior mute.
+	overrides := p.Worlds[world]
+	for _, v := range patch {
+		overrides = slices.DeleteFunc(overrides, func(old Option) bool { return old.ID == v.ID })
+		if !slices.Contains(p.Options, v) {
+			overrides = append(overrides, v)
+		}
+	}
+	if len(overrides) == 0 {
+		delete(p.Worlds, world)
+	} else {
+		p.Worlds[world] = overrides
+	}
+	return nil
+}
+
+// A credential issued before the world binding migration requires a new login.
+// Never guess from visit history, the preferred world or client form fields.
 func Native(ctx context.Context, store *storage.SQLite, app string, id uint32, otp string, patch []Option, writing bool, now time.Time) ([]Option, error) {
 	var rows []Option
 	err := store.Transaction(ctx, func(tx *sql.Tx) error {
 		if _, err := store.VerifyOTPTx(ctx, tx, app, id, otp, now); err != nil {
 			return err
 		}
-		var err error
-		if writing {
-			rows, err = UpdateTx(ctx, store, tx, id, patch)
-		} else {
-			rows, err = ReadTx(ctx, store, tx, id)
+		var world int32
+		if err := tx.QueryRowContext(ctx, "SELECT otp_server_id FROM accounts WHERE pvid=?", id).Scan(&world); err != nil {
+			return err
 		}
-		return err
+		if world <= 0 {
+			return accounts.ErrCredentials
+		}
+		p, err := Load(ctx, store, tx, id)
+		if err != nil {
+			return err
+		}
+		if writing && len(patch) > 0 {
+			if err = p.Patch(world, patch); err != nil {
+				return err
+			}
+			if err = p.Save(ctx, store, tx, id); err != nil {
+				return err
+			}
+		}
+		rows = p.ForWorld(world)
+		return nil
 	})
 	return rows, err
 }

@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"path/filepath"
 	"testing"
 	"time"
@@ -37,7 +38,7 @@ func TestEncryptedPreferencePersistenceAndErasure(t *testing.T) {
 			store.Close()
 		}
 	})
-	ctx := context.Background()
+	ctx := accounts.WithServerSelection(context.Background(), 4)
 	now := time.Now().UTC()
 	login, err := (accounts.Service{Repo: store}).Register(ctx, "_SR")
 	if err != nil {
@@ -92,5 +93,56 @@ func TestEncryptedPreferencePersistenceAndErasure(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestWorldBoundOTPAndLegacyDefaults(t *testing.T) {
+	store, err := storage.Open(filepath.Join(t.TempDir(), "test.db"), bytes.Repeat([]byte{7}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	a := accounts.Service{Repo: store}
+	ctx := context.Background()
+	guest, err := a.Register(ctx, "_SR")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := guest.Account.PVID
+	call := func(otp string, patch []Option) ([]Option, error) {
+		return Native(ctx, store, "_SR", id, otp, patch, patch != nil, time.Now())
+	}
+	if _, err = call(guest.OTP, []Option{{"hot_deal", 1}}); err != accounts.ErrCredentials {
+		t.Fatal("unbound", err)
+	}
+	legacy := defaults()
+	legacy[2].Active = 1
+	raw, _ := json.Marshal(legacy)
+	if err = store.Transaction(ctx, func(tx *sql.Tx) error { return store.WriteGamePreferencesTx(ctx, tx, id, raw) }); err != nil {
+		t.Fatal(err)
+	}
+	login := func(world int32) string {
+		v, e := a.Authenticate(accounts.WithServerSelection(ctx, world), "_SR", id, guest.VSToken)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return v.OTP
+	}
+	first := login(4)
+	if rows, e := call(first, []Option{{"do_not_disturb", 1}}); e != nil || rows[0].Active != 1 || rows[2].Active != 1 {
+		t.Fatal(rows, e)
+	}
+	second := login(9)
+	if _, e := call(first, []Option{{"hot_deal", 0}}); e != accounts.ErrCredentials {
+		t.Fatal("stale OTP", e)
+	}
+	if rows, e := call(second, nil); e != nil || rows[0].Active != 0 || rows[2].Active != 1 {
+		t.Fatal(rows, e)
+	}
+	if rows, e := call(second, []Option{{"hot_deal", 0}}); e != nil || rows[2].Active != 0 {
+		t.Fatal(rows, e)
+	}
+	if rows, e := call(login(4), nil); e != nil || rows[0].Active != 1 || rows[2].Active != 1 {
+		t.Fatal(rows, e)
 	}
 }

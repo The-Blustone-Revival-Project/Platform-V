@@ -43,3 +43,10 @@ the returned template and recipient match the job, and the deadline and lease
 are still live. Acknowledge at Queue after recording a delivery receipt.
 An unavailable authority requires retry. A denied delivery must not be sent.
 See the [cutover guide](service-message-queue.md).
+
+## Personal mute controls
+
+[Game notification preferences](game-notification-preferences.md) cover world-specific
+settings, global mute and the notifications-scoped dm-unavailable callback.
+A 403 with Discord code 50007 triggers global mute. Ordinary permission errors,
+timeouts and rate limits do not. The player can resume DMs in Natara.

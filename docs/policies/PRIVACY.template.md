@@ -82,6 +82,18 @@ separate stores; local deletion does not automatically delete the others. The
 actual context, providers, retention and enabled transcript handling are:
 {{NATARA_MESSAGE_PROCESSING_PROVIDERS_AND_RETENTION}}.
 
+Where transcript logging is enabled, we keep roleplay transcripts so authorized
+reviewers can investigate reports of harassment, abuse, other misconduct and
+unsafe AI responses.
+
+For an investigation, we may place an evidence hold on a player's records.
+This can delay account erasure in Chat and pause routine deletion of whole
+scenes involving that player, including messages from other participants.
+We limit review to authorized people handling the case. We review holds
+and release them when the evidence is no longer needed. The original
+retention period still applies, so scenes already past it are eligible for
+deletion at the next cleanup.
+
 {{FEEDBACK_COLLECTION_CHOICE_AND_NOTICE}}
 Original feedback remains private. The account assistant provides respectfully
 reworded summaries with names and directly identifying details omitted, together
@@ -172,13 +184,27 @@ can assist linked Discord users if enabled; available authenticated account page
 can support guest requests. Ownership verification is required. A device ID
 alone is not sufficient. {{PRIVACY_CONTACT_ACCESS_IF_DISCORD_UNAVAILABLE}}
 
-Our automated export covers PV application data only. Support mailbox correspondence
-and Chat records are outside that file and require separate handling through our
-published contact. Independent game-server data is not
-currently collected through this workflow. Ask that server's operator separately.
-If signing is enabled, an export can be verified against a trusted issuer key;
-this does not guarantee another service will import it. Combined game/platform
-exports and import are not currently promised features.
+The immediate export from My Info covers platform data only. When you
+request an export through the account assistant, the platform also asks participating
+services for your records. Chat may return feedback you submitted and your
+own messages from retained roleplay scenes. We use your Discord account ID
+for Chat requests and your player ID for requests to participating game
+servers in your recorded visit history.
+
+**Contributions from other services are best effort.** What you receive
+depends on whether each service supports exports and acts on our request
+before the collection deadline. We can deliver the available data even if
+another service does not respond. The combined file shows the status of
+each requested contribution. A missing contribution does not mean that
+the service holds no data about you.
+
+Support correspondence is handled separately. Use our published support contact
+for help with missing records or a broader access request. You can also
+contact an independent game server's operator directly.
+
+Where enabled, we sign exports. The signature helps verify the issuer and detect
+changes to the file. It cannot establish that every record was included
+or guarantee that another service will import your data.
 
 Depending on applicable law and the processing involved, you may have additional
 rights to object, restrict processing, withdraw consent, request portability or

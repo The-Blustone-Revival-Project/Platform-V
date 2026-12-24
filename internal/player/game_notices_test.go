@@ -23,7 +23,16 @@ const gameActor = "123450987654321012"
 func setOptions(t *testing.T, s *Service, id uint32, opts ...pushoptions.Option) {
 	t.Helper()
 	ctx := context.Background()
-	if err := s.Store.Transaction(ctx, func(tx *sql.Tx) error { _, e := pushoptions.UpdateTx(ctx, s.Store, tx, id, opts); return e }); err != nil {
+	if err := s.Store.Transaction(ctx, func(tx *sql.Tx) error {
+		p, e := pushoptions.Load(ctx, s.Store, tx, id)
+		if e != nil {
+			return e
+		}
+		if e = p.Patch(4, opts); e != nil {
+			return e
+		}
+		return p.Save(ctx, s.Store, tx, id)
+	}); err != nil {
 		t.Fatal(err)
 	}
 }

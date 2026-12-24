@@ -237,6 +237,6 @@ See the [preferred-world contract](natara-api.md#preferred-world).
 The native GetOption/SetOption APIs and Natara GET/PATCH
 `/internal/natara/v1/players/me/game-notifications` share account-bound storage.
 Guests can save choices; Natara edits only the linked actor's own preferences.
-Chat can deliver opted-in DMs. Do Not Disturb suppresses gameplay and maintenance, while suspension notices follow account consent. Push-token registration stays unpublished.
+Chat can deliver opted-in DMs. World mute suppresses gameplay and maintenance for one world. Global mute covers all private notifications including suspension notices. See [notification controls](game-notification-preferences.md). Push-token registration stays unpublished.
 See [the schema, option IDs and integration workflow](game-notification-preferences.md).
 Existing `/players/me/notifications` account-alert settings remain separate.

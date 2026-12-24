@@ -429,7 +429,7 @@ func (s *Service) dataRequestIdentity(ctx context.Context, tx *sql.Tx, st *State
 			}
 		}
 		assignment := map[string]any{"normalized_key": nameKey, "confirmed_at": confirmedAt, "source": nameSource, "approval": approval}
-		gamePreferences, err := pushoptions.ReadTx(ctx, s.Store, tx, v.PVID)
+		gamePreferences, err := pushoptions.Load(ctx, s.Store, tx, v.PVID)
 		if err != nil {
 			return r, err
 		}

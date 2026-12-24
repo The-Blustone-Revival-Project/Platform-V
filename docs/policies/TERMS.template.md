@@ -117,10 +117,14 @@ feedback through Discord. Automated replies can be inaccurate. Never submit
 passwords, OTPs, private keys or other secrets in ordinary chat. Available account
 actions still require the implemented authentication and authorization checks.
 
-The automatic export contains PV application data; it does not include support
-correspondence, Chat transcripts or independently hosted game data. Contact the
-published support address for help with broader requests and independent game
-operators for their own data. Where configured, the platform can submit deletion
+My Info provides an immediate platform-only export. When you request an
+export through the account assistant, we also seek your records from participating
+Chat and game services on a best-effort basis. Their contributions depend on
+whether they support exports and respond to our request in time. We may
+deliver a partial export. Support correspondence is separate. Use
+our published support contact for help with broader requests.
+
+Where configured, the platform can submit deletion
 tasks to connected Chat or game services; submission is not proof of completed
 erasure. A player-initiated deletion can permanently remove account access. See
 the Privacy Policy for retained identifiers, records, backups and caches.
@@ -128,8 +132,7 @@ the Privacy Policy for retained identifiers, records, backups and caches.
 If export signing is enabled, a signed export can help verify who issued it and
 whether its signed contents changed. It is not a guarantee of complete game data,
 current account ownership or restoration by another operator. Import is not a
-current platform feature. Obtaining game-server data alongside platform data is a
-future goal, not a present feature or commitment.
+current platform feature.
 
 ## 8. Changes, closure and another operator
 

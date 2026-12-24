@@ -180,25 +180,65 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return pref, nil
 		}
 	case path == "me/game-notifications" && r.Method == "PATCH":
-		var v struct {
+		var request struct {
 			Options json.RawMessage `json:"options"`
+			World   *int32          `json:"server_id"`
+			Global  *bool           `json:"global_do_not_disturb"`
 		}
-		if decode(body, &v) != nil {
+		// A null server must never silently change defaults for every world.
+		var fields map[string]json.RawMessage
+		if decode(body, &request) != nil || json.Unmarshal(body, &fields) != nil ||
+			(fields["server_id"] != nil && (request.World == nil || *request.World <= 0)) ||
+			(fields["global_do_not_disturb"] != nil && (request.Global == nil || len(fields) != 1)) {
 			send(w, 400, map[string]string{"error": "invalid_game_preferences"})
 			return
 		}
-		patch, err := pushoptions.Parse(v.Options)
-		if err != nil {
-			send(w, 422, map[string]string{"error": "invalid_game_preferences"})
-			return
+		var patch []pushoptions.Option
+		if request.Global == nil {
+			var err error
+			patch, err = pushoptions.Parse(request.Options)
+			if err != nil {
+				send(w, 422, map[string]string{"error": "invalid_game_preferences"})
+				return
+			}
 		}
 		fn = func(st *State, tx *sql.Tx) (any, error) {
 			v, ok := st.Links[actor]
 			if !ok {
 				return nil, ErrNotLinked
 			}
-			rows, err := pushoptions.UpdateTx(r.Context(), h.Service.Store, tx, v.PVID, patch)
-			return gamePreferenceView(rows), err
+			ctx := r.Context()
+			prefs, err := pushoptions.Load(ctx, h.Service.Store, tx, v.PVID)
+			if err != nil {
+				return nil, err
+			}
+			if request.Global != nil {
+				prefs.Global = *request.Global
+				if prefs.Global {
+					if err = h.Service.noticeTx(ctx, tx, func(ns *noticeState) error { cancelPersonal(ns, actor); return nil }); err != nil {
+						return nil, err
+					}
+				}
+			} else {
+				var world int32
+				if request.World != nil {
+					world = *request.World
+					var visited bool
+					if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM account_visits WHERE pvid=? AND server_id=?)", v.PVID, world).Scan(&visited); err != nil {
+						return nil, err
+					}
+					if !visited {
+						return nil, errWorldUnavailable
+					}
+				}
+				if err = prefs.Patch(world, patch); err != nil {
+					return nil, err
+				}
+			}
+			if err = prefs.Save(ctx, h.Service.Store, tx, v.PVID); err != nil {
+				return nil, err
+			}
+			return gamePreferenceView(ctx, tx, v.PVID, prefs)
 		}
 	case path == "me/notifications" && r.Method == "PUT":
 		var v NotificationPreferences
@@ -386,21 +426,24 @@ func (h Handler) get(w http.ResponseWriter, r *http.Request, actor, path string)
 		return
 	}
 	if path == "me/game-notifications" {
-		var rows []pushoptions.Option
+		var view any
 		err := h.Service.change(r.Context(), func(st *State, tx *sql.Tx) error {
 			v, ok := st.Links[actor]
 			if !ok {
 				return ErrNotLinked
 			}
-			var err error
-			rows, err = pushoptions.ReadTx(r.Context(), h.Service.Store, tx, v.PVID)
+			prefs, err := pushoptions.Load(r.Context(), h.Service.Store, tx, v.PVID)
+			if err != nil {
+				return err
+			}
+			view, err = gamePreferenceView(r.Context(), tx, v.PVID, prefs)
 			return err
 		})
 		if err != nil {
 			failure(w, err)
 			return
 		}
-		send(w, 200, map[string]any{"data": gamePreferenceView(rows)})
+		send(w, 200, map[string]any{"data": view})
 		return
 	}
 	if path == "me/notifications" {

@@ -4583,7 +4583,7 @@
     },
     "/internal/natara/v1/players/me/preferred-world": {
       "get": {
-        "summary": "Read the linked player\u2019s preferred world (null means automatic)",
+        "summary": "Read the linked player’s preferred world (null means automatic)",
         "description": "Own linked Discord identity, or own retained requests after deletion. No registry If-Match header. See player-services.md.",
         "security": [
           {
@@ -4740,7 +4740,7 @@
     "/internal/natara/v1/players/me/game-notifications": {
       "get": {
         "summary": "Read the linked account game notification preferences",
-        "description": "Own linked Discord identity, or own retained requests after deletion. No registry If-Match header. See player-services.md.",
+        "description": "Linked player only. Defaults and sparse overrides by visited world. Global mute suppresses all personal notices. See game-notification-preferences.md.",
         "security": [
           {
             "mutualTLS": []
@@ -4807,7 +4807,7 @@
       },
       "patch": {
         "summary": "Patch the same game preferences edited by the native client",
-        "description": "Own linked Discord identity, or own retained requests after deletion. No registry If-Match header. See player-services.md.",
+        "description": "Linked player only. Defaults and sparse overrides by visited world. Global mute suppresses all personal notices. See game-notification-preferences.md.",
         "security": [
           {
             "mutualTLS": []
@@ -4886,29 +4886,111 @@
           "content": {
             "application/json": {
               "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "options": {
+                        "anyOf": [
+                          {
+                            "type": "array",
+                            "items": {
+                              "$ref": "#/components/schemas/GameNotificationOption"
+                            },
+                            "maxItems": 10
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "server_id": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      }
+                    },
+                    "required": [
+                      "options"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "global_do_not_disturb": {
+                        "type": "boolean"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "global_do_not_disturb"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/natara/v1/notifications/dm-unavailable": {
+      "post": {
+        "summary": "Report Discord DM failure 50007 for an authorized personal notification",
+        "description": "Requires notifications mTLS scope. PV derives the linked player from the notice ID and activates global mute. Stale reports return applied=false.",
+        "security": [
+          {
+            "mutualTLS": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
                 "type": "object",
                 "properties": {
-                  "options": {
-                    "anyOf": [
-                      {
-                        "type": "array",
-                        "items": {
-                          "$ref": "#/components/schemas/GameNotificationOption"
-                        },
-                        "maxItems": 10
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
+                  "id": {
+                    "type": "string",
+                    "minLength": 43,
+                    "maxLength": 43
                   }
                 },
                 "required": [
-                  "options"
+                  "id"
                 ],
                 "additionalProperties": false
               }
             }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Report processed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "applied": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "applied"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request"
+          },
+          "403": {
+            "description": "Certificate scope required"
+          },
+          "503": {
+            "description": "Authority unavailable"
           }
         }
       }
@@ -6255,12 +6337,35 @@
           },
           "delivery_implemented": {
             "const": true
+          },
+          "global_do_not_disturb": {
+            "type": "boolean"
+          },
+          "visited_server_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          },
+          "world_overrides": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/GameNotificationOption"
+              }
+            }
           }
         },
         "required": [
           "options",
           "discord_linked",
-          "delivery_implemented"
+          "delivery_implemented",
+          "global_do_not_disturb",
+          "visited_server_ids",
+          "world_overrides"
         ],
         "additionalProperties": false
       },

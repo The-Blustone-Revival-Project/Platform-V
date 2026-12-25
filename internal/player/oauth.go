@@ -313,6 +313,7 @@ func (p Public) callback(w http.ResponseWriter, r *http.Request) {
 // an existing PVID; a short-lived ticket must prove current game credentials.
 func (s *Service) Complete(ctx context.Context, a Attempt, user DiscordUser) (Identity, error) {
 	var result Identity
+	var firstLink bool
 	if !validActor(user.ID) {
 		return result, errors.New("invalid identity")
 	}
@@ -323,6 +324,7 @@ func (s *Service) Complete(ctx context.Context, a Attempt, user DiscordUser) (Id
 			}
 		}
 		v, exists := st.Links[user.ID]
+		firstLink = !exists
 		if a.LinkPVID != 0 {
 			if exists && v.PVID != a.LinkPVID {
 				return errors.New("already linked")
@@ -426,6 +428,14 @@ func (s *Service) Complete(ctx context.Context, a Attempt, user DiscordUser) (Id
 		result.StoredToken = ""
 		return nil
 	})
+	// Count a committed link even if the subsequent browser handoff fails.
+	// A guest already had an account before entering this transaction.
+	if e == nil && firstLink {
+		observability.DiscordLinked(ctx)
+		if a.LinkPVID == 0 {
+			observability.AccountCreated(ctx)
+		}
+	}
 	return result, e
 }
 func (s *Service) AccountsApp() string {

@@ -209,13 +209,135 @@
       "interval": "1m"
     },
     {
+      "id": 15,
+      "title": "New accounts",
+      "type": "timeseries",
+      "description": "Guest registrations and Discord-first signups per interval. Returning players and upgrades of existing guest accounts are excluded. Gaps indicate missing telemetry, including time before collection began.",
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(sum_over_time({job=\"blustone-platformv\",service_name=\"accounts\"} |= \"account_created\" | json n=\"account_created\" | n!=\"\" | unwrap n | __error__=\"\" [$__interval]))",
+          "legendFormat": "Created",
+          "queryType": "range",
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "custom": {
+            "drawStyle": "bars",
+            "barAlignment": -1,
+            "fillOpacity": 80,
+            "lineWidth": 0,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "sum"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "interval": "5m",
+      "timeFrom": "24h"
+    },
+    {
+      "id": 16,
+      "title": "New accounts linked with Discord",
+      "type": "timeseries",
+      "description": "First Discord links per interval. Includes Discord-first signups and existing guests when they link. Repeat sign-ins are excluded. Gaps indicate missing telemetry, including time before collection began.",
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(sum_over_time({job=\"blustone-platformv\",service_name=\"accounts\"} |= \"discord_linked\" | json n=\"discord_linked\" | n!=\"\" | unwrap n | __error__=\"\" [$__interval]))",
+          "legendFormat": "First links",
+          "queryType": "range",
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "green"
+          },
+          "custom": {
+            "drawStyle": "bars",
+            "barAlignment": -1,
+            "fillOpacity": 80,
+            "lineWidth": 0,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "sum"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "interval": "5m",
+      "timeFrom": "24h"
+    },
+    {
       "id": 5,
       "title": "Discord completion outcomes",
       "type": "timeseries",
       "description": "Callbacks. Failures before a valid linking attempt is recovered are classified discord_login.",
       "gridPos": {
         "x": 0,
-        "y": 16,
+        "y": 24,
         "w": 12,
         "h": 8
       },
@@ -259,7 +381,7 @@
       "description": "Request outcomes, excluding known Natara replays. Success is not a count of completed background erasures.",
       "gridPos": {
         "x": 12,
-        "y": 16,
+        "y": 24,
         "w": 12,
         "h": 8
       },
@@ -303,7 +425,7 @@
       "description": "Probe readiness only. Thresholds, hysteresis and maintenance determine effective availability.",
       "gridPos": {
         "x": 0,
-        "y": 24,
+        "y": 32,
         "w": 12,
         "h": 8
       },
@@ -347,7 +469,7 @@
       "description": "Configuration changes including maintenance, excluding idempotent replays. Detailed audit stays in the registry.",
       "gridPos": {
         "x": 12,
-        "y": 24,
+        "y": 32,
         "w": 12,
         "h": 8
       },
@@ -391,7 +513,7 @@
       "description": "Worker acknowledgements; not proof a user read a message.",
       "gridPos": {
         "x": 0,
-        "y": 32,
+        "y": 40,
         "w": 12,
         "h": 8
       },
@@ -435,7 +557,7 @@
       "description": "Startup, database, queue, cleanup and registry failures.",
       "gridPos": {
         "x": 12,
-        "y": 32,
+        "y": 40,
         "w": 12,
         "h": 8
       },
@@ -475,7 +597,7 @@
       "description": "Resets on restart. Summary interval is one minute by default.",
       "gridPos": {
         "x": 0,
-        "y": 40,
+        "y": 48,
         "w": 12,
         "h": 8
       },
@@ -519,7 +641,7 @@
       "description": "Snapshot concurrency at each summary, not peak concurrency.",
       "gridPos": {
         "x": 12,
-        "y": 40,
+        "y": 48,
         "w": 12,
         "h": 8
       },
@@ -563,7 +685,7 @@
       "description": "Hourly cleanup and worker failures when player services are enabled.",
       "gridPos": {
         "x": 0,
-        "y": 48,
+        "y": 56,
         "w": 12,
         "h": 8
       },
@@ -603,7 +725,7 @@
       "description": "Native failures may return HTTP 200; use result_code and the API guide.",
       "gridPos": {
         "x": 12,
-        "y": 48,
+        "y": 56,
         "w": 12,
         "h": 8
       },

@@ -155,7 +155,23 @@ The dashboard covers request volume, latency, HTTP/native failures, guest/login
 outcomes, Discord callbacks, PV privacy operations, registry changes, health probe
 results, Natara delivery acknowledgements, process counters and housekeeping.
 
-Counts are request attempts, not unique people. Transport-cached replay responses
+Two charts default to the last 24 hours. Each bar counts events during the
+preceding interval. The legend totals the displayed intervals.
+
+- **New accounts** counts successful guest registrations and Discord-first signups.
+- **New accounts linked with Discord** counts first links, including existing
+  guests at the time they link. Discord-first signups appear on both charts.
+  Adding the two totals would count those signups twice.
+
+PV logs a positive `account_created` or `discord_linked` event only after
+the corresponding database transaction commits. Repeat logins, retries using stale
+proof and offline imports add nothing. The charts measure activity, so a later
+deletion does not subtract a signup. Periodic service summaries contribute
+zero to each chart so quiet intervals show a baseline. If summaries are
+disabled, quiet intervals appear as gaps. Gaps also cover missing telemetry
+and the time before these fields were introduced.
+
+Request panels count attempts. Transport-cached replay responses
 do not reach PV. Known Natara idempotent replays are excluded from the privacy
 operation graph. A successful deletion request can still await durable cross-store
 cleanup; worker failures have a separate panel. Health probe readiness does not

@@ -13,9 +13,24 @@ import (
 
 type contextKey struct{}
 type result struct {
-	code      *int
-	outcome   string
-	operation string
+	code            *int
+	outcome         string
+	operation       string
+	created, linked bool
+}
+
+// AccountCreated marks a committed guest or Discord signup once per request.
+func AccountCreated(ctx context.Context) {
+	if v, ok := ctx.Value(contextKey{}).(*result); ok {
+		v.created = true
+	}
+}
+
+// DiscordLinked counts the first association, including a Discord-first signup.
+func DiscordLinked(ctx context.Context) {
+	if v, ok := ctx.Value(contextKey{}).(*result); ok {
+		v.linked = true
+	}
 }
 
 // Operation labels a validated workflow, without account or request identifiers.
@@ -55,7 +70,12 @@ type Tracker struct {
 
 func New(log *slog.Logger) *Tracker { return &Tracker{Log: log, started: time.Now()} }
 func (t *Tracker) Summary() {
-	t.Log.Info("service_summary", "uptime_seconds", int64(time.Since(t.started).Seconds()), "requests", t.requests.Load(), "errors", t.failures.Load(), "active_requests", t.active.Load())
+	// Zero event deltas keep quiet intervals distinct from gaps in collection.
+	// Positive deltas are emitted once, on the request that committed them.
+	t.Log.Info("service_summary",
+		"uptime_seconds", int64(time.Since(t.started).Seconds()),
+		"requests", t.requests.Load(), "errors", t.failures.Load(), "active_requests", t.active.Load(),
+		"account_created", 0, "discord_linked", 0)
 }
 func (t *Tracker) Run(ctx context.Context, interval time.Duration) {
 	if interval == 0 {
@@ -131,6 +151,12 @@ func (t *Tracker) Wrap(surface string, next http.Handler) http.Handler {
 				method = "OTHER"
 			}
 			attrs := []any{"surface", surface, "route", Route(r.URL.Path), "method", method, "status", status, "duration_ms", float64(time.Since(started).Microseconds()) / 1000, "response_bytes", tracked.bytes, "outcome", outcome}
+			if state.created {
+				attrs = append(attrs, "account_created", 1)
+			}
+			if state.linked {
+				attrs = append(attrs, "discord_linked", 1)
+			}
 			if state.operation != "" {
 				attrs = append(attrs, "operation", state.operation)
 			}

@@ -314,6 +314,9 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var result accounts.Login
 	if route == "/v2/account/RegisterGuest" {
 		result, err = h.Service.Register(ctx, h.Config.AppCode)
+		if err == nil {
+			observability.AccountCreated(ctx)
+		}
 	} else {
 		token := r.PostForm.Get("vs_token")
 		result, err = h.Service.Authenticate(ctx, h.Config.AppCode, uint32(pvid), token)

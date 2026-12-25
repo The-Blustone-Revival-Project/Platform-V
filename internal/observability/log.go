@@ -38,7 +38,7 @@ func Logger(out io.Writer, level string) (*slog.Logger, error) {
 		return nil, errors.New("invalid log level")
 	}
 	allowed := map[string]bool{}
-	for _, key := range strings.Fields("time level msg service surface route method status result_code duration_ms response_bytes operation outcome count uptime_seconds requests errors active_requests server_id ready action revision replayed code listen mtls request_id") {
+	for _, key := range strings.Fields("time level msg service surface route method status result_code duration_ms response_bytes operation outcome account_created discord_linked count uptime_seconds requests errors active_requests server_id ready action revision replayed code listen mtls request_id") {
 		allowed[key] = true
 	}
 	handler := slog.NewJSONHandler(out, &slog.HandlerOptions{Level: parsed, ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {

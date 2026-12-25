@@ -41,7 +41,7 @@ func TestDeviceAnalyticsOnlySuccessfulAccountsAndFailureIsolated(t *testing.T) {
 		r := httptest.NewRequest("POST", path, strings.NewReader(form.Encode()))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		w := httptest.NewRecorder()
-		h.ServeHTTP(w, r)
+		observability.New(log).Wrap("native", h).ServeHTTP(w, r)
 		var data map[string]any
 		if e := json.Unmarshal(w.Body.Bytes(), &data); e != nil {
 			t.Fatal(e)
@@ -67,6 +67,9 @@ func TestDeviceAnalyticsOnlySuccessfulAccountsAndFailureIsolated(t *testing.T) {
 	post("/v2/account/RegisterGuest")
 	if calls != 2 {
 		t.Fatal("denied server observed")
+	}
+	if strings.Count(logs.String(), `"account_created":1`) != 1 || strings.Contains(logs.String(), "discord_linked") {
+		t.Fatal("only the successful registration should count as a new guest")
 	}
 	for _, v := range []string{"device-private-canary", "private collector error", data["vs_token"].(string), data["otp"].(string)} {
 		if strings.Contains(logs.String(), v) {

@@ -28,7 +28,18 @@ var photoPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43}\.png$`)
 
 // Build 28010 attaches a portrait to RE_PHOTO only at exactly 100 by 100.
 // A valid PNG at any other size can download successfully and still be blank.
-const portraitSize = 100
+const (
+	portraitSize    = 100
+	webPortraitSize = 512
+)
+
+func (s *Service) hasPhoto(name string) bool {
+	if !photoPattern.MatchString(name) {
+		return false
+	}
+	info, err := os.Stat(filepath.Join(s.PhotoDir, name))
+	return err == nil && info.Mode().IsRegular()
+}
 
 // Only Discord's global-avatar CDN path can be fetched. Caller-supplied URLs,
 // redirects and credentials are not accepted. Static PNG avoids animated-image
@@ -41,12 +52,12 @@ func (s *Service) RefreshPhoto(ctx context.Context, actor, hash string, client *
 	if e != nil {
 		return e
 	}
-	if hash != "" && identity.AvatarHash == hash && photoPattern.MatchString(identity.Photo) {
-		if info, err := os.Stat(filepath.Join(s.PhotoDir, identity.Photo)); err == nil && info.Mode().IsRegular() {
-			return nil
-		}
+	// Existing single-size accounts acquire the larger copy on their next
+	// explicit sync. Ordinary sign-ins never initiate a photo upgrade.
+	if hash != "" && identity.AvatarHash == hash && s.hasPhoto(identity.Photo) && s.hasPhoto(identity.Photo512) {
+		return nil
 	}
-	remote := "https://cdn.discordapp.com/avatars/" + actor + "/" + hash + ".png?size=256"
+	remote := "https://cdn.discordapp.com/avatars/" + actor + "/" + hash + ".png?size=" + strconv.Itoa(webPortraitSize)
 	if hash == "" {
 		id, _ := strconv.ParseUint(actor, 10, 64)
 		index := (id >> 22) % 6
@@ -106,22 +117,27 @@ func (s *Service) RefreshPhoto(ctx context.Context, actor, hash string, client *
 	return s.publishPortrait(ctx, actor, hash, identity, img)
 }
 
-// Keep normalization and publication together so local and blob-backed
-// deployments serve the same pixels under the newly allocated URL.
-func (s *Service) publishPortrait(ctx context.Context, actor, hash string, identity Identity, img image.Image) error {
-	normalized := image.NewRGBA(image.Rect(0, 0, portraitSize, portraitSize))
-	draw.CatmullRom.Scale(normalized, normalized.Bounds(), img, img.Bounds(), draw.Src, nil)
+func squarePortrait(img image.Image, size int) image.Image {
+	if img.Bounds().Size() == image.Pt(size, size) {
+		return img
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, size, size))
+	draw.CatmullRom.Scale(dst, dst.Bounds(), img, img.Bounds(), draw.Src, nil)
+	return dst
+}
+
+func (s *Service) stagePortrait(img image.Image) (string, error) {
 	name, e := token()
 	if e != nil {
-		return e
+		return "", e
 	}
 	name += ".png"
 	dest := filepath.Join(s.PhotoDir, name)
 	out, e := os.OpenFile(dest+".incoming", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if e != nil {
-		return e
+		return "", e
 	}
-	e = png.Encode(out, normalized)
+	e = png.Encode(out, img)
 	if e == nil {
 		e = out.Sync()
 	}
@@ -131,46 +147,72 @@ func (s *Service) publishPortrait(ctx context.Context, actor, hash string, ident
 	}
 	if e != nil {
 		os.Remove(dest + ".incoming")
-		return e
+		return "", e
 	}
-	// Publish before committing the new URL; an upload failure preserves the
-	// previous avatar. The local copy remains available to exports and backups.
-	if s.PhotoPublisher != nil {
-		if e = s.PhotoPublisher.Put(ctx, name, dest+".incoming"); e != nil {
+	return name, nil
+}
+
+// Give each size an independent opaque URL. Publish both objects before
+// changing the account, so readers always see a single coherent revision.
+func (s *Service) publishPortrait(ctx context.Context, actor, hash string, identity Identity, img image.Image) error {
+	web := squarePortrait(img, webPortraitSize)
+	large, err := s.stagePortrait(web)
+	if err != nil {
+		return err
+	}
+	small, err := s.stagePortrait(squarePortrait(web, portraitSize))
+	if err != nil {
+		os.Remove(filepath.Join(s.PhotoDir, large+".incoming"))
+		return err
+	}
+	names := []string{large, small}
+	attempted := 0
+	committed := false
+	defer func() {
+		if committed {
+			return
+		}
+		for i, name := range names {
+			dest := filepath.Join(s.PhotoDir, name)
+			// Even a failed PUT may have reached storage. Keep a local marker
+			// for hourly cleanup if rollback cannot confirm deletion.
+			if i < attempted && s.PhotoPublisher.Delete(ctx, name) != nil {
+				_ = os.Rename(dest+".incoming", dest)
+				continue
+			}
+			os.Remove(dest)
 			os.Remove(dest + ".incoming")
-			return e
+		}
+	}()
+	if s.PhotoPublisher != nil {
+		for _, name := range names {
+			attempted++
+			if err := s.PhotoPublisher.Put(ctx, name, filepath.Join(s.PhotoDir, name+".incoming")); err != nil {
+				return err
+			}
 		}
 	}
-	e = s.change(ctx, func(st *State, _ *sql.Tx) error {
+	err = s.change(ctx, func(st *State, _ *sql.Tx) error {
 		v, ok := st.Links[actor]
 		if !ok || v.PVID != identity.PVID || v.PhotoRevision != identity.PhotoRevision {
 			return errors.New("photo_changed_retry")
 		}
-		if e := os.Rename(dest+".incoming", dest); e != nil {
-			return e
+		for _, name := range names {
+			dest := filepath.Join(s.PhotoDir, name)
+			if err := os.Rename(dest+".incoming", dest); err != nil {
+				return err
+			}
 		}
-		v.Photo = name
+		v.Photo, v.Photo512 = small, large
 		v.PhotoRevision++
 		v.AvatarHash = hash
 		st.Links[actor] = v
 		return nil
 	})
-	if e != nil {
-		if s.PhotoPublisher != nil {
-			if cleanupErr := s.PhotoPublisher.Delete(ctx, name); cleanupErr != nil {
-				// Keep an unreferenced local marker so hourly cleanup can retry the
-				// blob deletion after an outage or a failed account transaction.
-				if _, statErr := os.Stat(dest); os.IsNotExist(statErr) {
-					_ = os.Rename(dest+".incoming", dest)
-				}
-				return e
-			}
-		}
-		os.Remove(dest)
-		os.Remove(dest + ".incoming")
-	}
-	return e
+	committed = err == nil
+	return err
 }
+
 func (s *Service) ServePhoto(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == avatar.Path {
 		avatar.Serve(w, r)
@@ -188,7 +230,7 @@ func (s *Service) ServePhoto(w http.ResponseWriter, r *http.Request) {
 	active := false
 	e := s.change(r.Context(), func(st *State, _ *sql.Tx) error {
 		for _, v := range st.Links {
-			if v.Photo == name {
+			if v.Photo == name || v.Photo512 == name {
 				active = true
 				break
 			}
@@ -222,6 +264,7 @@ func (s *Service) CleanPhotos(ctx context.Context) error {
 		active := map[string]bool{}
 		for _, v := range st.Links {
 			active[v.Photo] = true
+			active[v.Photo512] = true
 		}
 		entries, e := os.ReadDir(s.PhotoDir)
 		if e != nil {
@@ -234,6 +277,14 @@ func (s *Service) CleanPhotos(ctx context.Context) error {
 					return err
 				}
 				if s.now().Sub(info.ModTime()) > time.Hour {
+					// A crash between publication and commit can leave an
+					// uploaded object with only its staging file on disk.
+					name := strings.TrimSuffix(f.Name(), ".incoming")
+					if name != f.Name() && photoPattern.MatchString(name) && !active[name] && s.PhotoPublisher != nil {
+						if err := s.PhotoPublisher.Delete(ctx, name); err != nil {
+							return err
+						}
+					}
 					if err = os.Remove(filepath.Join(s.PhotoDir, f.Name())); err != nil {
 						return err
 					}
@@ -256,14 +307,25 @@ func (s *Service) CleanPhotos(ctx context.Context) error {
 	})
 }
 
-// profileURL is the shared projection used by native, browser and private APIs.
+// Game and private API callers retain the stock client's 100px contract.
 func (s *Service) profileURL(v Identity) string {
+	return s.photoURL(v.Photo)
+}
+
+func (s *Service) browserPhotoURL(v Identity) string {
+	if s.hasPhoto(v.Photo512) {
+		return s.photoURL(v.Photo512)
+	}
+	return s.profileURL(v)
+}
+
+func (s *Service) photoURL(name string) string {
 	origin := s.ProfileOrigin
 	if origin == "" {
 		origin = s.PublicURL
 	}
-	if v.Photo != "" {
-		return origin + "/profiles/" + v.Photo
+	if name != "" {
+		return origin + "/profiles/" + name
 	}
 	return origin + avatar.Path
 }

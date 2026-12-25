@@ -90,6 +90,9 @@ func TestSharedDefaultSurvivesRefreshDeletionAndCleanup(t *testing.T) {
 	if e = s.CleanPhotos(ctx); e != nil {
 		t.Fatal(e)
 	}
+	if entries, err := os.ReadDir(s.PhotoDir); err != nil || len(entries) != 0 {
+		t.Fatal("deleted account left portrait files", entries, err)
+	}
 	checkShared()
 	if url, e := s.ProfileURL(ctx, guest.Account.PVID); e != nil || url != shared {
 		t.Fatal(url, e)
@@ -164,7 +167,10 @@ func TestNativePortraitSizeAndUnchangedDiscordHash(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls := 0
-	client := &http.Client{Transport: roundTrip(func(*http.Request) (*http.Response, error) {
+	client := &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Query().Get("size") != "512" {
+			t.Fatal("expected one high-resolution source", r.URL)
+		}
 		calls++
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(data.Bytes()))}, nil
 	})}

@@ -316,7 +316,7 @@ func TestPhotoStaticCopyNewURLAndNoAutomaticRefresh(t *testing.T) {
 		t.Fatal(e)
 	}
 	entries, _ := os.ReadDir(s.PhotoDir)
-	if len(entries) != 1 {
+	if len(entries) != 2 {
 		t.Fatal(entries)
 	}
 }

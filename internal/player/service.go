@@ -37,6 +37,7 @@ type Identity struct {
 	StoredToken          string    `json:"credential,omitempty"`
 	AvatarHash           string    `json:"avatar_hash,omitempty"`
 	Photo                string    `json:"photo,omitempty"`
+	Photo512             string    `json:"photo_512,omitempty"`
 	PhotoRevision        int64     `json:"photo_revision"`
 	LinkedAt             time.Time `json:"linked_at"`
 	DiscordName          string    `json:"discord_display_name"`
@@ -444,7 +445,50 @@ func (s *Service) dataRequestIdentity(ctx context.Context, tx *sql.Tx, st *State
 		if err != nil {
 			return r, err
 		}
-		r.Export, e = json.Marshal(map[string]any{"social": social, "mail": letters, "scope": "platform-v", "game_data_included": false, "nickname_confirmed": nameConfirmed, "nickname_assignment": assignment, "discord_discriminator": v.DiscordDiscriminator, "profile_photo_revision": v.PhotoRevision, "statistics": stats, "notification_preferences": preferences, "preferred_world_id": v.PreferredWorld, "game_notification_preferences": gamePreferences, "notifications": notices, "owned_servers": ownedServers, "display_name": displayName(v, nickname), "discord_display_name": v.DiscordName, "display_name_override": v.DisplayNameOverride, "frozen": frozen, "resume_at": resumeAt, "avatar_hash": v.AvatarHash, "prior_requests": prior, "platform_role": servers.Roles[actor], "profile_photo_png_base64": photoData, "pvid": v.PVID, "app_code": app, "nickname": nickname, "created_at": time.Unix(created, 0).UTC(), "discord_id": actor, "linked_at": v.LinkedAt, "profile_url": profileURL, "server_access": history, "account_login_history_since_creation": !unknown})
+		payload := map[string]any{
+			"social":                               social,
+			"mail":                                 letters,
+			"scope":                                "platform-v",
+			"game_data_included":                   false,
+			"nickname_confirmed":                   nameConfirmed,
+			"nickname_assignment":                  assignment,
+			"discord_discriminator":                v.DiscordDiscriminator,
+			"profile_photo_revision":               v.PhotoRevision,
+			"statistics":                           stats,
+			"notification_preferences":             preferences,
+			"preferred_world_id":                   v.PreferredWorld,
+			"game_notification_preferences":        gamePreferences,
+			"notifications":                        notices,
+			"owned_servers":                        ownedServers,
+			"display_name":                         displayName(v, nickname),
+			"discord_display_name":                 v.DiscordName,
+			"display_name_override":                v.DisplayNameOverride,
+			"frozen":                               frozen,
+			"resume_at":                            resumeAt,
+			"avatar_hash":                          v.AvatarHash,
+			"prior_requests":                       prior,
+			"platform_role":                        servers.Roles[actor],
+			"profile_photo_png_base64":             photoData,
+			"pvid":                                 v.PVID,
+			"app_code":                             app,
+			"nickname":                             nickname,
+			"created_at":                           time.Unix(created, 0).UTC(),
+			"discord_id":                           actor,
+			"linked_at":                            v.LinkedAt,
+			"profile_url":                          profileURL,
+			"server_access":                        history,
+			"account_login_history_since_creation": !unknown,
+		}
+		// Keep the existing export keys at 100px for earlier consumers.
+		if v.Photo512 != "" {
+			raw, err := os.ReadFile(filepath.Join(s.PhotoDir, v.Photo512))
+			if err != nil {
+				return r, err
+			}
+			payload["profile_url_512"] = s.photoURL(v.Photo512)
+			payload["profile_photo_512_png_base64"] = base64.StdEncoding.EncodeToString(raw)
+		}
+		r.Export, e = json.Marshal(payload)
 		if e != nil {
 			return r, e
 		}

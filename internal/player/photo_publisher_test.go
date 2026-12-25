@@ -16,6 +16,7 @@ import (
 
 type photoPublisher struct {
 	failPut, failDelete bool
+	failAtPut           int
 	puts, deletes       int
 }
 
@@ -24,7 +25,7 @@ func (p *photoPublisher) Put(_ context.Context, _ string, path string) error {
 	if _, err := os.Stat(path); err != nil {
 		return err
 	}
-	if p.failPut {
+	if p.failPut || p.puts == p.failAtPut {
 		return errors.New("storage unavailable")
 	}
 	return nil
@@ -52,7 +53,7 @@ func TestExternalPhotoOriginAndPublicationFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	previous, _ := s.ProfileURL(ctx, v.PVID)
-	if !strings.HasPrefix(previous, s.ProfileOrigin+"/profiles/") || p.puts != 1 {
+	if !strings.HasPrefix(previous, s.ProfileOrigin+"/profiles/") || p.puts != 2 {
 		t.Fatal(previous, p.puts)
 	}
 	p.failPut = true
@@ -64,10 +65,27 @@ func TestExternalPhotoOriginAndPublicationFailure(t *testing.T) {
 		t.Fatal("failed upload changed active URL")
 	}
 	p.failPut = false
+	// The first object has reached storage when the second upload fails.
+	// A timeout leaves the second object's status uncertain. Roll back both.
+	prior, _ := s.Linked(ctx, "2001")
+	p.failAtPut = p.puts + 2
+	beforeDeletes := p.deletes
+	if err := s.RefreshPhoto(ctx, "2001", strings.Repeat("b", 32), client); err == nil {
+		t.Fatal("accepted an incomplete pair")
+	}
+	after, err := s.Linked(ctx, "2001")
+	if err != nil || after.Photo != prior.Photo || after.Photo512 != prior.Photo512 ||
+		after.PhotoRevision != prior.PhotoRevision || after.AvatarHash != prior.AvatarHash || p.deletes != beforeDeletes+2 {
+		t.Fatal("partial publication did not roll back", err)
+	}
+	if files, err := os.ReadDir(s.PhotoDir); err != nil || len(files) != 2 {
+		t.Fatal("staged files survived rollback", err)
+	}
 	if err := s.RefreshPhoto(ctx, "2001", strings.Repeat("c", 32), client); err != nil {
 		t.Fatal(err)
 	}
 	p.failDelete = true
+	beforeDeletes = p.deletes
 	if err := s.CleanPhotos(ctx); err == nil {
 		t.Fatal("failed blob deletion accepted")
 	}
@@ -75,8 +93,8 @@ func TestExternalPhotoOriginAndPublicationFailure(t *testing.T) {
 	if err := s.CleanPhotos(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if p.deletes < 2 {
-		t.Fatal("blob deletion was not retried")
+	if p.deletes != beforeDeletes+3 {
+		t.Fatal("expected one failed deletion and cleanup of both old blobs")
 	}
 	if s.profileURL(Identity{}) != "https://profiles.example.com/profiles/default-v1.png" {
 		t.Fatal("default origin not applied")

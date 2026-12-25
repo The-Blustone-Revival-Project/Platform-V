@@ -184,3 +184,60 @@ func TestLostReceiptAcrossRestart(t *testing.T) {
 		t.Fatalf("calls %d grants %d", w.calls, len(w.keys))
 	}
 }
+
+func TestReadRedeemsOnceAfterLostResponse(t *testing.T) {
+	s, u, _ := setup(t)
+	w := &lostReply{keys: map[string]bool{}}
+	s.Worlds[4] = w
+	p := Publish{PVID: u.Account.PVID, Event: "reward", Content: "gift", Attachment: &Attachment{"Free Manda", []Item{{Code: "FMD1", Quantity: 300}}}}
+	must(t, s.Publish(t.Context(), 4, "owner", p))
+	f := url.Values{"target_list": {"1"}}
+	if _, err := s.Native(t.Context(), p.PVID, "bad", "Read", f); err == nil || w.calls != 0 {
+		t.Fatal("unauthorized delivery")
+	}
+	if _, err := s.Native(t.Context(), p.PVID, u.OTP, "Read", f); !errors.Is(err, Unavailable) {
+		t.Fatal(err)
+	}
+	if call(t, s, u, "GetUnreadCount", nil)["unread_count"] != 1 {
+		t.Fatal("lost receipt hid reward")
+	}
+	if n, err := s.RecoverOpened(t.Context(), 10); err != nil || n != 0 {
+		t.Fatal(n, err)
+	}
+	for range 2 {
+		r := call(t, s, u, "Read", f)
+		ids := r["target_list"].([]int64)
+		if len(r) != 2 || len(ids) != 1 || ids[0] != 1 || r["unread_count"] != 0 {
+			t.Fatal(r)
+		}
+	}
+	call(t, s, u, "TakeAttachment", url.Values{"message_id": {"1"}})
+	if w.calls != 2 || len(w.keys) != 1 {
+		t.Fatal("grant repeated")
+	}
+}
+
+func TestRecoveryOnlyCollectsPreviouslyOpenedRewards(t *testing.T) {
+	s, u, _ := setup(t)
+	w := &lostReply{keys: map[string]bool{}}
+	s.Worlds[4] = w
+	for _, event := range []string{"legacy", "unseen"} {
+		must(t, s.Publish(t.Context(), 4, "owner", Publish{PVID: u.Account.PVID, Event: event, Content: "gift", Attachment: &Attachment{"Fuel", []Item{{Code: "coupon", Quantity: 1}}}}))
+	}
+	must(t, s.Store.Transaction(t.Context(), func(tx *sql.Tx) error {
+		_, err := tx.Exec("UPDATE mail_delivery SET opened=1 WHERE id=1")
+		return err
+	}))
+	if n, err := s.RecoverOpened(t.Context(), 10); n != 0 || !errors.Is(err, Unavailable) {
+		t.Fatal(n, err)
+	}
+	for _, expected := range []int{1, 0} {
+		n, err := s.RecoverOpened(t.Context(), 10)
+		if err != nil || n != expected {
+			t.Fatal(n, err)
+		}
+	}
+	if w.calls != 2 || len(w.keys) != 1 || call(t, s, u, "GetUnreadCount", nil)["unread_count"] != 1 {
+		t.Fatal("recovery duplicated or took unseen mail")
+	}
+}

@@ -18,7 +18,8 @@ Send POST forms under /message/ with app_code, app_ver, market, pvid and otp.
 | GetReceivedList, GetSentList | Newest first. start defaults to 0, length to 20 (1–100). after and before are exclusive ID bounds. Zero means unbounded. |
 | GetUnreadCount | Counts visible unopened inbox messages. |
 | Send | sender_pvid, receiver_pvid, content. Up to 400 UTF-16 units. Requires friendship, a recipient visit to this world and no block either way. Players cannot send items. |
-| Read, Archive | target_list is one decimal ID. Reading never redeems a reward. |
+| Read | target_list is one decimal ID. Opening a world reward collects it. Success returns target_list and unread_count. |
+| Archive | target_list is one decimal ID. Collect rewards before archiving. |
 | RemoveReceived, RemoveSent | target_list contains up to 100 comma-separated IDs. A trailing comma is allowed. Changes only the caller's view. |
 | TakeAttachment | message_id. Success returns message_id, unread_count, content_result.item_list and zero currency fields. |
 
@@ -111,8 +112,15 @@ Return HTTP 200 after commit, including for an identical retry.
    retries return the stored outcome without issuing another grant.
 4. A lost reply leaves the claim pending. The next claim retries the same
    ID. Pending claims survive expiry because the world may have committed.
-   No background worker retries them. Investigate stuck claims before
-   replacing rewards.
+   A failed first Read keeps the reward unread. Open it again to retry.
+   Read and TakeAttachment share the same grant ID. The stock UI may
+   need an inventory refresh or new login to show the credited balance.
+
+At worker startup PV attempts to recover up to 100 already-opened,
+visible world rewards from earlier deployments within 15 seconds. It
+skips frozen recipients and unopened mail. The same world authorization,
+grant ID and receipt checks apply. Inspect stuck claims before replacing
+rewards.
 
 For SQLite worlds, [pkg/mailgrant](../pkg/mailgrant/receiver.go) supplies
 Install and Receiver. Mount on a private listener requiring verified client
@@ -130,4 +138,4 @@ both sides of shared correspondence. Claimed items follow world policy.
 
 Before public rollout, review retention, verify friendship creation and
 the configured world inventory callback, and check the native UI in two worlds. Verify
-the claim button, inventory refresh, retries and cache behavior after switching.
+collection on open, inventory refresh, retries and cache behavior after switching.

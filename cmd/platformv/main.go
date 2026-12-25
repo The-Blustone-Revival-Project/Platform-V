@@ -214,7 +214,18 @@ func main() {
 	}
 	if players != nil && mode.workers {
 		playerDone = make(chan struct{})
-		go func() { defer close(playerDone); players.RunWorkers(ctx, log, concurrency) }()
+		go func() {
+			defer close(playerDone)
+			if players.Mail != nil && len(players.Mail.Worlds) > 0 {
+				recovery, stop := context.WithTimeout(ctx, 15*time.Second)
+				n, err := players.Mail.RecoverOpened(recovery, 100)
+				stop()
+				if err != nil || n > 0 {
+					log.Info("mail_opened_recovery", "completed", n, "incomplete", err != nil)
+				}
+			}
+			players.RunWorkers(ctx, log, concurrency)
+		}()
 	}
 
 	log.Info("execution_mode", "api", mode.api, "workers", mode.workers, "player_concurrency", concurrency)

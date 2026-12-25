@@ -176,10 +176,10 @@ func (m session) mutate(op string, f url.Values) (object, error) {
 		if err != nil {
 			return nil, err
 		}
-		if op != "Read" && (l.State == "available" || l.State == "pending") {
+		if l.State == "available" || l.State == "pending" {
 			return nil, Invalid
 		}
-		update := map[string]string{"Read": "opened=1", "Archive": "archived=1,opened=1", "RemoveSent": "hide_sender=1", "RemoveReceived": "hide_recipient=1"}[op]
+		update := map[string]string{"Archive": "archived=1,opened=1", "RemoveSent": "hide_sender=1", "RemoveReceived": "hide_recipient=1"}[op]
 		if update == "" {
 			return nil, Invalid
 		}
@@ -217,16 +217,27 @@ func (s *Service) Native(ctx context.Context, id uint32, otp, op string, f url.V
 		case "Send":
 			result, err = m.send(f)
 			return err
-		case "Read", "Archive", "RemoveReceived", "RemoveSent":
+		case "Archive", "RemoveReceived", "RemoveSent":
 			result, err = m.mutate(op, f)
-		case "TakeAttachment":
-			n, e := strconv.ParseUint(f.Get("message_id"), 10, 63)
+		case "Read", "TakeAttachment":
+			field := "message_id"
+			if op == "Read" {
+				field = "target_list"
+			}
+			n, e := strconv.ParseUint(f.Get(field), 10, 63)
 			if e != nil || n == 0 {
 				return Invalid
 			}
 			claim, e = m.get(int64(n), false)
 			if e != nil {
 				return e
+			}
+			// The stock reader sends Read but exposes no claim button.
+			// Keep new rewards unread until the world confirms delivery.
+			if op == "Read" && (claim.State == "none" || claim.State == "taken") {
+				_, err = tx.ExecContext(ctx, "UPDATE mail_delivery SET opened=1 WHERE id=?", claim.ID)
+				result = object{"target_list": []int64{claim.ID}}
+				break
 			}
 			if claim.World != m.world || claim.Body.Attachment == nil || claim.Archived {
 				return Invalid
@@ -235,11 +246,7 @@ func (s *Service) Native(ctx context.Context, id uint32, otp, op string, f url.V
 				result = receipt(claim)
 				break
 			}
-			if claim.State != "available" && claim.State != "pending" {
-				return Invalid
-			}
-			_, e = tx.ExecContext(ctx, "UPDATE mail_delivery SET state='pending' WHERE id=?", claim.ID)
-			return e
+			return prepareGrant(ctx, tx, claim)
 		default:
 			return Invalid
 		}
@@ -252,8 +259,14 @@ func (s *Service) Native(ctx context.Context, id uint32, otp, op string, f url.V
 	if err != nil {
 		return nil, err
 	}
-	if op == "TakeAttachment" && result == nil {
-		return s.redeem(ctx, claim)
+	if result == nil && (op == "TakeAttachment" || op == "Read") {
+		result, err = s.redeem(ctx, claim)
+		if err != nil {
+			return nil, err
+		}
+		if op == "Read" {
+			return object{"target_list": []int64{claim.ID}, "unread_count": result["unread_count"]}, nil
+		}
 	}
 	return result, nil
 }

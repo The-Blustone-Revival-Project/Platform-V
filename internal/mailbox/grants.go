@@ -10,6 +10,7 @@ import (
 	"crypto/x509"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -26,6 +27,50 @@ type Destination interface {
 func receipt(l letter) object {
 	// Zero means leave the native wallet unchanged. Mail cannot mint Manda.
 	return object{"message_id": l.ID, "iap_quantity": 0, "free_iap_quantity": 0, "content_result": object{"item_list": l.Body.Attachment.Items}}
+}
+
+func prepareGrant(ctx context.Context, tx *sql.Tx, l letter) error {
+	if l.World <= 0 || l.Body.Attachment == nil || l.Archived || l.HiddenReceived || (l.State != "available" && l.State != "pending") {
+		return Invalid
+	}
+	_, err := tx.ExecContext(ctx, "UPDATE mail_delivery SET state='pending' WHERE id=?", l.ID)
+	return err
+}
+
+// RecoverOpened handles letters opened by older versions before Read could
+// collect rewards. Never claim unseen mail or retry a new unread claim here.
+// Bound startup work and let the recipient retry via Read if a world is down.
+func (s *Service) RecoverOpened(ctx context.Context, limit int) (int, error) {
+	var after int64
+	var completed int
+	var failure error
+	for range limit {
+		var l letter
+		err := s.Store.Transaction(ctx, func(tx *sql.Tx) error {
+			var err error
+			l, err = scan(s.Store, tx.QueryRowContext(ctx, selectMail+`d.world>0 AND d.opened=1 AND d.archived=0
+				AND d.hide_recipient=0 AND d.state IN ('available','pending') AND b.frozen=0
+				AND (d.expires=0 OR d.expires>? OR d.state='pending')
+				AND d.id>? ORDER BY d.id LIMIT 1`, time.Now().Unix(), after))
+			if err != nil {
+				return err
+			}
+			return prepareGrant(ctx, tx, l)
+		})
+		if errors.Is(err, sql.ErrNoRows) {
+			break
+		}
+		if err != nil {
+			return completed, err
+		}
+		after = l.ID
+		if _, err = s.redeem(ctx, l); err != nil {
+			failure = err
+			continue
+		}
+		completed++
+	}
+	return completed, failure
 }
 
 // A grant has one random key for the lifetime of its letter. Never hold the

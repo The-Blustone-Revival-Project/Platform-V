@@ -43,11 +43,14 @@ func (s *Service) Relations(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if f.Get("app_code") != s.AccountsApp() || f.Get("app_ver") == "" {
+	// The native catalog request omits app_code. Reject explicitly supplied
+	// invalid codes and keep app_code mandatory for all relationship calls.
+	catalog := r.URL.Path == "/v2/purchase/ReqIAPRef"
+	if f.Get("app_ver") == "" || ((!catalog || f.Has("app_code")) && f.Get("app_code") != s.AccountsApp()) {
 		respond(2, socialRow{})
 		return
 	}
-	if r.URL.Path == "/v2/purchase/ReqIAPRef" {
+	if catalog {
 		// No real or simulated billing products in the integrated deployment.
 		respond(1, socialRow{"coin_list": []any{}, "bundle_list": []any{}, "item_list": []any{}})
 		return

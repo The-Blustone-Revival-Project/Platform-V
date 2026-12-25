@@ -214,6 +214,12 @@ Full Go tests and vet passed in PV and Transport. New tests cover canonical/case
 
 The native request and success callback were checked against the copied verified source: ConfirmNickname sends PVID/OTP/nick_name and on success reads ret_data.nick_name and sets its confirmation flag. Native UI acceptance of the newly implemented handler remains a future client test. The endpoint guide, Natara OpenAPI contract, scope/configuration and migration instructions are in nicknames.md.
 
+## Native portrait dimensions — 2026-12-25
+
+Build 28010 checks for a width and height of exactly 100 before attaching a portrait. The stock Android client reproduced an empty frame on the Expedition Area and player card with 96×96, 128×128 and 256×256 PNGs. Shortening the filename and reducing a 256×256 PNG to about 3 KB still left the frame blank. Both the shared default and the 100×100 PNG returned by PV displayed on both screens. The tests used an isolated guest and a local world.
+
+Check image dimensions as well as HTTP delivery. A successful download or a working My Info page alone cannot establish native compatibility. The regression test checks the PNG returned by the photo handler and verifies that repeating a sync with the same hash keeps its URL.
+
 ## Shared default and Discord profile photos — 2026-12-16
 
 Bundled the operator-identified recovered blue person avatar unchanged (SHA-256 915a3178fa036c7859a39d6bb3b98a806c3aab6786919efc3bcc8f6243dca1e0). The service embeds it read-only and the static site includes the same bytes at profiles/default-v1.png. It is outside PROFILE_DIR and is never owned by a player record. Native guest registration/login, My Info, exports and private credential validation return a shared fallback URL rather than an empty photo URL. Guest-only native deployments derive the absolute URL from the configured public/discovery origin or DEFAULT_PROFILE_URL.

@@ -19,10 +19,16 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"golang.org/x/image/draw"
 )
 
 var avatarPattern = regexp.MustCompile(`^(a_)?[a-f0-9]{32}$`)
 var photoPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43}\.png$`)
+
+// Build 28010 attaches a portrait to RE_PHOTO only at exactly 100 by 100.
+// A valid PNG at any other size can download successfully and still be blank.
+const portraitSize = 100
 
 // Only Discord's global-avatar CDN path can be fetched. Caller-supplied URLs,
 // redirects and credentials are not accepted. Static PNG avoids animated-image
@@ -97,15 +103,14 @@ func (s *Service) RefreshPhoto(ctx context.Context, actor, hash string, client *
 	if e != nil {
 		return e
 	}
-	// Discord normally returns the requested square size. Normalize bounded
-	// exceptions without adding a large image-processing dependency.
-	normalized := image.NewRGBA(image.Rect(0, 0, 256, 256))
-	bounds := img.Bounds()
-	for y := 0; y < 256; y++ {
-		for x := 0; x < 256; x++ {
-			normalized.Set(x, y, img.At(bounds.Min.X+x*bounds.Dx()/256, bounds.Min.Y+y*bounds.Dy()/256))
-		}
-	}
+	return s.publishPortrait(ctx, actor, hash, identity, img)
+}
+
+// Keep normalization and publication together so local and blob-backed
+// deployments serve the same pixels under the newly allocated URL.
+func (s *Service) publishPortrait(ctx context.Context, actor, hash string, identity Identity, img image.Image) error {
+	normalized := image.NewRGBA(image.Rect(0, 0, portraitSize, portraitSize))
+	draw.CatmullRom.Scale(normalized, normalized.Bounds(), img, img.Bounds(), draw.Src, nil)
 	name, e := token()
 	if e != nil {
 		return e

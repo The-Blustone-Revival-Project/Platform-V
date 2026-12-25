@@ -10,6 +10,7 @@ import (
 	"database/sql"
 	"fmt"
 	"image"
+	"image/color"
 	"image/png"
 	"io"
 	"net/http"
@@ -146,6 +147,45 @@ func TestFailedPhotoRefreshKeepsPreviousCopy(t *testing.T) {
 	}
 	if url, e := s.ProfileURL(ctx, other.PVID); e != nil || url != s.PublicURL+avatar.Path {
 		t.Fatal(url, e)
+	}
+}
+
+func TestNativePortraitSizeAndUnchangedDiscordHash(t *testing.T) {
+	s := fixture(t)
+	ctx := context.Background()
+	v := link(t, s, "2001")
+	hash := strings.Repeat("b", 32)
+	src := image.NewRGBA(image.Rect(0, 0, 256, 256))
+	for i := range src.Pix {
+		src.Pix[i] = 255
+	}
+	var data bytes.Buffer
+	if err := png.Encode(&data, src); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	client := &http.Client{Transport: roundTrip(func(*http.Request) (*http.Response, error) {
+		calls++
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(data.Bytes()))}, nil
+	})}
+	if err := s.RefreshPhoto(ctx, "2001", hash, client); err != nil {
+		t.Fatal(err)
+	}
+	url, err := s.ProfileURL(ctx, v.PVID)
+	if err != nil || strings.HasSuffix(url, avatar.Path) {
+		t.Fatal("expected a custom portrait URL", url, err)
+	}
+	w := httptest.NewRecorder()
+	s.ServePhoto(w, httptest.NewRequest(http.MethodGet, url, nil))
+	got, err := png.Decode(w.Body)
+	if err != nil || got.Bounds() != image.Rect(0, 0, 100, 100) || color.RGBAModel.Convert(got.At(50, 50)) != (color.RGBA{255, 255, 255, 255}) {
+		t.Fatal("expected the player's 100x100 PNG", err)
+	}
+	if err := s.RefreshPhoto(ctx, "2001", hash, client); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := s.ProfileURL(ctx, v.PVID); err != nil || again != url || calls != 1 {
+		t.Fatal("unchanged compatible photo was republished", calls, err)
 	}
 }
 

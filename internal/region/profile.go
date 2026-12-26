@@ -10,20 +10,11 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
-	"sync"
 	"time"
 	_ "time/tzdata" // the production image is built FROM scratch
 
 	"golang.org/x/text/language"
 )
-
-const Schema = `CREATE TABLE IF NOT EXISTS account_region(
- pvid INTEGER PRIMARY KEY REFERENCES accounts(pvid) ON DELETE CASCADE,
- country TEXT NOT NULL DEFAULT '', changed INTEGER NOT NULL CHECK(changed IN (0,1)),
- mode TEXT NOT NULL CHECK(mode IN ('automatic','manual')),
- zone TEXT NOT NULL, pending TEXT NOT NULL, effective INTEGER NOT NULL,
- revision INTEGER NOT NULL, started INTEGER NOT NULL CHECK(started IN (0,1))
-)`
 
 // Stock FL_XX sprites with standard country/territory codes. FL_NONE and
 // the nonstandard VS entry are not selectable.
@@ -54,40 +45,47 @@ func Country(extra string) string {
 }
 
 type Profile struct {
-	Country   string
-	Changed   bool
-	Mode      string
-	Zone      string
-	Pending   string
-	Effective int64
-	Revision  int64
-	Started   bool
+	Country         string
+	Changed         bool
+	Mode            string
+	Active, Pending Schedule
+	Effective       int64
+	Revision        int64
+	Started         bool
 }
 
 func Load(ctx context.Context, tx *sql.Tx, id uint32, now time.Time) (Profile, error) {
 	p := Profile{Mode: "automatic"}
-	err := tx.QueryRowContext(ctx, "SELECT country,changed,mode,zone,pending,effective,revision,started FROM account_region WHERE pvid=?", id).Scan(&p.Country, &p.Changed, &p.Mode, &p.Zone, &p.Pending, &p.Effective, &p.Revision, &p.Started)
+	err := tx.QueryRowContext(ctx, `SELECT country,changed,mode,offset_minutes,change_at,after_minutes,
+ pending_minutes,pending_change_at,pending_after_minutes,effective,revision,started
+ FROM account_region WHERE pvid=?`, id).Scan(&p.Country, &p.Changed, &p.Mode,
+		&p.Active.Offset, &p.Active.ChangeAt, &p.Active.After,
+		&p.Pending.Offset, &p.Pending.ChangeAt, &p.Pending.After,
+		&p.Effective, &p.Revision, &p.Started)
 	if errors.Is(err, sql.ErrNoRows) {
 		// An upgraded player may already have receipts on the UTC schedule.
 		// New registrations call us before their first visit is recorded.
 		err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM account_visits WHERE pvid=?)", id).Scan(&p.Started)
 	}
-	// Resolve by timestamp even if the service was offline at the boundary.
-	if p.Pending != "" && now.Unix() >= p.Effective {
-		p.Zone, p.Pending, p.Effective = p.Pending, "", 0
-	}
+
+	p.advance(now)
 	return p, err
 }
 
 func (p Profile) Save(ctx context.Context, tx *sql.Tx, id uint32) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO account_region(pvid,country,changed,mode,zone,pending,effective,revision,started) VALUES (?,?,?,?,?,?,?,?,?)
+	_, err := tx.ExecContext(ctx, `INSERT INTO account_region(
+ pvid,country,changed,mode,offset_minutes,change_at,after_minutes,
+ pending_minutes,pending_change_at,pending_after_minutes,effective,revision,started)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
  ON CONFLICT(pvid) DO UPDATE SET country=excluded.country,changed=excluded.changed,mode=excluded.mode,
- zone=excluded.zone,pending=excluded.pending,effective=excluded.effective,revision=excluded.revision,started=excluded.started`,
-		id, p.Country, p.Changed, p.Mode, p.Zone, p.Pending, p.Effective, p.Revision, p.Started)
+ offset_minutes=excluded.offset_minutes,change_at=excluded.change_at,after_minutes=excluded.after_minutes,
+ pending_minutes=excluded.pending_minutes,pending_change_at=excluded.pending_change_at,
+ pending_after_minutes=excluded.pending_after_minutes,effective=excluded.effective,
+ revision=excluded.revision,started=excluded.started`,
+		id, p.Country, p.Changed, p.Mode, p.Active.Offset, p.Active.ChangeAt, p.Active.After,
+		p.Pending.Offset, p.Pending.ChangeAt, p.Pending.After, p.Effective, p.Revision, p.Started)
 	return err
 }
-
-var zones sync.Map
 
 func location(name string) *time.Location {
 	if name == "UTC" {
@@ -101,51 +99,12 @@ func location(name string) *time.Location {
 			return nil
 		}
 	}
-	if v, ok := zones.Load(name); ok {
-		return v.(*time.Location)
-	}
+
 	loc, err := time.LoadLocation(name)
 	if err != nil {
 		return nil
 	}
-	zones.Store(name, loc)
 	return loc
-}
-
-func ValidZone(name string) bool { return location(name) != nil }
-
-// Resolve real local midnight, not a fixed 24-hour interval. Some zones
-// skip midnight or even an entire civil date.
-func nextDay(now time.Time, loc *time.Location) int64 {
-	t := now.In(loc)
-	y, m, d := t.Date()
-	next := time.Date(y, m, d+1, 0, 0, 0, 0, loc)
-	for next.YearDay() == t.YearDay() && next.Year() == t.Year() || !next.After(t) {
-		next = next.Add(time.Hour)
-	}
-	return next.Unix()
-}
-
-// An empty target leaves the active schedule in place when changing back
-// to automatic mode. The next successful IP estimate supplies a new target.
-func (p *Profile) Choose(mode, target string, now time.Time) {
-	old := *p
-	p.Mode = mode
-	p.Pending, p.Effective = "", 0
-	if target != "" && p.Zone != target {
-		if !p.Started {
-			p.Zone = target
-		} else {
-			loc := location(p.Zone)
-			if loc == nil {
-				loc = time.UTC
-			}
-			p.Pending, p.Effective = target, nextDay(now, loc)
-		}
-	}
-	if *p != old {
-		p.Revision++
-	}
 }
 
 // The native HTTP handler passes only a seed country and a lazy lookup.
@@ -174,9 +133,7 @@ func ApplyLogin(ctx context.Context, tx *sql.Tx, id uint32, now time.Time) error
 		p.Country = l.Country
 	}
 	if p.Mode == "automatic" && l.Estimate != nil {
-		if name := l.Estimate(); ValidZone(name) {
-			p.Choose("automatic", name, now)
-		}
+		p.Estimate(l.Estimate(), now)
 	}
 	p.Started = true
 	l.Country = p.Country
@@ -184,27 +141,4 @@ func ApplyLogin(ctx context.Context, tx *sql.Tx, id uint32, now time.Time) error
 		return nil
 	}
 	return p.Save(ctx, tx, id)
-}
-
-// Worlds get only the clock and boundaries needed for the current supply
-// day. A private city name, mode or IP never needs to travel with a claim.
-type Clock struct {
-	Offset int      `json:"offset_seconds"`
-	Ends   [5]int64 `json:"boundaries_utc"` // 08, 12, 16, 20 and next midnight
-}
-
-func (p Profile) Clock(now time.Time) *Clock {
-	loc := location(p.Zone)
-	if loc == nil {
-		return nil
-	}
-	t := now.In(loc)
-	_, offset := t.Zone()
-	c := Clock{Offset: offset}
-	y, m, d := t.Date()
-	for i := range 4 {
-		c.Ends[i] = time.Date(y, m, d, 8+4*i, 0, 0, 0, loc).Unix()
-	}
-	c.Ends[4] = nextDay(now, loc)
-	return &c
 }

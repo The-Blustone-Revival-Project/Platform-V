@@ -141,65 +141,75 @@ before offering any further action. The lifetime limit survives receipt expiry.
 
 ## Local supply times
 
-A change takes effect on the next supply day.
-Finish the current day in its existing zone. Keep all four claims tied to
-the same supply day until it closes. A pending choice must never reset
-claimed deliveries, even when switching across the international date line.
-Changing the public flag has no effect on this private setting.
+PV stores signed minutes east of UTC. For example, UTC+05:45 is 345 and
+UTC-03:30 is -210. The public country flag has no effect on this setting.
 
-### PV time zone modes
+### Automatic and manual modes
 
-- **Automatic** is the default. PV looks up the connection address
-  locally when the player signs in. Keep the current zone on a lookup miss. Fall back to the world's schedule
-  when no reliable estimate is available.
-- **Manual** keeps the player's chosen IANA zone across sign-ins and
-  device changes until they edit it or return to Automatic.
+- **Automatic** is the default, including for guests. On successful native
+  sign-in, PV uses the local GeoLite result to compute the current offset
+  and the instant and offset of the next clock change, if one is known.
+  It discards the location name. A lookup miss leaves the existing schedule
+  intact. Without any estimate, Fixture World uses UTC.
+- **Manual** keeps a fixed offset across sign-ins and devices. Players can
+  enter an offset or search for a city in Natara. The picker converts the
+  city's current offset to minutes before confirmation. The player must
+  adjust a fixed offset themselves for seasonal clock changes.
 
-Apply changes on the next supply day in both modes. Show the active
-mode, current local time and any pending change in Natara. Guests may
-never open a web page, so this design excludes WebView detection.
+A new player can use their first estimate immediately. For a player who
+has already visited a world, a different schedule starts at the next
+midnight on the current schedule. Existing players upgrading from UTC
+complete that UTC day. Keep the four claim receipts through a change,
+including when a date repeats across the international date line.
 
-In Natara, suggest cities based on country and allow worldwide search.
-Show the current time and next delivery in the proposed zone. Save an
-explicit IANA identifier only on confirmation. Keep this setting private
-and independent of the public profile flag.
+An automatic seasonal transition happens at its actual instant, even
+during an open session. PV accounts for the change when it calculates
+today's delivery windows and the end of the supply day. Each successful
+lookup refreshes the next transition. If no lookup succeeds before a
+second seasonal change, the last known offset remains until sign-in
+provides another estimate.
 
 ### Private scheduling API
 
 Use the same actor, certificate and receipt rules as the country picker.
-GET `/internal/natara/v1/players/me/time-zone` returns this shape. The UTC
-timestamps are Unix seconds. The country is for optional city suggestions.
+GET `/internal/natara/v1/players/me/time-zone` returns a schedule. Times
+ending in `_utc` are Unix seconds. The country is for optional suggestions.
 
 ```json
-{"data":{"pvid":123456,"country_code":"JP","mode":"automatic","time_zone":"Asia/Tokyo","revision":1,"now_utc":1800000000,"pending_time_zone":null,"effective_at_utc":null}}
+{"data":{"pvid":123456,"country_code":"JP","mode":"automatic","offset_minutes":540,"revision":1,"now_utc":1800000000,"pending_offset_minutes":null,"effective_at_utc":null,"next_transition_utc":null,"next_offset_minutes":null}}
 ```
 
 PUT to the same route with the PVID and revision from the preview.
 
 ```json
-{"confirm_pvid":123456,"revision":1,"mode":"manual","time_zone":"Europe/London"}
+{"confirm_pvid":123456,"revision":1,"mode":"manual","offset_minutes":345}
 ```
 
-For Automatic, send `{"confirm_pvid":123456,"revision":2,"mode":"automatic"}`.
-Omit `time_zone` entirely. Switching back cancels any pending manual change
-and keeps the active zone until a successful estimate. PUT returns the
-same shape as GET. A new mode applies immediately to lookup decisions.
-For active accounts a different schedule starts at `effective_at_utc`,
-the next midnight in the old zone. Until then `time_zone` is the current
-zone and `pending_time_zone` is the next one. If `time_zone` is null, the
-world default applies. Fixture World uses UTC. The first zone can take
-effect immediately before a player's first game session. Prior world
-visits count as an existing UTC schedule when upgrading.
+Manual accepts an integer from -720 to 840 inclusive. Zero explicitly
+selects UTC. For Automatic, send
+`{"confirm_pvid":123456,"revision":2,"mode":"automatic"}`.
+Omit `offset_minutes` entirely. This cancels any pending manual choice
+and resumes estimation at the next successful sign-in.
 
-Handle HTTP 409 `time_zone_changed` by refreshing the menu and confirming
-again. HTTP 422 `invalid_time_zone` means the choice was rejected. Both
-settings are covered by account export and erasure.
+PUT returns the same shape as GET. The mode governs lookups immediately.
+A null `offset_minutes` uses the world default. A pending schedule starts
+at `effective_at_utc` with `pending_offset_minutes`. Separately,
+`next_transition_utc` and `next_offset_minutes` describe the next known
+automatic clock change. If the current supply day ends before that change,
+PV reports the pending schedule's next transition instead.
+
+On HTTP 409 `time_zone_changed`, refresh the menu and confirm again.
+HTTP 422 `invalid_time_zone` means the choice was rejected. New command
+receipts and exports contain numeric settings. Account erasure removes
+the settings. At startup PV converts profiles from the earlier local build
+and removes the old name columns. Existing signed exports and past backups
+remain unchanged.
 
 ### IP lookup for Automatic mode
 
 Transport selects the connection address using an explicit deployment
 setting. PV owns the optional local GeoLite City database and the player's
-time zone preference. This keeps the database and its updates out of each
+supply time preference. This keeps the database and its updates out of each
 Transport replica.
 
 | Transport source | Address selection |
@@ -218,8 +228,8 @@ forward the address to game worlds. Keep it out of logs and receipts.
 
 After successful authentication or registration, PV skips lookup in
 Manual mode. In Automatic mode use the address in memory and retain only
-the resulting IANA zone for scheduling. A lookup failure must not block
-login or displace an existing zone. Use the world default if none is set.
+the offset and the next transition for scheduling. A lookup failure must
+not block login or displace an existing schedule.
 
 ### Configuring the local database
 

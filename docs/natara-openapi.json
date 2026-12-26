@@ -5238,7 +5238,7 @@
       ],
       "get": {
         "operationId": "getSupplyTimeZone",
-        "summary": "Read the linked player's Activity Supply time zone",
+        "summary": "Read the linked player's Activity Supply offset and any upcoming changes",
         "responses": {
           "200": {
             "description": "Current state. A null country allows an initial selection.",
@@ -5280,8 +5280,8 @@
       },
       "put": {
         "operationId": "putSupplyTimeZone",
-        "summary": "Update the linked player's Activity Supply time zone",
-        "description": "Require confirmation of the linked PVID and current revision. Omit time_zone in automatic mode. Manual changes for existing players take effect at midnight in the active zone.",
+        "summary": "Select a fixed UTC offset or automatic estimation",
+        "description": "Confirm the linked PVID and current revision. Manual requires signed offset_minutes. Omit it in automatic mode. An active player's schedule changes at the end of their supply day. Time zone names are rejected.",
         "parameters": [
           {
             "name": "Idempotency-Key",
@@ -7215,7 +7215,7 @@
               "confirm_pvid",
               "revision",
               "mode",
-              "time_zone"
+              "offset_minutes"
             ],
             "properties": {
               "confirm_pvid": {
@@ -7230,10 +7230,11 @@
               "mode": {
                 "const": "manual"
               },
-              "time_zone": {
-                "type": "string",
-                "description": "UTC or a supported IANA area/location identifier",
-                "maxLength": 80
+              "offset_minutes": {
+                "type": "integer",
+                "minimum": -720,
+                "maximum": 840,
+                "description": "Signed minutes east of UTC. An explicit 0 selects UTC."
               }
             }
           }
@@ -7254,10 +7255,12 @@
               "country_code",
               "revision",
               "mode",
-              "time_zone",
               "now_utc",
-              "pending_time_zone",
-              "effective_at_utc"
+              "effective_at_utc",
+              "offset_minutes",
+              "pending_offset_minutes",
+              "next_offset_minutes",
+              "next_transition_utc"
             ],
             "properties": {
               "pvid": {
@@ -7285,26 +7288,50 @@
                   "manual"
                 ]
               },
-              "time_zone": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
               "now_utc": {
-                "type": "integer"
-              },
-              "pending_time_zone": {
-                "type": [
-                  "string",
-                  "null"
-                ]
+                "type": "integer",
+                "description": "Current time in Unix seconds."
               },
               "effective_at_utc": {
                 "type": [
                   "integer",
                   "null"
-                ]
+                ],
+                "description": "Unix seconds when the pending supply schedule begins, or null."
+              },
+              "offset_minutes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": -720,
+                "maximum": 840,
+                "description": "Current UTC offset in signed minutes, or null for the world default."
+              },
+              "pending_offset_minutes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": -720,
+                "maximum": 840,
+                "description": "Scheduled offset in signed minutes at effective_at_utc, otherwise null."
+              },
+              "next_offset_minutes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": -720,
+                "maximum": 840,
+                "description": "Offset in signed minutes following the next known automatic transition, otherwise null."
+              },
+              "next_transition_utc": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "Unix seconds of the next known automatic clock change, or null."
               }
             }
           }

@@ -82,7 +82,7 @@ func TestRegistrationLoginFormsAndCredentialRedaction(t *testing.T) {
 	}
 	if err := s.Transaction(t.Context(), func(tx *sql.Tx) error {
 		p, e := region.Load(t.Context(), tx, id, now)
-		if p.Zone != "Asia/Tokyo" || p.Pending != "Europe/Paris" || p.Mode != "automatic" || !p.Started {
+		if p.Active.Offset.V != 540 || p.Pending.Offset.V != 60 || p.Pending.ChangeAt == 0 || p.Mode != "automatic" || !p.Started {
 			t.Fatalf("unexpected guest schedule %+v", p)
 		}
 		return e

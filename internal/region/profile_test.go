@@ -35,16 +35,16 @@ func TestCivilSupplyClock(t *testing.T) {
 		}
 		now := parse(tc.at)
 		p := Profile{Mode: "automatic"}
-		p.Choose("automatic", tc.zone, now)
+		p.Estimate(tc.zone, now)
 		p.Started = true
-		p.Choose("manual", "Europe/London", now)
+		p.Manual(0, now)
 		c := p.Clock(now)
-		if c == nil || c.Offset != tc.offset || c.Ends[0] != parse(tc.open).Unix() || c.Ends[4] != parse(tc.reset).Unix() || p.Effective != c.Ends[4] || p.Pending != "Europe/London" {
+		if c == nil || c.Offset != tc.offset || c.Ends[0] != parse(tc.open).Unix() || c.Ends[4] != parse(tc.reset).Unix() || p.Effective != c.Ends[4] || p.Pending != fixed(0) {
 			t.Fatal(tc, p, c)
 		}
 	}
 	for _, s := range []string{"Local", "", "../UTC", "/etc/localtime", "UTC+09:00", "right/UTC", "Antarctica/Atlantis"} {
-		if ValidZone(s) {
+		if location(s) != nil {
 			t.Errorf("accepted %q", s)
 		}
 	}

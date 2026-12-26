@@ -21,7 +21,7 @@ type zoneChoice struct {
 	PVID     uint32          `json:"confirm_pvid"`
 	Revision *int64          `json:"revision"`
 	Mode     string          `json:"mode"`
-	Zone     json.RawMessage `json:"time_zone"`
+	Offset   json.RawMessage `json:"offset_minutes"`
 }
 
 func flagCode(p region.Profile) any {
@@ -44,13 +44,25 @@ func countryView(id uint32, p region.Profile, choices bool) map[string]any {
 }
 
 func zoneView(id uint32, p region.Profile, now time.Time) map[string]any {
-	out := map[string]any{"pvid": id, "country_code": flagCode(p), "mode": p.Mode, "revision": p.Revision, "time_zone": nil, "now_utc": now.Unix(), "pending_time_zone": nil, "effective_at_utc": nil}
-	if p.Zone != "" {
-		out["time_zone"] = p.Zone
+	out := map[string]any{
+		"pvid": id, "country_code": flagCode(p), "mode": p.Mode, "revision": p.Revision,
+		"now_utc": now.Unix(), "offset_minutes": nil, "pending_offset_minutes": nil,
+		"effective_at_utc": nil, "next_transition_utc": nil, "next_offset_minutes": nil,
 	}
-	if p.Pending != "" {
-		out["pending_time_zone"] = p.Pending
+	if p.Active.Offset.Valid {
+		out["offset_minutes"] = p.Active.Offset.V
+	}
+	next := p.Active
+	if p.Pending.Offset.Valid {
+		out["pending_offset_minutes"] = p.Pending.Offset.V
 		out["effective_at_utc"] = p.Effective
+		if next.ChangeAt == 0 || next.ChangeAt >= p.Effective {
+			next = p.Pending
+		}
+	}
+	if next.ChangeAt != 0 {
+		out["next_transition_utc"] = next.ChangeAt
+		out["next_offset_minutes"] = next.After
 	}
 	return out
 }
@@ -94,17 +106,17 @@ func (s *Service) regionalSetting(ctx context.Context, st *State, tx *sql.Tx, ac
 			return zoneView(id, p, now), nil
 		}
 		var choice zoneChoice
-		var zone string
+		var minutes *int
 		if !json.Valid(body) || decode(body, &choice) != nil || choice.PVID == 0 || choice.Revision == nil || *choice.Revision < 0 {
 			return nil, errors.New("invalid_time_zone")
 		}
 		switch choice.Mode {
 		case "automatic":
-			if choice.Zone != nil {
+			if choice.Offset != nil {
 				return nil, errors.New("invalid_time_zone")
 			}
 		case "manual":
-			if json.Unmarshal(choice.Zone, &zone) != nil || !region.ValidZone(zone) {
+			if json.Unmarshal(choice.Offset, &minutes) != nil || minutes == nil || !region.ValidOffset(*minutes) {
 				return nil, errors.New("invalid_time_zone")
 			}
 		default:
@@ -113,8 +125,10 @@ func (s *Service) regionalSetting(ctx context.Context, st *State, tx *sql.Tx, ac
 		if choice.PVID != id || *choice.Revision != p.Revision {
 			return nil, errors.New("time_zone_changed")
 		}
-		if choice.Mode == "manual" || p.Mode != "automatic" {
-			p.Choose(choice.Mode, zone, now)
+		if choice.Mode == "manual" {
+			p.Manual(*minutes, now)
+		} else {
+			p.Automatic(now)
 		}
 	}
 	if p != old {

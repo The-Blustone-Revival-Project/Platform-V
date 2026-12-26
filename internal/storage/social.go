@@ -7,8 +7,10 @@ import "blustone-platformv/internal/region"
 // visits their rows. The account delete transaction also covers these cascades.
 // No world ID participates in the identity of a friendship or VIP balance.
 func (s *SQLite) ensureSocialSchema() error {
+	if err := region.EnsureSchema(s.db); err != nil {
+		return err
+	}
 	for _, statement := range []string{
-		region.Schema,
 		`CREATE TABLE IF NOT EXISTS friendships(
    low_pvid INTEGER NOT NULL REFERENCES accounts(pvid) ON DELETE CASCADE,
    high_pvid INTEGER NOT NULL REFERENCES accounts(pvid) ON DELETE CASCADE,

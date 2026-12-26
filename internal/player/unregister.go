@@ -23,7 +23,7 @@ func (s *Service) Unregister(ctx context.Context, id uint32, otp string) error {
 		return err
 	}
 	return s.change(ctx, func(st *State, tx *sql.Tx) error {
-		if _, err := s.Store.VerifyOTPTx(ctx, tx, s.AccountsApp(), id, otp, s.now()); err != nil {
+		if _, err := s.Store.VerifyOTPTx(ctx, tx, s.requestApp(ctx), id, otp, s.now()); err != nil {
 			return err
 		}
 		actor := ""
@@ -73,10 +73,10 @@ func (s *Service) UnregisterHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	id, err := strconv.ParseUint(r.PostForm.Get("pvid"), 10, 32)
-	if err != nil || id == 0 || r.PostForm.Get("app_code") != s.AccountsApp() || len(r.PostForm.Get("otp")) == 0 || len(r.PostForm.Get("otp")) > 255 {
+	if err != nil || id == 0 || (r.PostForm.Get("app_code") != s.AccountsApp() && !s.Accounts.AllowsApp(r.PostForm.Get("app_code"))) || len(r.PostForm.Get("otp")) == 0 || len(r.PostForm.Get("otp")) > 255 {
 		return
 	}
-	err = s.Unregister(r.Context(), uint32(id), r.PostForm.Get("otp"))
+	err = s.Unregister(accounts.WithApp(r.Context(), r.PostForm.Get("app_code")), uint32(id), r.PostForm.Get("otp"))
 	switch {
 	case err == nil:
 		code = 1

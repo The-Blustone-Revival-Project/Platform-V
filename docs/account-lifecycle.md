@@ -8,7 +8,7 @@ Natara, developed separately, will provide account-management functions through 
 
 ## Confirmed OTP policy and implementation
 
-Each successful account login generates a fresh OTP and atomically invalidates the previous OTP for that PVID. There is one current OTP per account, shared by all game services using that account authority. Concurrent logins follow last-database-commit-wins: only the last committed OTP remains valid, even if responses arrive in another order. This intentionally preserves the user's reported original cross-game invalidation behavior to avoid unresolved data synchronization issues. The current service implements one application; this policy does not by itself implement multiple game titles or their authorization integrations.
+Each successful account login issues a fresh OTP for the selected world. With the default `LOGIN_EXCLUSIVITY=game`, the last committed login for that PVID and game wins, including concurrent logins and world changes. Other games keep their own OTP. Set `LOGIN_EXCLUSIVITY=platform` for cross-game invalidation on the next login. Freezing, signing out everywhere, replacing platform credentials and deleting the account affect all games. See [game sessions](game-sessions.md).
 
 `vs_token` remains stable during ordinary login and freeze; explicit sign-out-all revocation or guest linking replaces it. Failed logins do not rotate OTP. Registration issues an initial OTP, and transport's registration replay cache still returns the original response; a later successful login may have invalidated the OTP inside that historical response. Login itself remains unguarded, so each successful backend execution rotates OTP, including a retry after a lost response.
 

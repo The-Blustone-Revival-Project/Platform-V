@@ -38,7 +38,7 @@ func (h Handler) gameOptions(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseUint(r.PostForm.Get("pvid"), 10, 32)
 	_, marketErr := strconv.ParseUint(r.PostForm.Get("market"), 10, 31)
 	otp := r.PostForm.Get("otp")
-	if err != nil || id == 0 || marketErr != nil || r.PostForm.Get("app_code") != h.Config.AppCode || r.PostForm.Get("app_ver") == "" || len(r.PostForm.Get("app_ver")) > 64 || len(otp) < 1 || len(otp) > 255 {
+	if err != nil || id == 0 || marketErr != nil || (r.PostForm.Get("app_code") != h.Config.AppCode && !h.Service.AllowsApp(r.PostForm.Get("app_code"))) || r.PostForm.Get("app_ver") == "" || len(r.PostForm.Get("app_ver")) > 64 || len(otp) < 1 || len(otp) > 255 {
 		fail(2)
 		return
 	}
@@ -59,7 +59,7 @@ func (h Handler) gameOptions(w http.ResponseWriter, r *http.Request) {
 		fail(14)
 		return
 	}
-	rows, err := h.GameOptions(r.Context(), uint32(id), otp, patch, writing)
+	rows, err := h.GameOptions(accounts.WithApp(r.Context(), r.PostForm.Get("app_code")), uint32(id), otp, patch, writing)
 	if errors.Is(err, accounts.ErrCredentials) || errors.Is(err, accounts.ErrFrozen) {
 		fail(3)
 		return

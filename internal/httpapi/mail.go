@@ -45,12 +45,14 @@ func (h Handler) mail(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseUint(r.PostForm.Get("pvid"), 10, 32)
 	_, marketErr := strconv.ParseUint(r.PostForm.Get("market"), 10, 31)
 	otp := r.PostForm.Get("otp")
-	if err != nil || id == 0 || marketErr != nil || r.PostForm.Get("app_code") != h.Config.AppCode || r.PostForm.Get("app_ver") == "" || len(r.PostForm.Get("app_ver")) > 64 || len(otp) < 1 || len(otp) > 255 {
+	if err != nil || id == 0 || marketErr != nil || (r.PostForm.Get("app_code") != h.Config.AppCode && !h.Service.AllowsApp(r.PostForm.Get("app_code"))) || r.PostForm.Get("app_ver") == "" || len(r.PostForm.Get("app_ver")) > 64 || len(otp) < 1 || len(otp) > 255 {
 		fail(2)
 		return
 	}
 
-	result, err := h.Mail.Native(r.Context(), uint32(id), otp, op, r.PostForm)
+	mail := *h.Mail
+	mail.App = r.PostForm.Get("app_code")
+	result, err := mail.Native(r.Context(), uint32(id), otp, op, r.PostForm)
 	switch {
 	case errors.Is(err, accounts.ErrCredentials) || errors.Is(err, accounts.ErrFrozen):
 		fail(3)

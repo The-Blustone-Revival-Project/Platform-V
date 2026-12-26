@@ -7,6 +7,7 @@ import (
 	"blustone-platformv/internal/registry"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"io"
 	"mime"
@@ -31,10 +32,11 @@ func validDisplayName(name string) bool {
 func displayName(_ Identity, fallback string) string { return fallback }
 
 type ValidationResult struct {
-	Valid       bool   `json:"valid"`
-	PVID        uint32 `json:"pvid"`
-	DisplayName string `json:"display_name"`
-	ProfileURL  string `json:"profile_url"`
+	WorldContext socialRow `json:"world_context,omitempty"`
+	Valid        bool      `json:"valid"`
+	PVID         uint32    `json:"pvid"`
+	DisplayName  string    `json:"display_name"`
+	ProfileURL   string    `json:"profile_url"`
 }
 
 // Credentials and returned metadata are read in one account transaction. No
@@ -43,25 +45,41 @@ func (s *Service) Validate(ctx context.Context, id uint32, otp string) (Validati
 	return s.validateWorld(ctx, id, otp, 0)
 }
 func (s *Service) validateWorld(ctx context.Context, id uint32, otp string, world int32) (ValidationResult, error) {
-	result := ValidationResult{}
+	return s.validateRequest(ctx, id, otp, world, "", false, false)
+}
+
+func (s *Service) gameApp(world int32) string {
+	if app := s.Accounts.WorldApp(world); app != "" {
+		return app
+	}
+	return s.AccountsApp()
+}
+
+// Validation and optional context use one authorization decision and snapshot.
+func (s *Service) validateRequest(ctx context.Context, id uint32, otp string, world int32, alias string, include, omitFriends bool) (ValidationResult, error) {
+	var result ValidationResult
+	var data socialRow
+	if include {
+		var e error
+		data, e = s.newContext(ctx, id, world)
+		if e != nil {
+			return result, e
+		}
+	}
 	e := s.change(ctx, func(st *State, tx *sql.Tx) error {
-		if _, e := s.Store.VerifyOTPTx(ctx, tx, s.AccountsApp(), id, otp, s.now()); e != nil {
+		if _, e := s.Store.ValidateGameTx(ctx, tx, s.gameApp(world), id, world, otp, alias, s.now()); e != nil {
 			return e
 		}
-		if world != 0 {
-			var chosen int32
-			if err := tx.QueryRowContext(ctx, "SELECT otp_server_id FROM accounts WHERE pvid=?", id).Scan(&chosen); err != nil {
-				return err
-			}
-			if chosen != world {
-				return accounts.ErrCredentials
+		if include {
+			if e := fillContext(tx, id, world, data, omitFriends); e != nil {
+				return e
 			}
 		}
 		var nickname string
 		if e := tx.QueryRowContext(ctx, "SELECT nickname FROM accounts WHERE pvid=?", id).Scan(&nickname); e != nil {
 			return e
 		}
-		result = ValidationResult{Valid: true, PVID: id, DisplayName: nickname, ProfileURL: s.profileURL(Identity{})}
+		result = ValidationResult{WorldContext: data, Valid: true, PVID: id, DisplayName: nickname, ProfileURL: s.profileURL(Identity{})}
 		for _, v := range st.Links {
 			if v.PVID == id {
 				result.DisplayName = displayName(v, nickname)
@@ -72,6 +90,18 @@ func (s *Service) validateWorld(ctx context.Context, id uint32, otp string, worl
 		return nil
 	})
 	return result, e
+}
+
+// Omitted and invalid credentials are different. An explicit blank, null or
+// incorrect OTP can never fall back to the equipment-only session proof.
+func validProof(raw json.RawMessage, otp *string, alias, op, path string, include bool) bool {
+	if path != "/internal/accounts/v1/validate" && (path != "/internal/accounts/v1/world-context" || include) {
+		return false
+	}
+	if len(raw) > 0 {
+		return alias == "" && op == "" && json.Unmarshal(raw, otp) == nil && len(*otp) > 0 && len(*otp) <= 255
+	}
+	return path == "/internal/accounts/v1/validate" && op == "/card_handler/RankUpEquipment" && len(alias) == 64
 }
 
 type Validator struct {
@@ -166,7 +196,7 @@ func (h Validator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					w.WriteHeader(503)
 					return
 				}
-				send(w, 200, map[string]int32{"world_id": b.ServerID})
+				send(w, 200, map[string]int32{"world_id": b.ServerID, "validation_version": 2})
 				return
 			}
 		}
@@ -174,10 +204,16 @@ func (h Validator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var request struct {
-		PVID uint32 `json:"pvid"`
-		OTP  string `json:"otp"`
+		PVID        uint32          `json:"pvid"`
+		OTP         json.RawMessage `json:"otp"`
+		Alias       string          `json:"session,omitempty"`
+		Operation   string          `json:"operation,omitempty"`
+		OmitFriends bool            `json:"omit_friends,omitempty"`
+		Include     bool            `json:"include_world_context,omitempty"`
 	}
-	if e != nil || !registry.ValidJSON(body) || decode(body, &request) != nil || request.PVID == 0 || len(request.OTP) < 1 || len(request.OTP) > 255 {
+	var otp string
+	if e != nil || !registry.ValidJSON(body) || decode(body, &request) != nil || request.PVID == 0 ||
+		(request.OmitFriends && !request.Include) || !validProof(request.OTP, &otp, request.Alias, request.Operation, r.URL.Path, request.Include) {
 		send(w, 400, map[string]string{"error": "invalid_request"})
 		return
 	}
@@ -194,9 +230,9 @@ func (h Validator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	var result any
 	if r.URL.Path == "/internal/accounts/v1/world-context" {
-		result, e = h.Service.worldContext(r.Context(), request.PVID, request.OTP, world)
+		result, e = h.Service.worldContext(r.Context(), request.PVID, otp, world)
 	} else {
-		result, e = h.Service.validateWorld(r.Context(), request.PVID, request.OTP, world)
+		result, e = h.Service.validateRequest(r.Context(), request.PVID, otp, world, request.Alias, request.Include, request.OmitFriends)
 	}
 	if errors.Is(e, accounts.ErrCredentials) || errors.Is(e, accounts.ErrFrozen) {
 		send(w, 401, map[string]bool{"valid": false})

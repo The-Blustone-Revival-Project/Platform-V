@@ -150,7 +150,7 @@ func Native(ctx context.Context, store *storage.SQLite, app string, id uint32, o
 			return err
 		}
 		var world int32
-		if err := tx.QueryRowContext(ctx, "SELECT otp_server_id FROM accounts WHERE pvid=?", id).Scan(&world); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT world_id FROM game_sessions WHERE pvid=? AND app_code=?", id, app).Scan(&world); err != nil {
 			return err
 		}
 		if world <= 0 {

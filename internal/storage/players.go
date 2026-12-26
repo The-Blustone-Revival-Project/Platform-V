@@ -4,10 +4,7 @@ package storage
 import (
 	"blustone-platformv/internal/accounts"
 	"context"
-	"crypto/sha256"
-	"crypto/subtle"
 	"database/sql"
-	"strconv"
 	"time"
 )
 
@@ -56,9 +53,7 @@ func (s *SQLite) ensurePlayerSchema() error {
 func recordVisit(ctx context.Context, tx *sql.Tx, id uint32, at time.Time) error {
 	// Called only on OTP issuance, in the transaction that installs that OTP.
 	server := accounts.SelectedServer(ctx)
-	if _, err := tx.ExecContext(ctx, "UPDATE accounts SET otp_server_id=? WHERE pvid=?", server, id); err != nil {
-		return err
-	}
+
 	if server <= 0 {
 		return nil
 	}
@@ -102,51 +97,17 @@ func (s *SQLite) WriteDocument(ctx context.Context, tx *sql.Tx, name string, b [
 // SetCredentials invalidates the old OTP even when the account remains frozen.
 // The verifier is updated only for explicit revocation or Discord credential issue.
 func (s *SQLite) SetCredentials(ctx context.Context, tx *sql.Tx, id uint32, hash []byte) error {
-	var app string
-	if e := tx.QueryRowContext(ctx, "SELECT app_code FROM accounts WHERE pvid=?", id).Scan(&app); e != nil {
+	if _, e := tx.ExecContext(ctx, "DELETE FROM game_sessions WHERE pvid=?", id); e != nil {
 		return e
 	}
-	blob, e := s.seal(nil, []byte("otp:"+app+":"+strconv.FormatUint(uint64(id), 10)))
-	if e != nil {
-		return e
-	}
-	if hash == nil {
-		_, e = tx.ExecContext(ctx, "UPDATE accounts SET otp_server_id=0,otp_cipher=?,otp_expires_at=0,credential_epoch=credential_epoch+1 WHERE pvid=?", blob, id)
-	} else {
-		_, e = tx.ExecContext(ctx, "UPDATE accounts SET otp_server_id=0,vs_hash=?,otp_cipher=?,otp_expires_at=0,credential_epoch=credential_epoch+1 WHERE pvid=?", hash, blob, id)
-	}
-	return e
-}
-
-func (s *SQLite) EncryptEmptyOTP(app string, id uint32) ([]byte, error) {
-	return s.seal(nil, []byte("otp:"+app+":"+strconv.FormatUint(uint64(id), 10)))
+	// A freeze keeps the login verifier. Explicit sign-out supplies a fresh
+	// verifier. The epoch protects in-flight logins and web capabilities.
+	var epoch int64
+	return tx.QueryRowContext(ctx, "UPDATE accounts SET vs_hash=coalesce(?,vs_hash),credential_epoch=credential_epoch+1 WHERE pvid=? RETURNING credential_epoch", hash, id).Scan(&epoch)
 }
 
 // Verify and issue a linking capability under one SQLite transaction; checking
 // OTP before opening the transaction could race a login, freeze or revocation.
 func (s *SQLite) VerifyOTPTx(ctx context.Context, tx *sql.Tx, app string, id uint32, otp string, now time.Time) (int64, error) {
-	var storedApp string
-	var blob []byte
-	var epoch, expires int64
-	var frozen bool
-	var resume sql.NullInt64
-	e := tx.QueryRowContext(ctx, "SELECT app_code,otp_cipher,otp_expires_at,credential_epoch,frozen,resume_at FROM accounts WHERE pvid=?", id).Scan(&storedApp, &blob, &expires, &epoch, &frozen, &resume)
-	if e != nil {
-		return 0, accounts.ErrCredentials
-	}
-	if app != storedApp || now.Unix() >= expires || (frozen && (!resume.Valid || now.Unix() < resume.Int64)) {
-		return 0, accounts.ErrCredentials
-	}
-	record := accounts.Record{Account: accounts.Account{PVID: id, AppCode: app}, OTPExpiresAt: time.Unix(expires, 0)}
-	plain, e := s.open(blob, otpAAD(record))
-	if e != nil {
-		return 0, e
-	}
-	defer clear(plain)
-	want := sha256.Sum256(plain)
-	got := sha256.Sum256([]byte(otp))
-	if subtle.ConstantTimeCompare(want[:], got[:]) != 1 {
-		return 0, accounts.ErrCredentials
-	}
-	return epoch, nil
+	return s.ValidateGameTx(ctx, tx, app, id, 0, otp, "", now)
 }

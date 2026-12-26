@@ -92,7 +92,12 @@ func main() {
 		log.Error("configuration_error", "code", "platform_manda_enabled")
 		os.Exit(1)
 	}
-	h := httpapi.Handler{Service: accounts.Service{Repo: store, OTPTTL: otpTTL}, Config: config, Log: log}
+	scope := env("LOGIN_EXCLUSIVITY", "game")
+	if scope != "game" && scope != "platform" {
+		log.Error("configuration_error", "code", "login_exclusivity")
+		os.Exit(1)
+	}
+	h := httpapi.Handler{Service: accounts.Service{DefaultApp: config.AppCode, GameApps: config.GameApps, PlatformExclusive: scope == "platform", Repo: store, OTPTTL: otpTTL}, Config: config, Log: log}
 	var reserved []string
 	if path := os.Getenv("NICKNAME_RESERVED_FILE"); path != "" {
 		raw, e := os.ReadFile(path)
@@ -105,7 +110,7 @@ func main() {
 	h.ConfirmName = store.ConfirmNickname
 	h.NameConfirmed = store.NicknameConfirmed
 	h.GameOptions = func(ctx context.Context, id uint32, otp string, patch []pushoptions.Option, writing bool) ([]pushoptions.Option, error) {
-		return pushoptions.Native(ctx, store, config.AppCode, id, otp, patch, writing, time.Now().UTC())
+		return pushoptions.Native(ctx, store, accounts.SelectedApp(ctx), id, otp, patch, writing, time.Now().UTC())
 	}
 
 	// Device submissions use an in-process channel owned by the API.
@@ -149,7 +154,7 @@ func main() {
 				os.Exit(1)
 			}
 			server.TLSConfig = backendTLS(pair, roots)
-		} else if os.Getenv("ALLOW_INSECURE_HTTP") != "true" {
+		} else if os.Getenv("ALLOW_INSECURE_HTTP") != "true" || len(config.TransportIdentities) > 0 {
 			log.Error("configuration_error", "code", "backend_mtls_required")
 			os.Exit(1)
 		}
@@ -247,7 +252,7 @@ func main() {
 			log.Error("configuration_error", "code", "discovery")
 			os.Exit(1)
 		}
-		dh := discovery.Handler{AppCode: config.AppCode, Log: log, Config: func() (discovery.Config, error) { return discovery.Load(path) }}
+		dh := discovery.Handler{AppCode: config.AppCode, Games: h.Service, Log: log, Config: func() (discovery.Config, error) { return discovery.Load(path) }}
 		dh.Catalog = func(ctx context.Context, lang string) (registry.Catalog, error) {
 			if reg != nil {
 				c, _, e := reg.Catalog(ctx, lang)

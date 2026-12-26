@@ -4,6 +4,7 @@
 package discovery
 
 import (
+	"blustone-platformv/internal/accounts"
 	"blustone-platformv/internal/observability"
 	"blustone-platformv/internal/registry"
 	"blustone-platformv/internal/webpages"
@@ -79,6 +80,7 @@ func Load(path string) (Config, error) {
 }
 
 type Handler struct {
+	Games   accounts.Service
 	AppCode string
 	Config  func() (Config, error)
 	Catalog func(context.Context, string) (registry.Catalog, error)
@@ -116,7 +118,8 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if r.PostForm.Get("app_code") != h.AppCode {
+	app := r.PostForm.Get("app_code")
+	if app != h.AppCode && !h.Games.AllowsApp(app) {
 		bad()
 		return
 	}
@@ -152,6 +155,9 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			send(14, map[string]any{})
 			return
 		}
+	}
+	if len(h.Games.GameApps) > 0 {
+		catalog = catalog.FilterWorlds(func(id int32) bool { return h.Games.WorldApp(id) == app })
 	}
 	// An empty directory is maintenance rather than an unusable online launcher.
 	maintenance := cfg.Maintenance || len(catalog.Rows) == 0

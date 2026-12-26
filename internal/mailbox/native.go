@@ -202,7 +202,7 @@ func (s *Service) Native(ctx context.Context, id uint32, otp, op string, f url.V
 			return err
 		}
 		m := session{Service: s, ctx: ctx, tx: tx, id: id, now: now.Unix()}
-		if err := tx.QueryRowContext(ctx, "SELECT otp_server_id FROM accounts WHERE pvid=?", id).Scan(&m.world); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT world_id FROM game_sessions WHERE pvid=? AND app_code=?", id, s.App).Scan(&m.world); err != nil {
 			return err
 		}
 		if m.world <= 0 {

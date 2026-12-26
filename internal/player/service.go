@@ -367,6 +367,23 @@ func (s *Service) dataRequestIdentity(ctx context.Context, tx *sql.Tx, st *State
 	}
 	unknown := e == sql.ErrNoRows
 	if kind == "export" {
+		gameCodes := []string{}
+		rows, err := tx.QueryContext(ctx, "SELECT app_code FROM account_games WHERE pvid=? ORDER BY app_code", v.PVID)
+		if err != nil {
+			return Request{}, err
+		}
+		for rows.Next() {
+			var title string
+			if err = rows.Scan(&title); err != nil {
+				rows.Close()
+				return Request{}, err
+			}
+			gameCodes = append(gameCodes, title)
+		}
+		rows.Close()
+		if err = rows.Err(); err != nil {
+			return Request{}, err
+		}
 		photoData := ""
 		if v.Photo != "" {
 			raw, err := os.ReadFile(filepath.Join(s.PhotoDir, v.Photo))
@@ -446,31 +463,31 @@ func (s *Service) dataRequestIdentity(ctx context.Context, tx *sql.Tx, st *State
 			return r, err
 		}
 		payload := map[string]any{
-			"social":                               social,
-			"mail":                                 letters,
-			"scope":                                "platform-v",
-			"game_data_included":                   false,
-			"nickname_confirmed":                   nameConfirmed,
-			"nickname_assignment":                  assignment,
-			"discord_discriminator":                v.DiscordDiscriminator,
-			"profile_photo_revision":               v.PhotoRevision,
-			"statistics":                           stats,
-			"notification_preferences":             preferences,
-			"preferred_world_id":                   v.PreferredWorld,
-			"game_notification_preferences":        gamePreferences,
-			"notifications":                        notices,
-			"owned_servers":                        ownedServers,
-			"display_name":                         displayName(v, nickname),
-			"discord_display_name":                 v.DiscordName,
-			"display_name_override":                v.DisplayNameOverride,
-			"frozen":                               frozen,
-			"resume_at":                            resumeAt,
-			"avatar_hash":                          v.AvatarHash,
-			"prior_requests":                       prior,
-			"platform_role":                        servers.Roles[actor],
-			"profile_photo_png_base64":             photoData,
-			"pvid":                                 v.PVID,
-			"app_code":                             app,
+			"social":                        social,
+			"mail":                          letters,
+			"scope":                         "platform-v",
+			"game_data_included":            false,
+			"nickname_confirmed":            nameConfirmed,
+			"nickname_assignment":           assignment,
+			"discord_discriminator":         v.DiscordDiscriminator,
+			"profile_photo_revision":        v.PhotoRevision,
+			"statistics":                    stats,
+			"notification_preferences":      preferences,
+			"preferred_world_id":            v.PreferredWorld,
+			"game_notification_preferences": gamePreferences,
+			"notifications":                 notices,
+			"owned_servers":                 ownedServers,
+			"display_name":                  displayName(v, nickname),
+			"discord_display_name":          v.DiscordName,
+			"display_name_override":         v.DisplayNameOverride,
+			"frozen":                        frozen,
+			"resume_at":                     resumeAt,
+			"avatar_hash":                   v.AvatarHash,
+			"prior_requests":                prior,
+			"platform_role":                 servers.Roles[actor],
+			"profile_photo_png_base64":      photoData,
+			"pvid":                          v.PVID,
+			"app_code":                      app, "game_codes": gameCodes,
 			"nickname":                             nickname,
 			"created_at":                           time.Unix(created, 0).UTC(),
 			"discord_id":                           actor,

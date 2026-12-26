@@ -150,9 +150,27 @@ Set a bounded overall timeout appropriate to gameplay; five seconds is a reasona
 
 These HTTP statuses are **internal**. Do not forward this JSON/HTTP status unchanged to the mobile app. Translate through the game's documented authenticated response format and the transport layer. The project's established account-invalid recovery policy uses `result_code: 3`; callback behavior must still be accepted for the particular game operation. A PV outage should follow a temporary-service-error path rather than falsely declaring the account invalid. Do not manufacture a universally null `ret_data` if that operation's callback expects structured fields.
 
+### Combined validation and equipment promotion
+
+Set `include_world_context: true` on `validate` to include the standalone world-context response under `world_context` in the same transaction. Set `omit_friends: true` when the operation needs no friends. The latter option requires combined validation. Legacy OTP-only consumers can still use both individual endpoints. `world-ready` advertises `validation_version: 2` alongside the authorized world ID.
+
+The only supported missing-OTP request is the stock equipment promotion. After verifying the adapter certificate, copy the 64-character lower-case hex `X-Blustone-Session` into the private request's `session` property. Never read a binding from a client form.
+
+```json
+{
+  "pvid": 42,
+  "operation": "/card_handler/RankUpEquipment",
+  "session": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "include_world_context": true,
+  "omit_friends": true
+}
+```
+
+This example uses a fictional alias. Supply exactly one proof. An explicit empty, null, invalid or duplicated OTP must fail. Never retry a failed OTP as a session request. The client-facing game handler must enforce the exact path, object ownership and upgrade rules. PV relies on the authenticated world to report the operation correctly. It cannot observe a partner's internal execution. Return client code 3 on credential denial. Treat malformed private requests, inactive validator certificates, missing required context and unavailable PV as integration errors. Do not mutate gameplay state on any of those failures.
+
 ## 5. When to validate and cache policy
 
-Validate at game entry and before protected operations that rely on account authorization. Every successful PV account login rotates OTP; freeze/revocation/deletion also invalidates the prior credential. A game that validates only at initial entry can continue trusting a revoked OTP indefinitely.
+Validate at game entry and before protected operations that rely on account authorization. A login rotates the OTP within the [configured exclusivity scope](game-sessions.md). Freeze, credential revocation and account deletion invalidate sessions across every game. A game that validates only at initial entry can continue trusting a revoked OTP indefinitely.
 
 Responses carry `Cache-Control: no-store`. This iteration defines no successful-validation cache/lease or push revocation protocol. Do not reuse an old successful result to authorize later operations, especially during an outage. Retaining a display name/photo for UI presentation is distinct from retaining authorization; refresh that metadata from successful checks. A check establishes credential validity at that instant, not an atomic transaction spanning PV and the game database.
 

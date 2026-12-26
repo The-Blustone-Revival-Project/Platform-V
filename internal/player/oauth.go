@@ -373,17 +373,14 @@ func (s *Service) Complete(ctx context.Context, a Attempt, user DiscordUser) (Id
 			}
 			credential := base64.StdEncoding.EncodeToString(raw)
 			h := sha256.Sum256([]byte(credential))
-			blob, e := s.Store.EncryptEmptyOTP(s.AccountsApp(), v.PVID)
-			if e != nil {
+			// OAuth creates the identity only. Native login issues its first game OTP.
+			if _, e := tx.ExecContext(ctx, "INSERT INTO accounts(pvid,app_code,nickname,created_at,vs_hash,otp_cipher) VALUES(?,?,?,?,?,X'')", v.PVID, s.AccountsApp(), "Player"+strconv.FormatUint(uint64(v.PVID), 10), s.now().Unix(), h[:]); e != nil {
 				return e
 			}
-			if _, e = tx.ExecContext(ctx, "INSERT INTO accounts(pvid,app_code,nickname,created_at,vs_hash,otp_cipher,otp_expires_at) VALUES(?,?,?,?,?,?,0)", v.PVID, s.AccountsApp(), "Player"+strconv.FormatUint(uint64(v.PVID), 10), s.now().Unix(), h[:], blob); e != nil {
+			if e := s.Store.RegisterNicknameTx(ctx, tx, v.PVID, "Player"+strconv.FormatUint(uint64(v.PVID), 10)); e != nil {
 				return e
 			}
-			if e = s.Store.RegisterNicknameTx(ctx, tx, v.PVID, "Player"+strconv.FormatUint(uint64(v.PVID), 10)); e != nil {
-				return e
-			}
-			if _, e = tx.ExecContext(ctx, "INSERT INTO account_coverage VALUES(?,?)", v.PVID, s.now().Unix()); e != nil {
+			if _, e := tx.ExecContext(ctx, "INSERT INTO account_coverage VALUES(?,?)", v.PVID, s.now().Unix()); e != nil {
 				return e
 			}
 			v.StoredToken = credential
@@ -454,7 +451,7 @@ func (s *Service) WebToken(ctx context.Context, id uint32, otp string) (string, 
 		return "", e
 	}
 	e = s.change(ctx, func(st *State, tx *sql.Tx) error {
-		epoch, e := s.Store.VerifyOTPTx(ctx, tx, s.AccountsApp(), id, otp, s.now())
+		epoch, e := s.Store.VerifyOTPTx(ctx, tx, s.requestApp(ctx), id, otp, s.now())
 		if e != nil {
 			return e
 		}

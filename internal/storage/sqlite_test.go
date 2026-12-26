@@ -133,7 +133,7 @@ func TestOTPRotationExpiryAndConfiguredLifetime(t *testing.T) {
 	if err = svc.ValidateOTP(ctx, "_SR", a.Account.PVID, b.OTP); err != nil {
 		t.Fatal("configuration retroactively expired token")
 	}
-	if _, err = s.db.Exec("UPDATE accounts SET otp_expires_at=otp_expires_at+1 WHERE pvid=?", int64(a.Account.PVID)); err != nil {
+	if _, err = s.db.Exec("UPDATE game_sessions SET otp_expires_at=otp_expires_at+1 WHERE pvid=?", int64(a.Account.PVID)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = s.Lookup(ctx, a.Account.PVID); err == nil {
@@ -160,6 +160,9 @@ func TestLegacyStoreMigrationRequiresOTPRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err = s.db.Exec("UPDATE accounts SET otp_cipher=? WHERE pvid=?", blob, int64(a.Account.PVID)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.db.Exec("DROP TABLE game_sessions"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = s.db.Exec("ALTER TABLE accounts DROP COLUMN otp_expires_at"); err != nil {

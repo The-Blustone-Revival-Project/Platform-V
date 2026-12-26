@@ -46,7 +46,7 @@ func (s *Service) Relations(w http.ResponseWriter, r *http.Request) {
 	// The native catalog request omits app_code. Reject explicitly supplied
 	// invalid codes and keep app_code mandatory for all relationship calls.
 	catalog := r.URL.Path == "/v2/purchase/ReqIAPRef"
-	if f.Get("app_ver") == "" || ((!catalog || f.Has("app_code")) && f.Get("app_code") != s.AccountsApp()) {
+	if f.Get("app_ver") == "" || ((!catalog || f.Has("app_code")) && f.Get("app_code") != s.AccountsApp() && !s.Accounts.AllowsApp(f.Get("app_code"))) {
 		respond(2, socialRow{})
 		return
 	}
@@ -61,7 +61,7 @@ func (s *Service) Relations(w http.ResponseWriter, r *http.Request) {
 		respond(2, socialRow{})
 		return
 	}
-	data, err := s.relate(r.Context(), id, otp, strings.TrimPrefix(r.URL.Path, "/relation/"), f)
+	data, err := s.relate(accounts.WithApp(r.Context(), f.Get("app_code")), id, otp, strings.TrimPrefix(r.URL.Path, "/relation/"), f)
 	switch {
 	case err == nil:
 		respond(1, data)
@@ -95,10 +95,10 @@ func (s *Service) relate(ctx context.Context, id uint32, otp, op string, f url.V
 	var world int32
 	if op == "RequestRecommend" {
 		err := s.Store.Transaction(ctx, func(tx *sql.Tx) error {
-			if _, err := s.Store.VerifyOTPTx(ctx, tx, s.AccountsApp(), id, otp, s.now()); err != nil {
+			if _, err := s.Store.VerifyOTPTx(ctx, tx, s.requestApp(ctx), id, otp, s.now()); err != nil {
 				return err
 			}
-			return tx.QueryRow("SELECT otp_server_id FROM accounts WHERE pvid=?", id).Scan(&world)
+			return tx.QueryRow("SELECT world_id FROM game_sessions WHERE pvid=? AND app_code=?", id, s.requestApp(ctx)).Scan(&world)
 		})
 		if err != nil {
 			return nil, err
@@ -113,14 +113,14 @@ func (s *Service) relate(ctx context.Context, id uint32, otp, op string, f url.V
 		cleared = v.Exists && v.Area10
 	}
 	err := s.change(ctx, func(st *State, tx *sql.Tx) error {
-		if _, err := s.Store.VerifyOTPTx(ctx, tx, s.AccountsApp(), id, otp, s.now()); err != nil {
+		if _, err := s.Store.VerifyOTPTx(ctx, tx, s.requestApp(ctx), id, otp, s.now()); err != nil {
 			return err
 		}
 		photos := map[uint32]string{}
 		for _, link := range st.Links {
 			photos[link.PVID] = s.profileURL(link)
 		}
-		m := socialTx{tx, id, s.now().Unix(), s.AccountsApp(), func(n uint32) string {
+		m := socialTx{tx, id, s.now().Unix(), s.requestApp(ctx), func(n uint32) string {
 			if u := photos[n]; u != "" {
 				return u
 			}
@@ -164,7 +164,7 @@ func (m socialTx) profile(id uint32) (socialRow, error) {
  LEFT JOIN social_ids i ON i.low=min(a.pvid,?) AND i.high=max(a.pvid,?)
  LEFT JOIN friendships f ON f.low_pvid=i.low AND f.high_pvid=i.high
  LEFT JOIN social_edges r ON r.kind='request' AND ((r.source_pvid=i.low AND r.target_pvid=i.high) OR (r.source_pvid=i.high AND r.target_pvid=i.low))
- WHERE a.pvid=? AND a.app_code=? AND `+noBlock, m.me, m.me, m.me, m.me, id, m.app, m.me, m.me).Scan(&name, &created, &likes, &liked, &fid, &kind, &received)
+ WHERE a.pvid=? AND EXISTS(SELECT 1 FROM account_games g WHERE g.pvid=a.pvid AND g.app_code=?) AND `+noBlock, m.me, m.me, m.me, m.me, id, m.app, m.me, m.me).Scan(&name, &created, &likes, &liked, &fid, &kind, &received)
 	if err != nil {
 		return nil, err
 	}
@@ -301,7 +301,7 @@ func (m socialTx) run(op string, f url.Values, cleared bool) (any, error) {
 		if count > 100 {
 			return nil, errRelation
 		}
-		targets, err = ids(m.Tx, "SELECT a.pvid FROM accounts a JOIN nickname_claims n ON n.pvid=a.pvid WHERE a.app_code=? AND a.pvid<>? AND "+noBlock+filter+" ORDER BY a.pvid LIMIT ? OFFSET ?", append(args, count, start)...)
+		targets, err = ids(m.Tx, "SELECT a.pvid FROM accounts a JOIN nickname_claims n ON n.pvid=a.pvid WHERE EXISTS(SELECT 1 FROM account_games g WHERE g.pvid=a.pvid AND g.app_code=?) AND a.pvid<>? AND "+noBlock+filter+" ORDER BY a.pvid LIMIT ? OFFSET ?", append(args, count, start)...)
 	case "GetRecommendInfo":
 		var target uint32
 		var n int
@@ -314,7 +314,7 @@ func (m socialTx) run(op string, f url.Values, cleared bool) (any, error) {
 		}
 		var name string
 		err = m.QueryRow(`SELECT a.pvid,a.nickname FROM accounts a JOIN nickname_claims n ON n.pvid=a.pvid
- WHERE a.app_code=? AND a.pvid<>? AND n.name_key=? AND `+noBlock+`
+ WHERE EXISTS(SELECT 1 FROM account_games g WHERE g.pvid=a.pvid AND g.app_code=?) AND a.pvid<>? AND n.name_key=? AND `+noBlock+`
  AND NOT EXISTS(SELECT 1 FROM social_edges WHERE source_pvid=? AND kind='recommendation')
  AND EXISTS(SELECT 1 FROM accounts WHERE pvid=? AND created_at>?)`, m.app, m.me, nicknames.Key(f.Get("target_nickname")), m.me, m.me, m.me, m.me, m.now-14*86400).Scan(&id, &name)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -399,7 +399,7 @@ func (m socialTx) batch(op string, f url.Values) (any, error) {
 				return nil, errRelation
 			}
 			var name string
-			if err := m.QueryRow("SELECT nickname FROM accounts WHERE pvid=? AND app_code=?", id, m.app).Scan(&name); err != nil {
+			if err := m.QueryRow("SELECT a.nickname FROM accounts a JOIN account_games g USING(pvid) WHERE a.pvid=? AND g.app_code=?", id, m.app).Scan(&name); err != nil {
 				return nil, errRelation
 			}
 			if op == "Block" {
@@ -451,9 +451,22 @@ func (m socialTx) batch(op string, f url.Values) (any, error) {
 // The business interface is independent of credential validation. A world
 // sees only accepted friends who also have a visit in that same world.
 func (s *Service) worldContext(ctx context.Context, id uint32, otp string, world int32) (socialRow, error) {
-	result := socialRow{"world_id": world, "pvid": id}
-	// Permission is distinct from a wallet. No paid funds exist in this release.
-	result["platform_manda_allowed"] = false
+	result, e := s.newContext(ctx, id, world)
+	if e != nil {
+		return nil, e
+	}
+	err := s.Store.Transaction(ctx, func(tx *sql.Tx) error {
+		if _, e := s.Store.ValidateGameTx(ctx, tx, s.gameApp(world), id, world, otp, "", s.now()); e != nil {
+			return e
+		}
+		return fillContext(tx, id, world, result, false)
+	})
+	return result, err
+}
+
+// Read directory configuration before acquiring SQLite's single connection.
+func (s *Service) newContext(ctx context.Context, id uint32, world int32) (socialRow, error) {
+	result := socialRow{"world_id": world, "pvid": id, "platform_manda_allowed": false}
 	if s.PlatformMandaEnabled {
 		state, e := s.Servers(ctx)
 		if e != nil {
@@ -461,36 +474,33 @@ func (s *Service) worldContext(ctx context.Context, id uint32, otp string, world
 		}
 		result["platform_manda_allowed"] = state.Servers[world].SupportsPlatformManda
 	}
-	err := s.Store.Transaction(ctx, func(tx *sql.Tx) error {
-		if _, e := s.Store.VerifyOTPTx(ctx, tx, s.AccountsApp(), id, otp, s.now()); e != nil {
+	return result, nil
+}
+func fillContext(tx *sql.Tx, id uint32, world int32, result socialRow, omitFriends bool) error {
+	var vip uint32
+	if e := tx.QueryRow("SELECT coalesce((SELECT vip_exp FROM account_vip WHERE pvid=?),0)", id).Scan(&vip); e != nil {
+		return e
+	}
+	result["vip_exp"] = vip
+	if omitFriends {
+		return nil
+	}
+	rows, e := tx.Query("SELECT f.id,coalesce(v.vip_exp,0) FROM ("+friendsSQL+") f JOIN account_visits a ON a.pvid=f.id AND a.server_id=? LEFT JOIN account_vip v ON v.pvid=f.id ORDER BY f.id", id, id, world)
+	if e != nil {
+		return e
+	}
+	defer rows.Close()
+	peers := map[uint32]uint32{}
+	for rows.Next() {
+		var peer, level uint32
+		if e = rows.Scan(&peer, &level); e != nil {
 			return e
 		}
-		var selected int32
-		var vip uint32
-		if e := tx.QueryRow("SELECT otp_server_id,coalesce(vip_exp,0) FROM accounts a LEFT JOIN account_vip v USING(pvid) WHERE a.pvid=?", id).Scan(&selected, &vip); e != nil {
-			return e
-		}
-		if selected != world {
-			return accounts.ErrCredentials
-		}
-		rows, e := tx.Query("SELECT f.id,coalesce(v.vip_exp,0) FROM ("+friendsSQL+") f JOIN account_visits a ON a.pvid=f.id AND a.server_id=? LEFT JOIN account_vip v ON v.pvid=f.id ORDER BY f.id", id, id, world)
-		if e != nil {
-			return e
-		}
-		defer rows.Close()
-		peers := map[uint32]uint32{}
-		for rows.Next() {
-			var peer, level uint32
-			if e = rows.Scan(&peer, &level); e != nil {
-				return e
-			}
-			peers[peer] = level
-		}
-		result["vip_exp"] = vip
-		result["friend_vip"] = peers
-		return rows.Err()
-	})
-	return result, err
+		peers[peer] = level
+	}
+
+	result["friend_vip"] = peers
+	return rows.Err()
 }
 func socialExport(tx *sql.Tx, id uint32) (socialRow, error) {
 	peers, e := ids(tx, friendsSQL+" ORDER BY id", id, id)

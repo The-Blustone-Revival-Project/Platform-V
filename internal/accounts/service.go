@@ -48,14 +48,19 @@ type Record struct {
 type Repository interface {
 	Insert(context.Context, Record) error
 	Lookup(context.Context, uint32) (Record, error)
-	// RotateOTP atomically replaces the account's one active OTP, conditional
+	// RotateOTP atomically replaces the current game login, conditional
 	// on the supplied login verifier still being current. Last commit wins.
 	RotateOTP(context.Context, Record) error
 	Ping(context.Context) error
 }
 type Service struct {
-	Repo Repository
-	Now  func() time.Time
+	// GameApps maps additional worlds to operator-approved game codes. Unlisted
+	// worlds use DefaultApp. A form field alone cannot opt into another game.
+	DefaultApp        string
+	GameApps          map[int32]string
+	PlatformExclusive bool
+	Repo              Repository
+	Now               func() time.Time
 	// OTPTTL defaults to OTPLifetime when zero. Issued expiries are persisted.
 	OTPTTL time.Duration
 }
@@ -94,6 +99,9 @@ func secret() (string, error) {
 // Register always creates a new identity. Device IDs do not restore an account;
 // transport's explicit RegisterGuest replay guard owns same-context retries.
 func (s Service) Register(ctx context.Context, app string) (Login, error) {
+	if s.DefaultApp != "" && s.WorldApp(SelectedServer(ctx)) != app {
+		return Login{}, ErrCredentials
+	}
 	for attempt := 0; attempt < 16; attempt++ {
 		var raw [4]byte
 		if _, err := rand.Read(raw[:]); err != nil {
@@ -131,8 +139,8 @@ func (s Service) Register(ctx context.Context, app string) (Login, error) {
 
 // Authenticate echoes the submitted vs_token after validation. Rotating it on
 // every login conflicts with the client's comparison against its saved token.
-// Every successful login replaces the account's OTP and invalidates the old
-// one across games/servers. Failed logins leave the active OTP unchanged.
+// A successful login replaces the active credential within its configured
+// exclusivity scope. Failed credential checks leave active sessions intact.
 func (s Service) Authenticate(ctx context.Context, app string, id uint32, token string) (Login, error) {
 	record, err := s.verifiedLogin(ctx, app, id, token)
 	if err != nil {
@@ -148,6 +156,12 @@ func (s Service) Authenticate(ctx context.Context, app string, id uint32, token 
 	}
 	record.OTP, record.OTPExpiresAt = otp, expires
 	record.LoginAt = s.now()
+	if s.DefaultApp != "" && s.WorldApp(SelectedServer(ctx)) != app {
+		return Login{}, ErrCredentials
+	}
+	if s.PlatformExclusive {
+		ctx = context.WithValue(ctx, exclusiveKey{}, true)
+	}
 	if err = s.Repo.RotateOTP(ctx, record); err != nil {
 		return Login{}, err
 	}
@@ -157,7 +171,7 @@ func (s Service) Authenticate(ctx context.Context, app string, id uint32, token 
 // VerifyCredential checks account ownership without issuing or rotating OTP.
 // It is used only for authenticated denial notices, never to authorize gameplay.
 func (s Service) VerifyCredential(ctx context.Context, app string, id uint32, token string) (Account, error) {
-	record, e := s.Repo.Lookup(ctx, id)
+	record, e := s.lookup(ctx, app, id)
 	if e != nil {
 		return Account{}, e
 	}
@@ -171,7 +185,7 @@ func (s Service) VerifyCredential(ctx context.Context, app string, id uint32, to
 // ValidateOTP supplies the account authority's game-credential rule without
 // exposing an extra public HTTP endpoint in this initial two-handler release.
 func (s Service) ValidateOTP(ctx context.Context, app string, id uint32, otp string) error {
-	record, err := s.Repo.Lookup(ctx, id)
+	record, err := s.lookup(ctx, app, id)
 	if errors.Is(err, ErrNotFound) {
 		return ErrCredentials
 	}
@@ -204,7 +218,7 @@ func (s Service) ValidateLogin(ctx context.Context, app string, id uint32, token
 	return err
 }
 func (s Service) verifiedLogin(ctx context.Context, app string, id uint32, token string) (Record, error) {
-	record, err := s.Repo.Lookup(ctx, id)
+	record, err := s.lookup(ctx, app, id)
 	if errors.Is(err, ErrNotFound) {
 		return Record{}, ErrCredentials
 	}

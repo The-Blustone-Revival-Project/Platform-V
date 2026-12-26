@@ -89,6 +89,10 @@ func Open(path string, key []byte) (*SQLite, error) {
 		db.Close()
 		return nil, err
 	}
+	if err = s.ensureGameSessions(); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if err = s.ensureNicknameSchema(); err != nil {
 		db.Close()
 		return nil, err
@@ -170,7 +174,7 @@ func (s *SQLite) Insert(ctx context.Context, record accounts.Record) error {
 	}
 	defer tx.Rollback()
 	if _, err = tx.ExecContext(ctx, "INSERT INTO reserved_pvids VALUES(?)", int64(record.Account.PVID)); err == nil {
-		_, err = tx.ExecContext(ctx, "INSERT INTO accounts(pvid,app_code,nickname,created_at,vs_hash,otp_cipher,otp_expires_at) VALUES(?,?,?,?,?,?,?)", int64(record.Account.PVID), record.Account.AppCode, record.Account.Nickname, record.Account.CreatedAt.Unix(), record.VSHash[:], blob, record.OTPExpiresAt.Unix())
+		_, err = tx.ExecContext(ctx, "INSERT INTO accounts(pvid,app_code,nickname,created_at,vs_hash,otp_cipher,otp_expires_at) VALUES(?,?,?,?,?,?,?)", int64(record.Account.PVID), record.Account.AppCode, record.Account.Nickname, record.Account.CreatedAt.Unix(), record.VSHash[:], []byte{}, 0)
 	}
 	if constraint(err) {
 		return accounts.ErrConflict
@@ -190,6 +194,9 @@ func (s *SQLite) Insert(ctx context.Context, record accounts.Record) error {
 	if err = recordActivity(ctx, tx, record.Account.PVID, record.Account.CreatedAt); err != nil {
 		return err
 	}
+	if err = installSession(ctx, tx, record, blob); err != nil {
+		return err
+	}
 	if err = recordVisit(ctx, tx, record.Account.PVID, record.Account.CreatedAt); err != nil {
 		return err
 	}
@@ -202,7 +209,9 @@ func (s *SQLite) Lookup(ctx context.Context, id uint32) (accounts.Record, error)
 	var frozen bool
 	var resume sql.NullInt64
 	var hash, blob []byte
-	err := s.db.QueryRowContext(ctx, "SELECT pvid,app_code,nickname,created_at,vs_hash,otp_cipher,otp_expires_at,credential_epoch,frozen,resume_at FROM accounts WHERE pvid=?", int64(id)).Scan(&pvid, &record.Account.AppCode, &record.Account.Nickname, &created, &hash, &blob, &expires, &record.Epoch, &frozen, &resume)
+	err := s.db.QueryRowContext(ctx, `SELECT a.pvid,coalesce(nullif(?,''),a.app_code),a.nickname,a.created_at,a.vs_hash,g.otp_cipher,coalesce(g.otp_expires_at,0),a.credential_epoch,a.frozen,a.resume_at
+    FROM accounts a LEFT JOIN game_sessions g ON g.pvid=a.pvid AND g.app_code=coalesce(nullif(?,''),a.app_code)
+    WHERE a.pvid=?`, accounts.SelectedApp(ctx), accounts.SelectedApp(ctx), int64(id)).Scan(&pvid, &record.Account.AppCode, &record.Account.Nickname, &created, &hash, &blob, &expires, &record.Epoch, &frozen, &resume)
 	if errors.Is(err, sql.ErrNoRows) {
 		return record, accounts.ErrNotFound
 	}
@@ -218,6 +227,9 @@ func (s *SQLite) Lookup(ctx context.Context, id uint32) (accounts.Record, error)
 	record.Account.CreatedAt = time.Unix(created, 0).UTC()
 	record.OTPExpiresAt = time.Unix(expires, 0).UTC()
 	copy(record.VSHash[:], hash)
+	if expires == 0 {
+		return record, nil
+	}
 	plain, err := s.open(blob, otpAAD(record))
 	if err != nil {
 		return record, errors.New("account credential integrity failure")
@@ -237,16 +249,19 @@ func (s *SQLite) RotateOTP(ctx context.Context, record accounts.Record) error {
 		return err
 	}
 	defer tx.Rollback()
-	result, err := tx.ExecContext(ctx, "UPDATE accounts SET otp_cipher=?,otp_expires_at=? WHERE pvid=? AND app_code=? AND vs_hash=? AND credential_epoch=?", blob, record.OTPExpiresAt.Unix(), int64(record.Account.PVID), record.Account.AppCode, record.VSHash[:], record.Epoch)
+	// This transaction also writes the session, so a concurrent revocation
+	// cannot commit between checking the verifier and publishing this login.
+	var allowed bool
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM accounts WHERE pvid=? AND vs_hash=? AND credential_epoch=? AND (frozen=0 OR resume_at<=?))`,
+		record.Account.PVID, record.VSHash[:], record.Epoch, record.LoginAt.Unix()).Scan(&allowed)
 	if err != nil {
 		return err
 	}
-	n, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if n != 1 {
+	if !allowed {
 		return accounts.ErrCredentials
+	}
+	if err = installSession(ctx, tx, record, blob); err != nil {
+		return err
 	}
 	at := record.LoginAt
 	if at.IsZero() {

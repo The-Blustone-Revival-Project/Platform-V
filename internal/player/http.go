@@ -2,6 +2,7 @@
 package player
 
 import (
+	"blustone-platformv/internal/accounts"
 	"blustone-platformv/internal/nicknames"
 	"blustone-platformv/internal/observability"
 	"blustone-platformv/internal/pushoptions"
@@ -554,12 +555,12 @@ func (s *Service) TokenHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	id, e := strconv.ParseUint(r.PostForm.Get("pvid"), 10, 32)
-	if e != nil || id == 0 || r.PostForm.Get("app_code") != s.AccountsApp() {
+	if e != nil || id == 0 || (r.PostForm.Get("app_code") != s.AccountsApp() && !s.Accounts.AllowsApp(r.PostForm.Get("app_code"))) {
 		observability.Result(r.Context(), 2005)
 		send(w, 200, map[string]any{"result_code": 2005, "ret_data": map[string]string{"token": ""}})
 		return
 	}
-	t, e := s.WebToken(r.Context(), uint32(id), r.PostForm.Get("otp"))
+	t, e := s.WebToken(accounts.WithApp(r.Context(), r.PostForm.Get("app_code")), uint32(id), r.PostForm.Get("otp"))
 	if e != nil {
 		observability.Result(r.Context(), 2005)
 		send(w, 200, map[string]any{"result_code": 2005, "ret_data": map[string]string{"token": ""}})

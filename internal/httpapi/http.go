@@ -33,9 +33,11 @@ type Server struct {
 	ResourceDownloadURL string            `json:"resource_download_url,omitempty"`
 }
 type Config struct {
-	AppCode           string   `json:"app_code"`
-	DefaultProfileURL string   `json:"-"`
-	Servers           []Server `json:"servers"`
+	TransportIdentities []string         `json:"transport_identities,omitempty"`
+	GameApps            map[int32]string `json:"game_apps,omitempty"`
+	AppCode             string           `json:"app_code"`
+	DefaultProfileURL   string           `json:"-"`
+	Servers             []Server         `json:"servers"`
 	// Deprecated: accepted for config compatibility, ignored in favor of per-account claims.
 	NicknameConfirmed bool `json:"nickname_confirmed"`
 }
@@ -49,6 +51,17 @@ func (c Config) ValidateRegistry() error { return c.validate(true) }
 func (c Config) validate(registry bool) error {
 	if c.AppCode == "" || (!registry && len(c.Servers) == 0) {
 		return errors.New("app code and servers required")
+	}
+	for id, app := range c.GameApps {
+		if id <= 0 || app == "" || len(app) > 64 || strings.TrimSpace(app) != app || strings.ContainsRune(app, 0) {
+			return errors.New("invalid game_apps mapping")
+		}
+	}
+	for _, name := range c.TransportIdentities {
+		u, e := url.Parse(name)
+		if e != nil || u.Scheme != "spiffe" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			return errors.New("invalid transport identity")
+		}
 	}
 	seen := map[int32]bool{}
 	for _, s := range c.Servers {
@@ -195,7 +208,8 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if r.PostForm.Get("app_code") != h.Config.AppCode || r.PostForm.Get("app_ver") == "" || r.PostForm.Get("platform") != "1" {
+	app := r.PostForm.Get("app_code")
+	if (app != h.Config.AppCode && !h.Service.AllowsApp(app)) || r.PostForm.Get("app_ver") == "" || r.PostForm.Get("platform") != "1" {
 		fail(2)
 		return
 	}
@@ -209,7 +223,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			fail(14)
 			return
 		}
-		name, e := h.ConfirmName(r.Context(), h.Config.AppCode, uint32(id), r.PostForm.Get("otp"), r.PostForm.Get("nick_name"), h.Nicknames, time.Now().UTC())
+		name, e := h.ConfirmName(r.Context(), app, uint32(id), r.PostForm.Get("otp"), r.PostForm.Get("nick_name"), h.Nicknames, time.Now().UTC())
 		if e != nil {
 			switch {
 			case errors.Is(e, accounts.ErrCredentials), errors.Is(e, accounts.ErrFrozen):
@@ -251,7 +265,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if route == "/v2/account/Login" && r.PostForm.Get("srv_id") == "0" && h.ColdWorld != nil {
 		// Verify before consulting private preferences or visit history. Authenticate
 		// rechecks credentials after admission and remains the only OTP issuer here.
-		if _, e := h.Service.VerifyCredential(r.Context(), h.Config.AppCode, uint32(pvid), r.PostForm.Get("vs_token")); e != nil {
+		if _, e := h.Service.VerifyCredential(r.Context(), app, uint32(pvid), r.PostForm.Get("vs_token")); e != nil {
 			if errors.Is(e, accounts.ErrNotFound) || errors.Is(e, accounts.ErrCredentials) {
 				fail(3)
 			} else {
@@ -259,7 +273,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			return
 		}
-		chosen, e := h.ColdWorld(r.Context(), uint32(pvid), r.PostForm.Get("lang"))
+		chosen, e := h.ColdWorld(accounts.WithApp(r.Context(), app), uint32(pvid), r.PostForm.Get("lang"))
 		if e != nil {
 			fail(14)
 			return
@@ -269,6 +283,10 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		id = int64(chosen)
+	}
+	if expected := h.Service.WorldApp(int32(id)); expected != "" && expected != app {
+		fail(3)
+		return
 	}
 	server, ok, lookupErr := h.server(r.Context(), int32(id))
 	if lookupErr != nil {
@@ -291,12 +309,16 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail(14)
 		return
 	}
-	ctx := accounts.WithServerSelection(r.Context(), int32(id))
+	ctx, bindErr := loginContext(r, int32(id), h.Config.TransportIdentities)
+	if bindErr != nil {
+		fail(3)
+		return
+	}
 	// A fresh guest starts at zero. Check returning credentials before exposing
 	// an ID to a world and before replacing an existing OTP.
 	var free uint32
 	if route == "/v2/account/Login" && h.Mail != nil && h.Mail.HasSummary(server.ID) {
-		if e := h.Service.ValidateLogin(ctx, h.Config.AppCode, uint32(pvid), r.PostForm.Get("vs_token")); e != nil {
+		if e := h.Service.ValidateLogin(ctx, app, uint32(pvid), r.PostForm.Get("vs_token")); e != nil {
 			if errors.Is(e, accounts.ErrCredentials) || errors.Is(e, accounts.ErrFrozen) {
 				fail(3)
 			} else {
@@ -313,13 +335,13 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	var result accounts.Login
 	if route == "/v2/account/RegisterGuest" {
-		result, err = h.Service.Register(ctx, h.Config.AppCode)
+		result, err = h.Service.Register(ctx, app)
 		if err == nil {
 			observability.AccountCreated(ctx)
 		}
 	} else {
 		token := r.PostForm.Get("vs_token")
-		result, err = h.Service.Authenticate(ctx, h.Config.AppCode, uint32(pvid), token)
+		result, err = h.Service.Authenticate(ctx, app, uint32(pvid), token)
 	}
 	if errors.Is(err, accounts.ErrFrozen) {
 		fail(3)

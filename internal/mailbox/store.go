@@ -151,8 +151,8 @@ func (s *Service) Publish(ctx context.Context, world int32, owner string, p Publ
 	key := fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%d:%s:%d:%s", world, owner, p.PVID, p.Event))))
 	return s.Store.Transaction(ctx, func(tx *sql.Tx) error {
 		var eligible bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM accounts WHERE pvid=? AND app_code=? AND
- (?=0 OR EXISTS(SELECT 1 FROM account_visits WHERE pvid=? AND server_id=?)))`, p.PVID, s.App, world, p.PVID, world).Scan(&eligible); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM accounts WHERE pvid=? AND (?<>0 OR EXISTS(SELECT 1 FROM account_games WHERE pvid=? AND app_code=?)) AND
+ (?=0 OR EXISTS(SELECT 1 FROM account_visits WHERE pvid=? AND server_id=?)))`, p.PVID, world, p.PVID, s.App, world, p.PVID, world).Scan(&eligible); err != nil {
 			return err
 		}
 		if !eligible {

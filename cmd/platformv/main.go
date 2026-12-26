@@ -154,7 +154,7 @@ func main() {
 				os.Exit(1)
 			}
 			server.TLSConfig = backendTLS(pair, roots)
-		} else if os.Getenv("ALLOW_INSECURE_HTTP") != "true" || len(config.TransportIdentities) > 0 {
+		} else {
 			log.Error("configuration_error", "code", "backend_mtls_required")
 			os.Exit(1)
 		}

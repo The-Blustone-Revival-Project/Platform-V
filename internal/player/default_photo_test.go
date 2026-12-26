@@ -2,6 +2,7 @@
 package player
 
 import (
+	"blustone-platformv/internal/accounts"
 	"blustone-platformv/internal/avatar"
 	"blustone-platformv/internal/registry"
 	"bytes"
@@ -24,7 +25,7 @@ import (
 func TestSharedDefaultSurvivesRefreshDeletionAndCleanup(t *testing.T) {
 	s := fixture(t)
 	ctx := context.Background()
-	guest, e := s.Accounts.Register(ctx, "_SR")
+	guest, e := s.Accounts.Register(accounts.WithServerSelection(ctx, 4), "_SR")
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -32,7 +33,7 @@ func TestSharedDefaultSurvivesRefreshDeletionAndCleanup(t *testing.T) {
 	if url, e := s.ProfileURL(ctx, guest.Account.PVID); e != nil || url != shared {
 		t.Fatal(url, e)
 	}
-	validated, e := s.Validate(ctx, guest.Account.PVID, guest.OTP)
+	validated, e := s.ResolvePlayerContext(ctx, guest.Account.PVID, guest.OTP, 4, "", true)
 	if e != nil || validated.ProfileURL != shared {
 		t.Fatal(validated, e)
 	}

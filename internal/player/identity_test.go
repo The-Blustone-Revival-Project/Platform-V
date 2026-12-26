@@ -38,7 +38,7 @@ func TestValidationIncludesDisplayIdentityAndRequiresOwnScope(t *testing.T) {
 	h := configureTestValidator(t, s, true)
 	body, _ := json.Marshal(map[string]any{"pvid": v.PVID, "otp": login.OTP})
 	request := trustedRequest("POST", "unused", string(body), "2001")
-	request.URL.Path = "/internal/accounts/v1/validate"
+	request.URL.Path = "/internal/accounts/v1/resolve-player-context"
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, request)
 	if w.Code != 403 {
@@ -60,7 +60,7 @@ func TestValidationIncludesDisplayIdentityAndRequiresOwnScope(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	result, e := s.Validate(ctx, v.PVID, login.OTP)
+	result, e := s.ResolvePlayerContext(ctx, v.PVID, login.OTP, 4, "", true)
 	if e != nil || result.DisplayName != "Chosen Name" {
 		t.Fatal(result, e)
 	}
@@ -69,7 +69,7 @@ func TestValidationIncludesDisplayIdentityAndRequiresOwnScope(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	result, _ = s.Validate(ctx, v.PVID, login.OTP)
+	result, _ = s.ResolvePlayerContext(ctx, v.PVID, login.OTP, 4, "", true)
 	if result.DisplayName != "Chosen Name" {
 		t.Fatal(result)
 	}
@@ -80,12 +80,12 @@ func TestValidationIncludesDisplayIdentityAndRequiresOwnScope(t *testing.T) {
 	if w.Code != 422 {
 		t.Fatal(w.Body.String())
 	}
-	result, _ = s.Validate(ctx, v.PVID, login.OTP)
+	result, _ = s.ResolvePlayerContext(ctx, v.PVID, login.OTP, 4, "", true)
 	if result.DisplayName != "Chosen Name" {
 		t.Fatal(result)
 	}
 	command(t, s, "1001", "freeze", func(_ *State, tx *sql.Tx) (any, error) { return nil, s.Freeze(ctx, tx, v.PVID, true, nil) })
-	if _, e = s.Validate(ctx, v.PVID, login.OTP); e == nil {
+	if _, e = s.ResolvePlayerContext(ctx, v.PVID, login.OTP, 4, "", true); e == nil {
 		t.Fatal("frozen credential validated")
 	}
 }

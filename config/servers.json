@@ -1,4 +1,5 @@
 {
+  "transport_identities": ["spiffe://blustone.local/adapter-a", "spiffe://blustone.local/adapter-b"],
   "app_code": "_SR",
   "servers": [
     {

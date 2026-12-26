@@ -62,7 +62,7 @@ HTTPS interface; none should be added to the public Transport catalog.
 | GET | `N/players/me/requests/{request_id}/export` | **No** | Migration required: normal export now returns the signed package; Chat still calls the retired signed-export route. |
 | PUT | `N/players/me/photo` | **Yes** | Copies the current Discord avatar after explicit refresh. |
 | PUT | `N/players/{pvid}/freeze` | **Yes** | PV-owner freeze/unfreeze with optional resume time. |
-| POST | `/internal/accounts/v1/validate` | **No** | Used by game services to validate PVID/OTP, not by Chat. |
+| POST | `/internal/accounts/v1/resolve-player-context` | **No** | Game services use this to verify the player and retrieve world data. |
 | GET | `N/players/me/notifications` | **Yes** | Read notification preferences before showing/toggling controls. |
 | PUT | `N/players/me/notifications` | **Yes** | Save account and maintenance preferences while preserving the server list. |
 | GET | `N/players/me/game-notifications` | **Yes** | Read visited worlds, game defaults, overrides and global mute. |

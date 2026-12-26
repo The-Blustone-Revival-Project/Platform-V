@@ -22,10 +22,7 @@ func TestGlobalFriendsWorldContextAndPermanentLike(t *testing.T) {
 		t.Fatal(e)
 	}
 	x, y := a.Account.PVID, b.Account.PVID
-	if _, e = s.validateWorld(ctx, x, a.OTP, 1); !errors.Is(e, accounts.ErrCredentials) {
-		t.Fatal("wrong world", e)
-	}
-	if _, e = s.worldContext(ctx, x, a.OTP, 1); !errors.Is(e, accounts.ErrCredentials) {
+	if _, e = s.ResolvePlayerContext(ctx, x, a.OTP, 1, "", false); !errors.Is(e, accounts.ErrCredentials) {
 		t.Fatal("wrong context", e)
 	}
 	f := url.Values{"target_pvid": {fmt.Sprint(y)}}
@@ -56,11 +53,11 @@ func TestGlobalFriendsWorldContextAndPermanentLike(t *testing.T) {
 	}); e != nil {
 		t.Fatal(e)
 	}
-	c, e := s.worldContext(ctx, x, a.OTP, 4)
-	if e != nil || c["vip_exp"] != uint32(99) {
+	c, e := s.ResolvePlayerContext(ctx, x, a.OTP, 4, "", false)
+	if e != nil || c.WorldContext["vip_exp"] != uint32(99) {
 		t.Fatal(c, e)
 	}
-	if _, ok := c["friend_vip"].(map[uint32]uint32)[y]; !ok {
+	if _, ok := c.WorldContext["friend_vip"].(map[uint32]uint32)[y]; !ok {
 		t.Fatal("missing world friend", c)
 	}
 	if e = s.Store.Transaction(ctx, func(tx *sql.Tx) error {
@@ -73,8 +70,8 @@ func TestGlobalFriendsWorldContextAndPermanentLike(t *testing.T) {
 	if e != nil || v.(socialRow)["cnt"] != int64(1) {
 		t.Fatal("lost likes", v, e)
 	}
-	c, e = s.worldContext(ctx, y, b.OTP, 4)
-	if e != nil || len(c["friend_vip"].(map[uint32]uint32)) != 0 {
+	c, e = s.ResolvePlayerContext(ctx, y, b.OTP, 4, "", false)
+	if e != nil || len(c.WorldContext["friend_vip"].(map[uint32]uint32)) != 0 {
 		t.Fatal(c, e)
 	}
 }

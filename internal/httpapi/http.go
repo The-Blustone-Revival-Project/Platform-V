@@ -33,13 +33,11 @@ type Server struct {
 	ResourceDownloadURL string            `json:"resource_download_url,omitempty"`
 }
 type Config struct {
-	TransportIdentities []string         `json:"transport_identities,omitempty"`
+	TransportIdentities []string         `json:"transport_identities"`
 	GameApps            map[int32]string `json:"game_apps,omitempty"`
 	AppCode             string           `json:"app_code"`
 	DefaultProfileURL   string           `json:"-"`
 	Servers             []Server         `json:"servers"`
-	// Deprecated: accepted for config compatibility, ignored in favor of per-account claims.
-	NicknameConfirmed bool `json:"nickname_confirmed"`
 }
 
 func (c Config) Validate() error { return c.validate(false) }
@@ -56,6 +54,9 @@ func (c Config) validate(registry bool) error {
 		if id <= 0 || app == "" || len(app) > 64 || strings.TrimSpace(app) != app || strings.ContainsRune(app, 0) {
 			return errors.New("invalid game_apps mapping")
 		}
+	}
+	if len(c.TransportIdentities) == 0 {
+		return errors.New("transport_identities required")
 	}
 	for _, name := range c.TransportIdentities {
 		u, e := url.Parse(name)

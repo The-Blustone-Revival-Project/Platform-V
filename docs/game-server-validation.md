@@ -1,9 +1,9 @@
-# Game-server integration: PVID/OTP validation
+# Resolving player identity and world context
 
 This guide is for game-server developers and the PV operator provisioning their access. The implemented authority endpoint is:
 
 ```text
-POST https://accounts:8091/internal/accounts/v1/validate
+POST https://accounts:8091/internal/accounts/v1/resolve-player-context
 ```
 
 `accounts` is the example Docker DNS name; the operator supplies the actual reachable HTTPS origin. This is an internal server-to-server API, separate from the mobile client's encrypted PV transport. Do not add it to the public transport route catalog. The [OpenAPI contract](natara-openapi.json) includes this route.
@@ -110,7 +110,7 @@ For renewal, issue a new leaf/key with the intended URI and trust chain, install
 Send a JSON object with exactly these properties:
 
 ```http
-POST /internal/accounts/v1/validate HTTP/1.1
+POST /internal/accounts/v1/resolve-player-context HTTP/1.1
 Content-Type: application/json
 ```
 
@@ -120,14 +120,21 @@ Content-Type: application/json
 
 `pvid` is a positive uint32 JSON number. `otp` is a nonempty string, at most 255 bytes; preserve the credential exactly. The body limit is 16 KiB. Duplicate/unknown JSON properties, query strings and form-encoded input are rejected. Do not substitute `vs_token`, `PV-AccessToken` or a Discord token. No Discord actor, `If-Match`, idempotency key, PV signature or encryption envelope is needed: mTLS authenticates the game service, and PVID/OTP authenticates the player.
 
-An HTTP 200 response is a direct object, not a legacy `result_code`/`ret_data` envelope:
+HTTP 200 returns the verified identity and current world data together. Check both PVID values and the world ID before using the result.
 
 ```json
 {
   "valid": true,
   "pvid": 123456789,
   "display_name": "Player-selected display name",
-  "profile_url": "https://accounts.example.org/profiles/opaque-version.png"
+  "profile_url": "https://accounts.example.org/profiles/opaque-version.png",
+  "world_context": {
+    "pvid": 123456789,
+    "world_id": 4,
+    "vip_exp": 0,
+    "platform_manda_allowed": false,
+    "friend_vip": {}
+  }
 }
 ```
 
@@ -152,7 +159,7 @@ These HTTP statuses are **internal**. Do not forward this JSON/HTTP status uncha
 
 ### Combined validation and equipment promotion
 
-Set `include_world_context: true` on `validate` to include the standalone world-context response under `world_context` in the same transaction. Set `omit_friends: true` when the operation needs no friends. The latter option requires combined validation. Legacy OTP-only consumers can still use both individual endpoints. `world-ready` advertises `validation_version: 2` alongside the authorized world ID.
+Use `POST /internal/accounts/v1/resolve-player-context` for every protected operation. PV checks the credential and reads the player's data in one transaction. By default, `friend_vip` maps the PVID of each accepted friend who visited this world to their VIP experience. Set `omit_friends: true` to skip that lookup and omit the map. The other fields remain present. Check `world-ready` for the expected world ID and `validation_version: 3` before admitting players.
 
 The only supported missing-OTP request is the stock equipment promotion. After verifying the adapter certificate, copy the 64-character lower-case hex `X-Blustone-Session` into the private request's `session` property. Never read a binding from a client form.
 
@@ -161,7 +168,6 @@ The only supported missing-OTP request is the stock equipment promotion. After v
   "pvid": 42,
   "operation": "/card_handler/RankUpEquipment",
   "session": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-  "include_world_context": true,
   "omit_friends": true
 }
 ```
@@ -179,7 +185,7 @@ Responses carry `Cache-Control: no-store`. This iteration defines no successful-
 `cmd/natara-client` can also call this exact validation route despite its historical name. Build with the project's Go toolchain, use a **game validation certificate**, and write the request JSON to the subprocess's stdin:
 
 ```text
-natara-client -base-url https://accounts:8091   -ca-file /run/secrets/pv-server-ca.pem   -cert-file /run/secrets/game-client-chain.pem   -key-file /run/secrets/game-client-key.pem   -method POST -path /internal/accounts/v1/validate
+natara-client -base-url https://accounts:8091   -ca-file /run/secrets/pv-server-ca.pem   -cert-file /run/secrets/game-client-chain.pem   -key-file /run/secrets/game-client-key.pem   -method POST -path /internal/accounts/v1/resolve-player-context
 ```
 
 Supply no `-actor` or `-revision`. Invoke it with an argument array and stdin from the application; do not place an actual OTP in command arguments or a shell command. A persistent in-process Go HTTP client is preferable for routine gameplay; the helper is useful for other runtimes and integration checks.
@@ -215,10 +221,10 @@ The OTP must name that world. A missing or different selection fails with 401.
 
 | Path under `/internal/accounts/v1/` | Request | Response |
 | --- | --- | --- |
-| `world-ready` | `{}` | `{"world_id":1}` after authorization and database check |
-| `world-context` | `{"pvid":42,"otp":"example"}` | `{"world_id":1,"pvid":42,"vip_exp":0,"friend_vip":{"43":16},"platform_manda_allowed":false}` |
+| `world-ready` | `{}` | `{"world_id":1,"validation_version":3}` after authorization and database check |
+| `resolve-player-context` | `{"pvid":42,"otp":"example"}` | Verified identity and `world_context` in the [combined response](#combined-validation-and-equipment-promotion). |
 
-Call validate first. Reject mismatches and service failures before mutating
+Make a single request per protected action. Reject mismatches and service failures before mutating
 a save. The friend map contains accepted friends with a visit to this world.
 Omit friends with no local save from gameplay results. Keep the global
 relationship. Read VIP from PV. There is no game-authorized VIP write API.
@@ -233,7 +239,7 @@ a storage error. Never create a save during this read.
 PV checks the login credential before the callback and again before rotating
 the OTP. On configured callback failure it returns code 14. The native login
 field `action_benefit_quantity` reflects the selected world's free Manda.
-Fresh guests and legacy worlds without this callback start with a zero display.
+Fresh guests and worlds without this callback start with a zero display.
 Only World applies gameplay spending. Always return the updated local balance.
 Paid `iap_quantity` remains zero. `PLATFORM_MANDA_ENABLED` defaults to false.
 The context flag requires both this switch and the PV owner's world grant.

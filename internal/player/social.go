@@ -448,22 +448,6 @@ func (m socialTx) batch(op string, f url.Values) (any, error) {
 	return socialRow{"friend_id_list": selected}, nil
 }
 
-// The business interface is independent of credential validation. A world
-// sees only accepted friends who also have a visit in that same world.
-func (s *Service) worldContext(ctx context.Context, id uint32, otp string, world int32) (socialRow, error) {
-	result, e := s.newContext(ctx, id, world)
-	if e != nil {
-		return nil, e
-	}
-	err := s.Store.Transaction(ctx, func(tx *sql.Tx) error {
-		if _, e := s.Store.ValidateGameTx(ctx, tx, s.gameApp(world), id, world, otp, "", s.now()); e != nil {
-			return e
-		}
-		return fillContext(tx, id, world, result, false)
-	})
-	return result, err
-}
-
 // Read directory configuration before acquiring SQLite's single connection.
 func (s *Service) newContext(ctx context.Context, id uint32, world int32) (socialRow, error) {
 	result := socialRow{"world_id": world, "pvid": id, "platform_manda_allowed": false}

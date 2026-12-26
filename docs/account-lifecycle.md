@@ -16,7 +16,7 @@ OTP lifetime defaults to 30 days (720 hours), an absolute server-enforced limit 
 
 The SQLite schema migrates automatically to store expiry. Back up existing databases first. Legacy credentials without an issuance/expiry timestamp are treated as expired; a successful account login refreshes them. Their PVID and `vs_token` are preserved. New ciphertext authenticates its expiry so timestamp edits alone cannot extend it.
 
-Game services must validate against the current OTP and expiry during protected operations, not only during initial game login. A game-side cache or independently retained authorization can otherwise outlive rotation. The implemented private `/internal/accounts/v1/validate` endpoint enforces this policy; each game service must integrate that check. Validation returns the current PV display name and photo URL after successful credential verification.
+Game services must validate against the current OTP and expiry during protected operations, not only during initial game login. A game-side cache or independently retained authorization can otherwise outlive rotation. The implemented private `/internal/accounts/v1/resolve-player-context` endpoint enforces this policy; each game service must integrate that check. Validation returns the current PV display name and photo URL after successful credential verification.
 
 ## Remaining management integration
 

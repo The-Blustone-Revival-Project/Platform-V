@@ -27,13 +27,14 @@ func TestNativeConfirmNicknameContract(t *testing.T) {
 	svc := accounts.Service{Repo: s}
 	a, _ := svc.Register(context.Background(), "_SR")
 	b, _ := svc.Register(context.Background(), "_SR")
-	h := Handler{Service: svc, Config: Config{AppCode: "_SR", NicknameConfirmed: true, Servers: []Server{{ID: 1, PublicURL: "https://game.invalid"}}}, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Nicknames: nicknames.New([]string{"bone"}, []string{"Lantern"}), ConfirmName: s.ConfirmNickname, NameConfirmed: s.NicknameConfirmed}
+	h := Handler{Service: svc, Config: Config{AppCode: "_SR", Servers: []Server{{ID: 1, PublicURL: "https://game.invalid"}}}, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Nicknames: nicknames.New([]string{"bone"}, []string{"Lantern"}), ConfirmName: s.ConfirmNickname, NameConfirmed: s.NicknameConfirmed}
 	post := func(id uint32, otp, name string) int {
 		t.Helper()
 		f := url.Values{"app_code": {"_SR"}, "app_ver": {"2.8.0.1"}, "platform": {"1"}, "pvid": {strconv.FormatUint(uint64(id), 10)}, "otp": {otp}, "nick_name": {name}}
 		r := httptest.NewRequest("POST", "/account/ConfirmNickname", strings.NewReader(f.Encode()))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		w := httptest.NewRecorder()
+		authenticateAdapter(&h, r)
 		h.ServeHTTP(w, r)
 		var v struct {
 			Code int `json:"result_code"`
@@ -69,6 +70,7 @@ func TestNativeConfirmNicknameContract(t *testing.T) {
 	r := httptest.NewRequest("POST", "/v2/account/Login", strings.NewReader(loginForm.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
+	authenticateAdapter(&h, r)
 	h.ServeHTTP(w, r)
 	var login struct {
 		Code int `json:"result_code"`

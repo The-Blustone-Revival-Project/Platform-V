@@ -160,7 +160,7 @@ func TestValidatorTLSAndEstablishedConnectionFailClosed(t *testing.T) {
 	defer tr.CloseIdleConnections()
 	client := &http.Client{Transport: tr, Timeout: 5 * time.Second}
 	post := func() (*http.Response, error) {
-		return client.Post(server.URL, "application/json", strings.NewReader(`{}`))
+		return client.Post(server.URL+"/internal/accounts/v1/resolve-player-context", "application/json", strings.NewReader(`{}`))
 	}
 	if response, err := post(); err == nil {
 		response.Body.Close()

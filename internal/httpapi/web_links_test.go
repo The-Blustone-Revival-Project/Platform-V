@@ -32,6 +32,7 @@ func TestLoginWorldLinksResetAndSupportFallback(t *testing.T) {
 		r := httptest.NewRequest("POST", path, strings.NewReader(form.Encode()))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		w := httptest.NewRecorder()
+		authenticateAdapter(&h, r)
 		h.ServeHTTP(w, r)
 		var body map[string]any
 		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || body["result_code"] != float64(1) {

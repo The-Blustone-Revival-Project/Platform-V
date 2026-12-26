@@ -15,9 +15,6 @@ import (
 func loginContext(r *http.Request, world int32, allowed []string) (context.Context, error) {
 	ctx := accounts.WithServerSelection(r.Context(), world)
 	headers := r.Header.Values("X-Blustone-Session")
-	if len(allowed) == 0 && len(headers) == 0 {
-		return ctx, nil
-	}
 	if len(headers) != 1 || len(headers[0]) != 64 || r.TLS == nil || len(r.TLS.VerifiedChains) == 0 || len(r.TLS.PeerCertificates) == 0 {
 		return nil, accounts.ErrCredentials
 	}

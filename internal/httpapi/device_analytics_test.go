@@ -41,6 +41,7 @@ func TestDeviceAnalyticsOnlySuccessfulAccountsAndFailureIsolated(t *testing.T) {
 		r := httptest.NewRequest("POST", path, strings.NewReader(form.Encode()))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		w := httptest.NewRecorder()
+		authenticateAdapter(&h, r)
 		observability.New(log).Wrap("native", h).ServeHTTP(w, r)
 		var data map[string]any
 		if e := json.Unmarshal(w.Body.Bytes(), &data); e != nil {

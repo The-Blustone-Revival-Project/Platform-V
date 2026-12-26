@@ -103,7 +103,12 @@ player_op('get','me/requests/{request_id}/signed-export','Retrieve stored signed
 player_op('put','me/photo','Explicitly refresh the copied Discord photo',obj({'profile_url':{'type':'string','format':'uri','minLength':1,'description':'Public local-copy or shared default image URL; never empty on success.'}},['profile_url']),obj({'avatar_hash':{'type':'string','description':'Fresh global Discord avatar hash, or explicit empty string to copy the default Discord avatar. Existing copy is retained on failure.'}},['avatar_hash']),receipt=False)
 player_op('put','{pvid}/freeze','Freeze or unfreeze account, preserving vs_token',obj({'pvid':pvid,'frozen':boolean,'resume_at':nullable(time)},['pvid','frozen','resume_at']),obj({'frozen':boolean,'resume_at':nullable(time)},['frozen']),admin=True)
 
-paths['/internal/accounts/v1/validate']={'post':{'summary':'Validate PVID/OTP and return player display metadata','description':'Private mTLS identity with validate scope only; manage/catalog scope alone grants no access. No Discord actor header. Do not cache successes across revocation.','security':[{'mutualTLS':[]}],'requestBody':{'required':True,'content':{'application/json':{'schema':obj({'pvid':pvid,'otp':{'type':'string','minLength':1,'maxLength':255}},['pvid','otp'])}}},'responses':{'200':{'description':'Current credential accepted; includes effective display name and PV photo URL.','content':{'application/json':{'schema':obj({'valid':{'const':True},'pvid':pvid,'display_name':string,'profile_url':{'type':'string','format':'uri','minLength':1,'description':'Public local-copy or shared default image URL; never empty on success.'}},['valid','pvid','display_name','profile_url'])}}},'401':{'description':'Wrong, expired, revoked, frozen or deleted credential.','content':{'application/json':{'schema':obj({'valid':{'const':False}},['valid'])}}},'403':{'description':'Certificate lacks validate scope.'},'400':{'description':'Invalid request JSON.'},'503':{'description':'Authority unavailable; fail closed.'}}}}
+world_context=obj({
+ 'pvid':pvid,'world_id':id_schema,'vip_exp':{'type':'integer','minimum':0},
+ 'platform_manda_allowed':boolean,
+ 'friend_vip':{'type':'object','additionalProperties':{'type':'integer','minimum':0},'description':'World-visible friend VIP experience by PVID. Omitted only when omit_friends is true.'}
+},['pvid','world_id','vip_exp','platform_manda_allowed'])
+paths['/internal/accounts/v1/resolve-player-context']={'post':{'summary':'Resolve player identity and world context for one operation','description':'Private mTLS identity with validate scope only; manage/catalog scope alone grants no access. No Discord actor header. Do not cache successes across revocation.','security':[{'mutualTLS':[]}],'requestBody':{'required':True,'content':{'application/json':{'schema':{'oneOf':[obj({'pvid':pvid,'otp':{'type':'string','minLength':1,'maxLength':255},'omit_friends':boolean},['pvid','otp']),obj({'pvid':pvid,'session':{'type':'string','pattern':'^[0-9a-f]{64}$'},'operation':{'const':'/card_handler/RankUpEquipment'},'omit_friends':boolean},['pvid','session','operation'])]}}}},'responses':{'200':{'description':'Current credential accepted; includes effective display name and PV photo URL.','content':{'application/json':{'schema':obj({'valid':{'const':True},'pvid':pvid,'display_name':string,'profile_url':{'type':'string','format':'uri','minLength':1,'description':'Public local-copy or shared default image URL; never empty on success.'},'world_context':world_context},['valid','pvid','display_name','profile_url','world_context'])}}},'401':{'description':'Wrong, expired, revoked, frozen or deleted credential.','content':{'application/json':{'schema':obj({'valid':{'const':False}},['valid'])}}},'403':{'description':'Certificate lacks validate scope.'},'400':{'description':'Invalid request JSON.'},'503':{'description':'Authority unavailable; fail closed.'}}}}
 
 
 # Worker queue uses its own certificate scope, without a Discord actor header.
@@ -715,7 +720,7 @@ paths['/internal/natara/v1/operator-agreement']['get']['parameters']=[]
 paths['/internal/natara/v1/operator-agreement']['get']['description']='Requires manage or catalog certificate scope. No actor or query parameters. Returns 503 operator_agreement_unavailable until configured.'
 
 # Game identity activation requires the current accepting owner, not scope alone.
-validator=paths['/internal/accounts/v1/validate']['post']
+validator=paths['/internal/accounts/v1/resolve-player-context']['post']
 validator['description']='Private mTLS game identity with validate scope and operator-provisioned server/owner binding. Current owner must have accepted the current agreement. Checked at TLS establishment and every request, including keep-alive. No Discord actor header. Do not cache successful validations.'
 validator['responses']['403']['description']='validation_scope_required or validator_inactive: service identity has no current authorization. New inactive connections are refused during TLS; existing connections receive HTTP 403. No player metadata returned.'
 
@@ -740,7 +745,33 @@ schemas['PreferredWorld']=obj({'server_id':nullable(id_schema)},['server_id'])
 player_op('get','me/preferred-world','Read the linked player’s preferred world (null means automatic)',ref('PreferredWorld'))
 player_op('put','me/preferred-world','Choose an available world or send null to restore automatic selection',ref('PreferredWorld'),ref('PreferredWorld'))
 player_op('get','me/game-notifications','Read the linked account game notification preferences',ref('GameNotificationPreferences'))
-player_op('patch','me/game-notifications','Patch the same game preferences edited by the native client',ref('GameNotificationPreferences'),obj({'options':nullable({**arr(ref('GameNotificationOption')),'maxItems':10})},['options']))
+player_op('patch','me/game-notifications','Patch the same game preferences edited by the native client',ref('GameNotificationPreferences'),{'oneOf':[
+ obj({'options':nullable({**arr(ref('GameNotificationOption')),'maxItems':10}),'server_id':id_schema},['options']),
+ obj({'global_do_not_disturb':boolean},['global_do_not_disturb'])
+]})
+
+# The native UI and Chat share player settings. A DM failure also mutes
+# subsequent personal notices, independently of the selected game world.
+prefs=schemas['GameNotificationPreferences']
+prefs['properties'].update({
+ 'global_do_not_disturb':boolean,
+ 'visited_server_ids':arr(id_schema),
+ 'world_overrides':{'type':'object','additionalProperties':arr(ref('GameNotificationOption'))}
+})
+prefs['required']=list(prefs['properties'])
+options_path=paths['/internal/natara/v1/players/me/game-notifications']
+for op in options_path.values():
+ op['description']='Linked player only. Defaults and sparse overrides by visited world. Global mute suppresses all personal notices. See game-notification-preferences.md.'
+paths['/internal/natara/v1/notifications/dm-unavailable']={'post':{
+ 'summary': 'Report Discord DM failure 50007 for an authorized personal notification',
+ 'description': 'Requires notifications mTLS scope. PV derives the linked player from the notice ID and activates global mute. Stale reports return applied=false.',
+ 'security':[{'mutualTLS':[]}],
+ 'requestBody':{'required':True,'content':{'application/json':{'schema':obj({'id':{'type':'string','minLength':43,'maxLength':43}},['id'])}}},
+ 'responses':{
+  '200':{'description':'Report processed','content':{'application/json':{'schema':{'type':'object','properties':{'applied':boolean},'required':['applied']}}}},
+  '400':{'description':'Malformed request'},'403':{'description':'Certificate scope required'},'503':{'description':'Authority unavailable'}
+ }
+}}
 
 doc={'openapi':'3.1.0','info':{'title':'Platform-V Internal Management and Account Validation','version':'1.0.0','description':'Private mTLS control API. Not the legacy PV public API. See natara-api.md for role, retry, health, TLS and bot integration requirements.'},'servers':[{'url':'https://accounts:8091'}],'paths':paths,'components':{'securitySchemes':{'mutualTLS':{'type':'mutualTLS','description':'TLS 1.3 hybrid P-384 + ML-KEM-1024. Exact certificate URI SAN scopes are enforced in addition to chain trust.'}},'schemas':schemas}}
 # Catch dangling local references before writing the contract.

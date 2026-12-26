@@ -2,6 +2,7 @@
 package player
 
 import (
+	"blustone-platformv/internal/accounts"
 	"blustone-platformv/internal/nicknames"
 	"blustone-platformv/internal/registry"
 	"context"
@@ -47,11 +48,11 @@ func TestNataraApprovalCannotBypassReservationOrUniqueness(t *testing.T) {
 	if w := post("2002", "me/nickname", "PUT", strings.ReplaceAll(body, "BoneHunter", "GoogleBad"), "c"); w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	login, e := s.Accounts.Authenticate(context.Background(), "_SR", a.PVID, a.Token)
+	login, e := s.Accounts.Authenticate(accounts.WithServerSelection(context.Background(), 4), "_SR", a.PVID, a.Token)
 	if e != nil {
 		t.Fatal(e)
 	}
-	validated, e := s.Validate(context.Background(), a.PVID, login.OTP)
+	validated, e := s.ResolvePlayerContext(context.Background(), a.PVID, login.OTP, 4, "", true)
 	if e != nil || validated.DisplayName != "BoneHunter" {
 		t.Fatal(validated, e)
 	}

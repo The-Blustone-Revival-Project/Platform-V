@@ -5,6 +5,10 @@ import "testing"
 
 func TestRegistryConfigAllowsEmptyDirectoryWithoutWeakeningStaticConfig(t *testing.T) {
 	c := Config{AppCode: "_SR"}
+	if c.ValidateRegistry() == nil {
+		t.Fatal("missing adapter identity accepted")
+	}
+	c.TransportIdentities = []string{"spiffe://test/adapter"}
 	if c.ValidateRegistry() != nil {
 		t.Fatal("empty registry directory must start in maintenance")
 	}

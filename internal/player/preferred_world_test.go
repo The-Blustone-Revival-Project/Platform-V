@@ -5,6 +5,8 @@ import (
 	"blustone-platformv/internal/httpapi"
 	"blustone-platformv/internal/registry"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -94,6 +96,11 @@ func TestPreferredWorldLogin(t *testing.T) {
 		req := httptest.NewRequest("POST", "/v2/account/Login", strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		w := httptest.NewRecorder()
+		uri, _ := url.Parse("spiffe://test/transport")
+		leaf := &x509.Certificate{URIs: []*url.URL{uri}}
+		native.Config.TransportIdentities = []string{uri.String()}
+		req.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{leaf}, VerifiedChains: [][]*x509.Certificate{{leaf}}}
+		req.Header.Set("X-Blustone-Session", strings.Repeat("ab", 32))
 		native.ServeHTTP(w, req)
 		var result struct {
 			Code int `json:"result_code"`

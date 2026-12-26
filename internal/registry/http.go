@@ -112,9 +112,13 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.Notifications.ServeHTTP(w, r)
 		return
 	}
-	if (r.URL.Path == "/internal/accounts/v1/world-ready" || r.URL.Path == "/internal/accounts/v1/world-context" || r.URL.Path == "/internal/accounts/v1/mail" || r.URL.Path == "/internal/platform/v1/mail" || r.URL.Path == "/internal/accounts/v1/validate" || r.URL.Path == "/internal/accounts/v1/notifications") && h.Validation != nil {
-		h.Validation.ServeHTTP(w, r)
-		return
+	if h.Validation != nil {
+		switch r.URL.Path {
+		case "/internal/accounts/v1/resolve-player-context", "/internal/accounts/v1/world-ready",
+			"/internal/accounts/v1/mail", "/internal/platform/v1/mail", "/internal/accounts/v1/notifications":
+			h.Validation.ServeHTTP(w, r)
+			return
+		}
 	}
 	manage := h.Identities.scope(r.TLS, "manage")
 	catalog := h.Identities.scope(r.TLS, "catalog")

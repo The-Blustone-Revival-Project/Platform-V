@@ -103,7 +103,7 @@ func TestPortraitPairFromLegacySyncThroughSignedExport(t *testing.T) {
 	if err != nil || small != s.ProfileOrigin+"/profiles/"+link.Photo {
 		t.Fatal("unexpected game URL", err)
 	}
-	validation, err := s.Validate(ctx, v.PVID, login.OTP)
+	validation, err := s.ResolvePlayerContext(ctx, v.PVID, login.OTP, 9, "", true)
 	if err != nil || validation.ProfileURL != small {
 		t.Fatal("game validation URL changed", err)
 	}

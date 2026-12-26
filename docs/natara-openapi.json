@@ -3632,9 +3632,9 @@
         }
       }
     },
-    "/internal/accounts/v1/validate": {
+    "/internal/accounts/v1/resolve-player-context": {
       "post": {
-        "summary": "Validate PVID/OTP and return player display metadata",
+        "summary": "Resolve player identity and world context for one operation",
         "description": "Private mTLS game identity with validate scope and operator-provisioned server/owner binding. Current owner must have accepted the current agreement. Checked at TLS establishment and every request, including keep-alive. No Discord actor header. Do not cache successful validations.",
         "security": [
           {
@@ -3646,24 +3646,57 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "pvid": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 4294967295
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "pvid": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 4294967295
+                      },
+                      "otp": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 255
+                      },
+                      "omit_friends": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "pvid",
+                      "otp"
+                    ],
+                    "additionalProperties": false
                   },
-                  "otp": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 255
+                  {
+                    "type": "object",
+                    "properties": {
+                      "pvid": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 4294967295
+                      },
+                      "session": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      },
+                      "operation": {
+                        "const": "/card_handler/RankUpEquipment"
+                      },
+                      "omit_friends": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "pvid",
+                      "session",
+                      "operation"
+                    ],
+                    "additionalProperties": false
                   }
-                },
-                "required": [
-                  "pvid",
-                  "otp"
-                ],
-                "additionalProperties": false
+                ]
               }
             }
           }
@@ -3692,13 +3725,51 @@
                       "format": "uri",
                       "minLength": 1,
                       "description": "Public local-copy or shared default image URL; never empty on success."
+                    },
+                    "world_context": {
+                      "type": "object",
+                      "properties": {
+                        "pvid": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 4294967295
+                        },
+                        "world_id": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 2147483647
+                        },
+                        "vip_exp": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "platform_manda_allowed": {
+                          "type": "boolean"
+                        },
+                        "friend_vip": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "description": "World-visible friend VIP experience by PVID. Omitted only when omit_friends is true."
+                        }
+                      },
+                      "required": [
+                        "pvid",
+                        "world_id",
+                        "vip_exp",
+                        "platform_manda_allowed"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
                     "valid",
                     "pvid",
                     "display_name",
-                    "profile_url"
+                    "profile_url",
+                    "world_context"
                   ],
                   "additionalProperties": false
                 }
@@ -4583,7 +4654,7 @@
     },
     "/internal/natara/v1/players/me/preferred-world": {
       "get": {
-        "summary": "Read the linked player’s preferred world (null means automatic)",
+        "summary": "Read the linked player\u2019s preferred world (null means automatic)",
         "description": "Own linked Discord identity, or own retained requests after deletion. No registry If-Match header. See player-services.md.",
         "security": [
           {
@@ -4922,10 +4993,10 @@
                         "type": "boolean"
                       }
                     },
-                    "additionalProperties": false,
                     "required": [
                       "global_do_not_disturb"
-                    ]
+                    ],
+                    "additionalProperties": false
                   }
                 ]
               }

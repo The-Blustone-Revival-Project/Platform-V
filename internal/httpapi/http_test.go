@@ -29,6 +29,7 @@ func TestRegistrationLoginFormsAndCredentialRedaction(t *testing.T) {
 		r := httptest.NewRequest("POST", path, strings.NewReader(form.Encode()))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		w := httptest.NewRecorder()
+		authenticateAdapter(&h, r)
 		h.ServeHTTP(w, r)
 		var out map[string]any
 		if json.Unmarshal(w.Body.Bytes(), &out) != nil {
@@ -171,6 +172,7 @@ func TestAccountFailureContracts(t *testing.T) {
 			req := httptest.NewRequest("POST", route, strings.NewReader(form.Encode()))
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			w := httptest.NewRecorder()
+			authenticateAdapter(&h, req)
 			h.ServeHTTP(w, req)
 			var out struct {
 				Code int            `json:"result_code"`

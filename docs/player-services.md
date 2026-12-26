@@ -157,7 +157,7 @@ Service/server audit logs are not erased with operational rows: they follow the 
 
 The [nickname API](nicknames.md) and [unique nickname policy](nickname-policy.md) govern the implemented name authority. Accounts use one explicitly selected nickname across native Login, My Info, exports and game credential validation. Discord profile display names may be retained as source metadata but never select or replace that nickname. Legacy display-name overrides are inert metadata; resetting to Discord is rejected. Natara may suggest a Discord name, check availability and assign after its own review. Assignment never calls an LLM from PV.
 
-Game services use **POST `/internal/accounts/v1/validate`** on the private `8091` listener. Provision each trusted game service its own client certificate and give its exact URI SAN the `validate` scope in `NATARA_IDENTITIES_FILE`, for example:
+Game services use **POST `/internal/accounts/v1/resolve-player-context`** on the private `8091` listener. Provision each trusted game service its own client certificate and give its exact URI SAN the `validate` scope in `NATARA_IDENTITIES_FILE`, for example:
 
 ```json
 {

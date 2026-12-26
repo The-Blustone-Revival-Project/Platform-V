@@ -21,6 +21,7 @@ services:
       STORAGE_KEY_FILE: /run/secrets/accounts_key
       SERVERS_FILE: /config/servers.json
       DISCOVERY_FILE: /config/discovery.json
+      GEOLITE_CITY_FILE: ${GEOLITE_CITY_FILE:-}
       OTP_TTL: ${OTP_TTL:-720h}
       LOGIN_EXCLUSIVITY: ${LOGIN_EXCLUSIVITY:-game}
       DEFAULT_PROFILE_URL: ${DEFAULT_PROFILE_URL:-}

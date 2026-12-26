@@ -3,18 +3,22 @@ package httpapi
 
 import (
 	"blustone-platformv/internal/accounts"
+	"blustone-platformv/internal/region"
 	"blustone-platformv/internal/storage"
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRegistrationLoginFormsAndCredentialRedaction(t *testing.T) {
@@ -25,11 +29,25 @@ func TestRegistrationLoginFormsAndCredentialRedaction(t *testing.T) {
 	defer s.Close()
 	var logs bytes.Buffer
 	h := Handler{Service: accounts.Service{Repo: s}, Config: Config{AppCode: "_SR", DefaultProfileURL: "https://accounts.invalid/profiles/default-v1.png", Servers: []Server{{ID: 1, PublicURL: "http://game.invalid", ResourceVersion: 77}}}, Log: slog.New(slog.NewJSONHandler(&logs, nil))}
+	now := time.Date(2027, 1, 2, 0, 0, 0, 0, time.UTC)
+	h.Service.Now = func() time.Time { return now }
+	lookups := 0
+	h.EstimateZone = func(addr netip.Addr) string {
+		if addr.String() != "2001:db8::a" {
+			t.Fatal("unexpected address")
+		}
+		lookups++
+		if lookups == 1 {
+			return "Asia/Tokyo"
+		}
+		return "Europe/Paris"
+	}
 	post := func(path string, form url.Values) map[string]any {
 		r := httptest.NewRequest("POST", path, strings.NewReader(form.Encode()))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		w := httptest.NewRecorder()
 		authenticateAdapter(&h, r)
+		r.Header.Set("X-Blustone-Client-IP", "2001:db8::a")
 		h.ServeHTTP(w, r)
 		var out map[string]any
 		if json.Unmarshal(w.Body.Bytes(), &out) != nil {
@@ -38,6 +56,7 @@ func TestRegistrationLoginFormsAndCredentialRedaction(t *testing.T) {
 		return out
 	}
 	form := url.Values{"app_code": {"_SR"}, "app_ver": {"2.8.0.1"}, "market": {"1"}, "platform": {"1"}, "srv_id": {"1"}, "device_id": {"same-device"}, "extra_data": {"{}"}}
+	form.Set("extra_data", "{\"locale\":\"en_CA\"}")
 	registered := post("/v2/account/RegisterGuest", form)
 	if registered["result_code"] != float64(1) {
 		t.Fatal(registered)
@@ -56,7 +75,20 @@ func TestRegistrationLoginFormsAndCredentialRedaction(t *testing.T) {
 	form.Set("vs_token", vs)
 	form.Set("is_over_write", "\x00")
 	form.Set("res_ver", "123")
+	form.Set("extra_data", "{\"locale\":\"en_US\"}")
 	logged := post("/v2/account/Login", form)
+	if data["country_code"] != "CA" || logged["ret_data"].(map[string]any)["country_code"] != "CA" {
+		t.Fatal("stored flag overwritten")
+	}
+	if err := s.Transaction(t.Context(), func(tx *sql.Tx) error {
+		p, e := region.Load(t.Context(), tx, id, now)
+		if p.Zone != "Asia/Tokyo" || p.Pending != "Europe/Paris" || p.Mode != "automatic" || !p.Started {
+			t.Fatalf("unexpected guest schedule %+v", p)
+		}
+		return e
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if logged["result_code"] != float64(1) || logged["ret_data"].(map[string]any)["otp"] == otp || logged["ret_data"].(map[string]any)["vs_token"] != vs {
 		t.Fatal("login did not rotate OTP while preserving login credential")
 	}
@@ -73,7 +105,10 @@ func TestRegistrationLoginFormsAndCredentialRedaction(t *testing.T) {
 	if post("/v2/account/Login", form)["result_code"] != float64(2) {
 		t.Fatal("duplicate scalar accepted")
 	}
-	for _, secret := range []string{vs, otp, "same-device"} {
+	if lookups != 2 {
+		t.Fatal("failed credentials or duplicate input used IP lookup", lookups)
+	}
+	for _, secret := range []string{vs, otp, "same-device", "2001:db8::a", "en_CA"} {
 		if strings.Contains(logs.String(), secret) {
 			t.Fatal("credential/device leaked to logs")
 		}

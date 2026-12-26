@@ -197,6 +197,7 @@ var routes = strings.Fields(`
 /internal/natara/v1/players/me/requests/{request_id}
 /internal/natara/v1/players/me/requests/{request_id}/export
 /internal/natara/v1/players/me/photo /internal/natara/v1/players/{pvid}/freeze
+/internal/natara/v1/players/me/country /internal/natara/v1/players/me/time-zone
 /internal/natara/v1/players/me/preferred-world /internal/natara/v1/players/me/game-notifications /internal/natara/v1/players/me/notifications
 /internal/services/v1/messages/export
 /internal/natara/v1/service-messages/list /internal/natara/v1/service-messages/resolve

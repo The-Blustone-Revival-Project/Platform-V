@@ -10,6 +10,7 @@ import (
 	"blustone-platformv/internal/nicknames"
 	"blustone-platformv/internal/observability"
 	"blustone-platformv/internal/pushoptions"
+	"blustone-platformv/internal/region"
 	"blustone-platformv/internal/registry"
 	"context"
 	"encoding/json"
@@ -17,6 +18,7 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -79,8 +81,9 @@ func (c Config) validate(registry bool) error {
 }
 
 type Handler struct {
-	Mail        *mailbox.Service
-	GameOptions func(context.Context, uint32, string, []pushoptions.Option, bool) ([]pushoptions.Option, error)
+	EstimateZone func(netip.Addr) string
+	Mail         *mailbox.Service
+	GameOptions  func(context.Context, uint32, string, []pushoptions.Option, bool) ([]pushoptions.Option, error)
 	// PVSupportURL reloads the platform customer_service destination. Missing
 	// configuration falls back to the existing localized PV support page.
 	PVSupportURL func(context.Context) (string, error)
@@ -334,6 +337,15 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		free = summary.Free
 	}
+	// Only loginContext's pinned mTLS identity can supply this private hint.
+	// Resolve lazily inside the login transaction after credential checks.
+	hints := &region.Login{Country: region.Country(r.PostForm.Get("extra_data"))}
+	if values := r.Header.Values("X-Blustone-Client-IP"); h.EstimateZone != nil && len(values) == 1 {
+		if addr, e := netip.ParseAddr(values[0]); e == nil && addr.Zone() == "" && addr.Unmap().IsGlobalUnicast() && !addr.Unmap().IsPrivate() {
+			hints.Estimate = func() string { return h.EstimateZone(addr.Unmap()) }
+		}
+	}
+	ctx = region.WithLogin(ctx, hints)
 	var result accounts.Login
 	if route == "/v2/account/RegisterGuest" {
 		result, err = h.Service.Register(ctx, app)
@@ -388,7 +400,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	data := map[string]any{"pvid": result.Account.PVID, "vs_token": result.VSToken, "otp": result.OTP,
 		"nick_name": result.Account.Nickname, "nickname_confirm": confirmed, "email": "", "profile_url": profile, "profile_status": "",
 		"iap_quantity": 0, "action_benefit_quantity": free, "iap_buy_cnt": []any{}, "begin_utc": result.Account.CreatedAt.Unix(),
-		"new_res_ver": server.ResourceVersion, "country_code": "US", "srv_id": server.ID, "server_url": server.PublicURL,
+		"new_res_ver": server.ResourceVersion, "country_code": hints.Country, "srv_id": server.ID, "server_url": server.PublicURL,
 		"login_day_count": 0, "web_token": "", "iv": "", "sns_list": map[string]string{"7": strconv.FormatUint(uint64(result.Account.PVID), 10)},
 		"url_list": worldLinks}
 	if server.ResourceDownloadURL != "" {

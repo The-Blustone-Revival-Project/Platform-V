@@ -154,9 +154,9 @@ const friendsSQL = `SELECT high_pvid AS id FROM friendships WHERE low_pvid=? UNI
 const noBlock = `NOT EXISTS(SELECT 1 FROM social_edges WHERE kind='block' AND ((source_pvid=? AND target_pvid=a.pvid) OR (target_pvid=? AND source_pvid=a.pvid)))`
 
 func (m socialTx) profile(id uint32) (socialRow, error) {
-	var name, kind string
+	var name, kind, country string
 	var created, fid, likes, liked, received int64
-	err := m.QueryRow(`SELECT a.nickname,a.created_at,coalesce(t.likes,0),
+	err := m.QueryRow(`SELECT a.nickname,a.created_at,coalesce((SELECT country FROM account_region WHERE pvid=a.pvid),''),coalesce(t.likes,0),
  EXISTS(SELECT 1 FROM social_edges WHERE source_pvid=? AND target_pvid=a.pvid AND kind='like'),
  coalesce(i.id,0),CASE WHEN f.low_pvid IS NOT NULL THEN 'friend' WHEN r.source_pvid=? THEN 'request'
  WHEN r.source_pvid IS NOT NULL THEN 'received' ELSE 'candidate' END,coalesce(r.created_at,0)
@@ -164,12 +164,12 @@ func (m socialTx) profile(id uint32) (socialRow, error) {
  LEFT JOIN social_ids i ON i.low=min(a.pvid,?) AND i.high=max(a.pvid,?)
  LEFT JOIN friendships f ON f.low_pvid=i.low AND f.high_pvid=i.high
  LEFT JOIN social_edges r ON r.kind='request' AND ((r.source_pvid=i.low AND r.target_pvid=i.high) OR (r.source_pvid=i.high AND r.target_pvid=i.low))
- WHERE a.pvid=? AND EXISTS(SELECT 1 FROM account_games g WHERE g.pvid=a.pvid AND g.app_code=?) AND `+noBlock, m.me, m.me, m.me, m.me, id, m.app, m.me, m.me).Scan(&name, &created, &likes, &liked, &fid, &kind, &received)
+ WHERE a.pvid=? AND EXISTS(SELECT 1 FROM account_games g WHERE g.pvid=a.pvid AND g.app_code=?) AND `+noBlock, m.me, m.me, m.me, m.me, id, m.app, m.me, m.me).Scan(&name, &created, &country, &likes, &liked, &fid, &kind, &received)
 	if err != nil {
 		return nil, err
 	}
 	return socialRow{"pvid": id, "target_pvid": id, "friend_id": fid, "type": kind, "reg_utc": created, "utc": m.now, "tick": m.now * 1000, "received_dtm": received,
-		"nick_name": name, "nickname": name, "country_code": "", "profile_url": m.photo(id), "profile_status": "", "like_cnt": likes, "is_like": liked}, nil
+		"nick_name": name, "nickname": name, "country_code": country, "profile_url": m.photo(id), "profile_status": "", "like_cnt": likes, "is_like": liked}, nil
 }
 func (m socialTx) run(op string, f url.Values, cleared bool) (any, error) {
 	id := number(f, "target_pvid")

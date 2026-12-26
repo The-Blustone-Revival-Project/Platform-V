@@ -3,6 +3,7 @@ package player
 
 import (
 	"blustone-platformv/internal/accounts"
+	"blustone-platformv/internal/region"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -13,7 +14,7 @@ import (
 func TestGlobalFriendsWorldContextAndPermanentLike(t *testing.T) {
 	s := fixture(t)
 	ctx := accounts.WithServerSelection(t.Context(), 4)
-	a, e := s.Accounts.Register(ctx, "_SR")
+	a, e := s.Accounts.Register(region.WithLogin(ctx, &region.Login{Country: "CA"}), "_SR")
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -61,8 +62,17 @@ func TestGlobalFriendsWorldContextAndPermanentLike(t *testing.T) {
 		t.Fatal("missing world friend", c)
 	}
 	if e = s.Store.Transaction(ctx, func(tx *sql.Tx) error {
-		_, err := tx.Exec("DELETE FROM accounts WHERE pvid=?", x)
-		return err
+		var flag string
+		if err := tx.QueryRow("SELECT country FROM account_region WHERE pvid=?", x).Scan(&flag); err != nil || flag != "CA" {
+			t.Fatal("missing region", err)
+		}
+		if _, err := tx.Exec("DELETE FROM accounts WHERE pvid=?", x); err != nil {
+			return err
+		}
+		if err := tx.QueryRow("SELECT country FROM account_region WHERE pvid=?", x).Scan(&flag); err != sql.ErrNoRows {
+			t.Fatal("regional settings survived erasure", err)
+		}
+		return nil
 	}); e != nil {
 		t.Fatal(e)
 	}

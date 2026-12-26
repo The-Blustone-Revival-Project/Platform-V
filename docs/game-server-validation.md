@@ -244,3 +244,19 @@ Only World applies gameplay spending. Always return the updated local balance.
 Paid `iap_quantity` remains zero. `PLATFORM_MANDA_ENABLED` defaults to false.
 The context flag requires both this switch and the PV owner's world grant.
 Neither grants money. The integrated product catalog is empty.
+
+## Profile flag and Activity Supply
+
+The validated `world_context` includes `country_code` for the public flag
+(empty when unset). The optional `activity_clock` contains
+`offset_seconds` and five `boundaries_utc` Unix seconds for today's local
+08:00, 12:00, 16:00, 20:00 and the next midnight. Use the current
+context for every claim. A clock can expire between validation and a
+write. Refresh expired context instead of granting against a different day.
+
+When absent, use the world's default schedule. Fixture World uses UTC.
+Shift only the native `local_time` gauge by the offset. Keep refresh
+deadlines and server timestamps in UTC. Compare actual server time with
+each half-open interval. Keep claim receipts through clock changes, even
+when a calendar date repeats. The daily sign-in calendar is independent.
+The world receives no IP address, named time zone or choice of mode.

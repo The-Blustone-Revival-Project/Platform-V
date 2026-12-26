@@ -9,6 +9,7 @@ import (
 	"blustone-platformv/internal/nicknames"
 	"blustone-platformv/internal/observability"
 	"blustone-platformv/internal/pushoptions"
+	"blustone-platformv/internal/region"
 	"blustone-platformv/internal/registry"
 	"blustone-platformv/internal/storage"
 	"context"
@@ -98,6 +99,11 @@ func main() {
 		os.Exit(1)
 	}
 	h := httpapi.Handler{Service: accounts.Service{DefaultApp: config.AppCode, GameApps: config.GameApps, PlatformExclusive: scope == "platform", Repo: store, OTPTTL: otpTTL}, Config: config, Log: log}
+	if path := os.Getenv("GEOLITE_CITY_FILE"); mode.api && path != "" {
+		g := region.OpenGeo(path, log)
+		defer g.Close()
+		h.EstimateZone = g.Estimate
+	}
 	var reserved []string
 	if path := os.Getenv("NICKNAME_RESERVED_FILE"); path != "" {
 		raw, e := os.ReadFile(path)

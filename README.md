@@ -87,6 +87,7 @@ existing monitoring stack. Basic JSON/Docker logging works without analytics.
 | `SQLITE_PATH` | `/data/accounts.db` |
 | `STORAGE_KEY_FILE` | Required; file containing exactly 32 raw bytes. |
 | `SERVERS_FILE` | `config/servers.json`; read once at startup. |
+| `GEOLITE_CITY_FILE` | Optional local GeoLite2 City MMDB for automatic Activity Supply times, e.g. `/config/geoip/GeoLite2-City.mmdb`. See [profile flags and local supply times](docs/natara-profile-country.md). |
 | `OTP_TTL` | `720h` (30 days). Positive whole-second Go duration, e.g. `168h` for seven days. Zero, negative, fractional-second and malformed values fail startup. Applies to newly issued OTPs after restart; existing expiries are retained. |
 | `TLS_CERT_FILE` | Required backend server certificate. |
 | `TLS_KEY_FILE` | Matching server private key. |

@@ -5,6 +5,7 @@ package storage
 
 import (
 	"blustone-platformv/internal/accounts"
+	"blustone-platformv/internal/region"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -197,6 +198,9 @@ func (s *SQLite) Insert(ctx context.Context, record accounts.Record) error {
 	if err = installSession(ctx, tx, record, blob); err != nil {
 		return err
 	}
+	if err = region.ApplyLogin(ctx, tx, record.Account.PVID, record.Account.CreatedAt); err != nil {
+		return err
+	}
 	if err = recordVisit(ctx, tx, record.Account.PVID, record.Account.CreatedAt); err != nil {
 		return err
 	}
@@ -268,6 +272,9 @@ func (s *SQLite) RotateOTP(ctx context.Context, record accounts.Record) error {
 		at = time.Now().UTC()
 	}
 	if err = recordActivity(ctx, tx, record.Account.PVID, at); err != nil {
+		return err
+	}
+	if err = region.ApplyLogin(ctx, tx, record.Account.PVID, at); err != nil {
 		return err
 	}
 	if err = recordVisit(ctx, tx, record.Account.PVID, at); err != nil {

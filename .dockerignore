@@ -12,3 +12,4 @@ reports
 .env.*
 
 web/node_modules
+**/*.mmdb

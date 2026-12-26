@@ -5065,6 +5065,318 @@
           }
         }
       }
+    },
+    "/internal/natara/v1/players/me/country": {
+      "parameters": [
+        {
+          "name": "X-Discord-User-ID",
+          "in": "header",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]*$",
+            "description": "Canonical uint64 Discord snowflake; never convert to a JavaScript number."
+          },
+          "description": "Actor asserted by trusted Natara from the authenticated Discord interaction."
+        }
+      ],
+      "get": {
+        "operationId": "getProfileCountry",
+        "summary": "Read the linked profile country and available flags.",
+        "responses": {
+          "200": {
+            "description": "Current state. A null country allows an initial selection.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CountryRead"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or required header missing."
+          },
+          "403": {
+            "description": "Management identity required."
+          },
+          "404": {
+            "description": "not_linked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayerError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable. Retry with the original operation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayerError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "setProfileCountry",
+        "summary": "Confirm the first selection or use the only permitted change.",
+        "description": "Require an explicit confirmation. Resolve the actor first. Reject a changed link or stale prior country. A matching current and desired country preserves the remaining count.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+            },
+            "description": "Stable per-mutation operation ID; preserve exact JSON bytes on retries. Receipts retained seven days."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CountryWrite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Original command receipt. Read again for current state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CountryReceipt"
+                }
+              }
+            },
+            "headers": {
+              "Idempotency-Replayed": {
+                "description": "True on receipt replay.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or required header missing."
+          },
+          "403": {
+            "description": "Management identity required."
+          },
+          "404": {
+            "description": "not_linked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayerError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable. Retry with the original operation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayerError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "country_changed, country_change_used or idempotency_conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayerError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request too large."
+          },
+          "415": {
+            "description": "JSON required."
+          },
+          "422": {
+            "description": "invalid_country",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayerError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/natara/v1/players/me/time-zone": {
+      "parameters": [
+        {
+          "name": "X-Discord-User-ID",
+          "in": "header",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]*$",
+            "description": "Canonical uint64 Discord snowflake; never convert to a JavaScript number."
+          },
+          "description": "Actor asserted by trusted Natara from the authenticated Discord interaction."
+        }
+      ],
+      "get": {
+        "operationId": "getSupplyTimeZone",
+        "summary": "Read the linked player's Activity Supply time zone",
+        "responses": {
+          "200": {
+            "description": "Current state. A null country allows an initial selection.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplyClockReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or required header missing."
+          },
+          "403": {
+            "description": "Management identity required."
+          },
+          "404": {
+            "description": "not_linked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayerError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable. Retry with the original operation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayerError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "putSupplyTimeZone",
+        "summary": "Update the linked player's Activity Supply time zone",
+        "description": "Require confirmation of the linked PVID and current revision. Omit time_zone in automatic mode. Manual changes for existing players take effect at midnight in the active zone.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+            },
+            "description": "Stable per-mutation operation ID; preserve exact JSON bytes on retries. Receipts retained seven days."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupplyClockChoice"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Original command receipt. Read again for current state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplyClockReceipt"
+                }
+              }
+            },
+            "headers": {
+              "Idempotency-Replayed": {
+                "description": "True on receipt replay.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or required header missing."
+          },
+          "403": {
+            "description": "Management identity required."
+          },
+          "404": {
+            "description": "not_linked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayerError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable. Retry with the original operation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayerError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "time_zone_changed or idempotency_conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayerError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request too large."
+          },
+          "415": {
+            "description": "JSON required."
+          },
+          "422": {
+            "description": "invalid_time_zone",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayerError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -6460,6 +6772,543 @@
           "server_id"
         ],
         "additionalProperties": false
+      },
+      "FlagCode": {
+        "type": "string",
+        "description": "Uppercase country or territory with flag art in the 2.8.0.1 client.",
+        "enum": [
+          "AD",
+          "AE",
+          "AF",
+          "AG",
+          "AI",
+          "AL",
+          "AM",
+          "AO",
+          "AR",
+          "AS",
+          "AT",
+          "AU",
+          "AW",
+          "AX",
+          "AZ",
+          "BA",
+          "BB",
+          "BD",
+          "BE",
+          "BF",
+          "BG",
+          "BH",
+          "BI",
+          "BJ",
+          "BL",
+          "BM",
+          "BN",
+          "BO",
+          "BQ",
+          "BR",
+          "BS",
+          "BT",
+          "BW",
+          "BY",
+          "BZ",
+          "CA",
+          "CC",
+          "CD",
+          "CF",
+          "CG",
+          "CH",
+          "CI",
+          "CK",
+          "CL",
+          "CM",
+          "CN",
+          "CO",
+          "CR",
+          "CU",
+          "CV",
+          "CW",
+          "CX",
+          "CY",
+          "CZ",
+          "DE",
+          "DJ",
+          "DK",
+          "DM",
+          "DO",
+          "DZ",
+          "EC",
+          "EE",
+          "EG",
+          "EH",
+          "ER",
+          "ES",
+          "ET",
+          "FI",
+          "FJ",
+          "FK",
+          "FM",
+          "FO",
+          "FR",
+          "GA",
+          "GB",
+          "GD",
+          "GE",
+          "GF",
+          "GG",
+          "GH",
+          "GI",
+          "GL",
+          "GM",
+          "GN",
+          "GP",
+          "GQ",
+          "GR",
+          "GS",
+          "GT",
+          "GU",
+          "GW",
+          "GY",
+          "HK",
+          "HN",
+          "HR",
+          "HT",
+          "HU",
+          "ID",
+          "IE",
+          "IL",
+          "IM",
+          "IN",
+          "IO",
+          "IQ",
+          "IR",
+          "IS",
+          "IT",
+          "JE",
+          "JM",
+          "JO",
+          "JP",
+          "KE",
+          "KG",
+          "KH",
+          "KI",
+          "KM",
+          "KN",
+          "KP",
+          "KR",
+          "KW",
+          "KY",
+          "KZ",
+          "LA",
+          "LB",
+          "LC",
+          "LI",
+          "LK",
+          "LR",
+          "LS",
+          "LT",
+          "LU",
+          "LV",
+          "LY",
+          "MA",
+          "MC",
+          "MD",
+          "ME",
+          "MF",
+          "MG",
+          "MH",
+          "MI",
+          "MK",
+          "MM",
+          "MN",
+          "MO",
+          "MP",
+          "MQ",
+          "MR",
+          "MS",
+          "MT",
+          "MU",
+          "MV",
+          "MW",
+          "MX",
+          "MY",
+          "MZ",
+          "NA",
+          "NC",
+          "NE",
+          "NF",
+          "NG",
+          "NI",
+          "NL",
+          "NO",
+          "NP",
+          "NR",
+          "NU",
+          "NZ",
+          "OM",
+          "PA",
+          "PE",
+          "PF",
+          "PG",
+          "PH",
+          "PK",
+          "PL",
+          "PM",
+          "PN",
+          "PR",
+          "PS",
+          "PT",
+          "PW",
+          "PY",
+          "QA",
+          "RE",
+          "RO",
+          "RS",
+          "RU",
+          "RW",
+          "SA",
+          "SB",
+          "SC",
+          "SD",
+          "SE",
+          "SG",
+          "SH",
+          "SI",
+          "SJ",
+          "SK",
+          "SL",
+          "SM",
+          "SN",
+          "SO",
+          "SR",
+          "SS",
+          "ST",
+          "SV",
+          "SX",
+          "SY",
+          "SZ",
+          "TC",
+          "TD",
+          "TF",
+          "TG",
+          "TH",
+          "TJ",
+          "TK",
+          "TL",
+          "TM",
+          "TN",
+          "TO",
+          "TR",
+          "TT",
+          "TV",
+          "TW",
+          "TZ",
+          "UA",
+          "UG",
+          "UM",
+          "US",
+          "UY",
+          "UZ",
+          "VA",
+          "VC",
+          "VE",
+          "VG",
+          "VI",
+          "VN",
+          "VU",
+          "WF",
+          "WS",
+          "YE",
+          "YT",
+          "ZA",
+          "ZM",
+          "ZW"
+        ]
+      },
+      "CountryRead": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "pvid",
+              "country_code",
+              "changes_remaining",
+              "supported_country_codes"
+            ],
+            "properties": {
+              "pvid": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4294967295
+              },
+              "country_code": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/FlagCode"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "changes_remaining": {
+                "type": "integer",
+                "enum": [
+                  0,
+                  1
+                ]
+              },
+              "supported_country_codes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/FlagCode"
+                },
+                "uniqueItems": true,
+                "minItems": 1
+              }
+            },
+            "additionalProperties": false,
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "country_code": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "changes_remaining": {
+                      "const": 1
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "CountryWrite": {
+        "type": "object",
+        "required": [
+          "confirm_pvid",
+          "expected_country_code",
+          "country_code"
+        ],
+        "properties": {
+          "confirm_pvid": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4294967295
+          },
+          "expected_country_code": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FlagCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "country_code": {
+            "$ref": "#/components/schemas/FlagCode"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CountryReceipt": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "pvid",
+              "country_code",
+              "changes_remaining"
+            ],
+            "properties": {
+              "pvid": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4294967295
+              },
+              "country_code": {
+                "$ref": "#/components/schemas/FlagCode"
+              },
+              "changes_remaining": {
+                "type": "integer",
+                "enum": [
+                  0,
+                  1
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "PlayerError": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "SupplyClockChoice": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "confirm_pvid",
+              "revision",
+              "mode"
+            ],
+            "properties": {
+              "confirm_pvid": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4294967295
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "mode": {
+                "const": "automatic"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "confirm_pvid",
+              "revision",
+              "mode",
+              "time_zone"
+            ],
+            "properties": {
+              "confirm_pvid": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4294967295
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "mode": {
+                "const": "manual"
+              },
+              "time_zone": {
+                "type": "string",
+                "description": "UTC or a supported IANA area/location identifier",
+                "maxLength": 80
+              }
+            }
+          }
+        ]
+      },
+      "SupplyClockReceipt": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "pvid",
+              "country_code",
+              "revision",
+              "mode",
+              "time_zone",
+              "now_utc",
+              "pending_time_zone",
+              "effective_at_utc"
+            ],
+            "properties": {
+              "pvid": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4294967295
+              },
+              "country_code": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/FlagCode"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "mode": {
+                "enum": [
+                  "automatic",
+                  "manual"
+                ]
+              },
+              "time_zone": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "now_utc": {
+                "type": "integer"
+              },
+              "pending_time_zone": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "effective_at_utc": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            }
+          }
+        }
       }
     }
   }

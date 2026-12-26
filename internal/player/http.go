@@ -33,6 +33,12 @@ func failure(w http.ResponseWriter, e error) {
 	case "invalid_notification_preferences", "invalid_request_kind", "confirmation_required", "resume_requires_freeze", "resume_must_be_future", "invalid_avatar", "invalid_avatar_image", "avatar_too_large":
 		status = 422
 		code = "invalid_request"
+	case "country_changed", "country_change_used", "time_zone_changed":
+		status = 409
+		code = e.Error()
+	case "invalid_country", "invalid_time_zone":
+		status = 422
+		code = e.Error()
 	case "world_unavailable":
 		status = 409
 		code = "world_unavailable"
@@ -153,6 +159,10 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	var fn func(*State, *sql.Tx) (any, error)
 	switch {
+	case (path == "me/country" || path == "me/time-zone") && r.Method == "PUT":
+		fn = func(st *State, tx *sql.Tx) (any, error) {
+			return h.Service.regionalSetting(r.Context(), st, tx, actor, path, body)
+		}
 	case path == "me/preferred-world" && r.Method == "PUT":
 		pref, err := parseWorldPreference(body)
 		if err != nil {
@@ -417,6 +427,20 @@ func decode(b []byte, v any) error {
 	return d.Decode(v)
 }
 func (h Handler) get(w http.ResponseWriter, r *http.Request, actor, path string) {
+	if path == "me/country" || path == "me/time-zone" {
+		var out any
+		err := h.Service.change(r.Context(), func(st *State, tx *sql.Tx) error {
+			var e error
+			out, e = h.Service.regionalSetting(r.Context(), st, tx, actor, path, nil)
+			return e
+		})
+		if err != nil {
+			failure(w, err)
+			return
+		}
+		send(w, 200, map[string]any{"data": out})
+		return
+	}
 	if path == "me/preferred-world" {
 		v, e := h.Service.Linked(r.Context(), actor)
 		if e != nil {

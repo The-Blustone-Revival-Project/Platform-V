@@ -9,6 +9,7 @@ import (
 	"blustone-platformv/internal/mailbox"
 	"blustone-platformv/internal/nicknames"
 	"blustone-platformv/internal/pushoptions"
+	"blustone-platformv/internal/region"
 	"blustone-platformv/internal/registry"
 	"blustone-platformv/internal/storage"
 	"bytes"
@@ -458,11 +459,17 @@ func (s *Service) dataRequestIdentity(ctx context.Context, tx *sql.Tx, st *State
 		if err != nil {
 			return r, err
 		}
+		prefs, err := region.Load(ctx, tx, v.PVID, s.now())
+		if err != nil {
+			return r, err
+		}
 		social, err := socialExport(tx, v.PVID)
 		if err != nil {
 			return r, err
 		}
 		payload := map[string]any{
+			"country_code": prefs.Country, "country_change_used": prefs.Changed,
+			"supply_time":                   zoneView(v.PVID, prefs, s.now()),
 			"social":                        social,
 			"mail":                          letters,
 			"scope":                         "platform-v",

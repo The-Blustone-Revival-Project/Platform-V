@@ -12,3 +12,4 @@ coverage.out
 
 # Static web test dependencies and rebuild output (published files are in web/site).
 web/node_modules/
+**/*.mmdb

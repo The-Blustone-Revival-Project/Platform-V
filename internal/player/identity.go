@@ -4,6 +4,7 @@ package player
 import (
 	"blustone-platformv/internal/accounts"
 	"blustone-platformv/internal/mailbox"
+	"blustone-platformv/internal/region"
 	"blustone-platformv/internal/registry"
 	"context"
 	"database/sql"
@@ -58,9 +59,18 @@ func (s *Service) ResolvePlayerContext(ctx context.Context, id uint32, otp strin
 		return result, e
 	}
 	e = s.change(ctx, func(st *State, tx *sql.Tx) error {
-		if _, e := s.Store.ValidateGameTx(ctx, tx, s.gameApp(world), id, world, otp, alias, s.now()); e != nil {
+		now := s.now()
+		if _, e := s.Store.ValidateGameTx(ctx, tx, s.gameApp(world), id, world, otp, alias, now); e != nil {
 			return e
 		}
+		prefs, err := region.Load(ctx, tx, id, now)
+		if err != nil {
+			return err
+		}
+		if clock := prefs.Clock(now); clock != nil {
+			data["activity_clock"] = clock
+		}
+		data["country_code"] = prefs.Country
 		if e := fillContext(tx, id, world, data, omitFriends); e != nil {
 			return e
 		}

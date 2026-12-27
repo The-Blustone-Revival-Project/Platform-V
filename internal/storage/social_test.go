@@ -42,10 +42,11 @@ func TestAccountDeletionCascadesAcrossSocialData(t *testing.T) {
 	}
 	for _, id := range ids {
 		exec("INSERT INTO account_vip VALUES(?,100)", id)
+		exec("INSERT INTO veteran_daily VALUES(?, '2026-12-31')", id)
 		exec("INSERT INTO player_mail(recipient_pvid,sent_at,body_cipher) VALUES(?,1,X'02')", id)
 	}
 	exec("DELETE FROM accounts WHERE pvid=?", b)
-	for table, want := range map[string]int{"friendships": 1, "social_edges": 5, "player_mail": 3, "account_vip": 2, "reserved_pvids": 3} {
+	for table, want := range map[string]int{"friendships": 1, "social_edges": 5, "player_mail": 3, "account_vip": 2, "veteran_daily": 2, "reserved_pvids": 3} {
 		var got int
 		if err := s.db.QueryRow("SELECT count(*) FROM " + table).Scan(&got); err != nil || got != want {
 			t.Errorf("%s got %d want %d: %v", table, got, want, err)

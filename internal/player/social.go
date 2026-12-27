@@ -504,7 +504,8 @@ func socialExport(tx *sql.Tx, id uint32) (socialRow, error) {
 		return nil, e
 	}
 	var vip, likes uint32
-	if e = tx.QueryRow("SELECT coalesce((SELECT vip_exp FROM account_vip WHERE pvid=?),0),coalesce((SELECT likes FROM social_totals WHERE pvid=?),0)", id, id).Scan(&vip, &likes); e != nil {
+	var daily string
+	if e = tx.QueryRow("SELECT coalesce((SELECT vip_exp FROM account_vip WHERE pvid=?),0),coalesce((SELECT likes FROM social_totals WHERE pvid=?),0),coalesce((SELECT utc_day FROM veteran_daily WHERE pvid=?),'')", id, id, id).Scan(&vip, &likes, &daily); e != nil {
 		return nil, e
 	}
 	rows, e := tx.Query("SELECT kind,target_pvid,created_at FROM social_edges WHERE source_pvid=? ORDER BY kind,target_pvid", id)
@@ -522,5 +523,9 @@ func socialExport(tx *sql.Tx, id uint32) (socialRow, error) {
 		}
 		edges = append(edges, socialRow{"kind": k, "target_pvid": peer, "created_at": created})
 	}
-	return socialRow{"friends": peers, "outgoing": edges, "like_count": likes, "vip_exp": vip}, rows.Err()
+	out := socialRow{"friends": peers, "outgoing": edges, "like_count": likes, "vip_exp": vip}
+	if daily != "" {
+		out["last_veteran_sign_in_utc"] = daily
+	}
+	return out, rows.Err()
 }

@@ -204,6 +204,14 @@ func (h Validator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(403)
 		return
 	}
+	if r.URL.Path == "/internal/accounts/v1/daily-veteran" {
+		if e != nil {
+			w.WriteHeader(400)
+			return
+		}
+		h.dailyVeteran(w, r, body)
+		return
+	}
 	if r.URL.Path != "/internal/accounts/v1/resolve-player-context" {
 		http.NotFound(w, r)
 		return
@@ -222,13 +230,7 @@ func (h Validator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		send(w, 400, map[string]string{"error": "invalid_request"})
 		return
 	}
-	var world int32
-	for _, uri := range r.TLS.PeerCertificates[0].URIs {
-		if b, ok := h.Bindings[uri.String()]; ok && len(h.Identities[uri.String()]) != 0 {
-			world = b.ServerID
-			break
-		}
-	}
+	world := h.boundWorld(r)
 	if world <= 0 {
 		w.WriteHeader(403)
 		return
@@ -243,4 +245,15 @@ func (h Validator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	send(w, 200, result)
+}
+
+func (h Validator) boundWorld(r *http.Request) int32 {
+	var world int32
+	for _, uri := range r.TLS.PeerCertificates[0].URIs {
+		if b, ok := h.Bindings[uri.String()]; ok && len(h.Identities[uri.String()]) != 0 {
+			world = b.ServerID
+			break
+		}
+	}
+	return world
 }

@@ -114,7 +114,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if h.Validation != nil {
 		switch r.URL.Path {
-		case "/internal/accounts/v1/resolve-player-context", "/internal/accounts/v1/world-ready",
+		case "/internal/accounts/v1/resolve-player-context", "/internal/accounts/v1/world-ready", "/internal/accounts/v1/daily-veteran",
 			"/internal/accounts/v1/mail", "/internal/platform/v1/mail", "/internal/accounts/v1/notifications":
 			h.Validation.ServeHTTP(w, r)
 			return

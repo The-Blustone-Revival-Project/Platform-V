@@ -72,7 +72,21 @@ func TestLoginBoundEquipmentProof(t *testing.T) {
 	if out["valid"] != true || data["world_id"] != float64(4) || data["vip_exp"] == nil || data["friend_vip"] != nil {
 		t.Fatal("wrong context")
 	}
+	daily := fmt.Sprintf(`"otp":%q,"utc_day":%q`, a.OTP, s.now().Format("2006-01-02"))
+	request(400, "daily-veteran", proof)
+	request(400, "daily-veteran", daily+`,"amount":1000`)
+	request(401, "daily-veteran", strings.Replace(daily, a.OTP, "invalid", 1))
+	request(409, "daily-veteran", fmt.Sprintf(`"otp":%q,"utc_day":"1970-01-01"`, a.OTP))
+	for _, prev := range []float64{0, 20} {
+		receipt := request(200, "daily-veteran", daily)
+		if receipt["cur"] != float64(20) || receipt["prev"] != prev {
+			t.Fatal("incorrect daily credit", receipt)
+		}
+	}
 	full := request(200, "resolve-player-context", fmt.Sprintf(`"otp":%q`, a.OTP))
+	if full["world_context"].(map[string]any)["vip_exp"] != float64(20) {
+		t.Fatal("XP missing from context")
+	}
 	if full["world_context"].(map[string]any)["friend_vip"] == nil {
 		t.Fatal("missing friend context")
 	}
@@ -158,4 +172,57 @@ func TestConcurrentTitlesAndPlatformExclusivity(t *testing.T) {
 			t.Fatal("account revocation missed a title")
 		}
 	}
+}
+
+func TestVeteranDailyAccountWide(t *testing.T) {
+	s := fixture(t)
+	ctx := familyContext(t.Context(), 4)
+	a, err := s.Accounts.Register(ctx, "_SR")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := a.Account.PVID
+	claim := func(day string) (veteranReceipt, error) {
+		var v veteranReceipt
+		err := s.Store.Transaction(ctx, func(tx *sql.Tx) error {
+			var e error
+			v, e = creditDailyVeteran(tx, id, day)
+			return e
+		})
+		return v, err
+	}
+	// Two independent writers share one account key, without a world or save ID.
+	results := make(chan veteranReceipt, 2)
+	for range 2 {
+		go func() {
+			v, e := claim("2026-12-31")
+			if e != nil {
+				t.Error(e)
+			}
+			results <- v
+		}()
+	}
+	first, second := <-results, <-results
+	if first.Current != 20 || second.Current != 20 || first.Previous+second.Previous != 20 {
+		t.Fatal(first, second)
+	}
+	if v, e := claim("2027-01-01"); e != nil || v != (veteranReceipt{20, 40}) {
+		t.Fatal(v, e)
+	}
+	if v, e := claim("2026-12-31"); e != nil || v != (veteranReceipt{40, 40}) {
+		t.Fatal(v, e)
+	}
+	if err := s.Store.Transaction(ctx, func(tx *sql.Tx) error {
+		data, e := socialExport(tx, id)
+		if e != nil {
+			return e
+		}
+		if data["vip_exp"] != uint32(40) || data["last_veteran_sign_in_utc"] != "2027-01-01" {
+			t.Error("missing Veteran data in export")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
 }

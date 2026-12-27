@@ -68,6 +68,9 @@ func playerRuntime(log *slog.Logger, store *storage.SQLite, account accounts.Ser
 		return nil, nil, bad
 	}
 	service := &player.Service{Store: store, Accounts: account, Registry: reg, PublicURL: origin, LoginURL: loginOrigin, SupportContact: contact, PhotoDir: dir, AppCode: app, Retention: retention}
+	if err := service.ConfigureVisitorWeights(os.Getenv("VILLAGE_VISITOR_WEIGHTS")); err != nil {
+		return nil, nil, err
+	}
 	if path := os.Getenv("SERVICE_MESSAGES_CONFIG_FILE"); path != "" {
 		raw, err := os.ReadFile(path)
 		if err != nil {
@@ -130,6 +133,9 @@ func playerRuntime(log *slog.Logger, store *storage.SQLite, account accounts.Ser
 			return nil, nil, bad
 		}
 		*target = value
+	}
+	if err := service.ConfigureRecords(os.Getenv("PLAYER_STATISTICS_WORLDS"), os.Getenv("PLAYER_RESET_HONOR_WORLD")); err != nil {
+		return nil, nil, err
 	}
 	reg.OwnerAvailable = service.OwnerAvailable
 	// Workers use the same lifecycle service without browser or issuer credentials.
@@ -212,6 +218,15 @@ func playerRuntime(log *slog.Logger, store *storage.SQLite, account accounts.Ser
 	h.ServiceMessages = player.ServiceMessageHandler{Service: service, Log: log}
 	h.ServiceMessageAdmin = player.ServiceMessageAdminHandler{Service: service, Identities: identities}
 	management.Handler = h
+	if chat, err := service.ConfigureChat(os.Getenv); err != nil {
+		return nil, nil, err
+	} else if chat != nil {
+		mux := http.NewServeMux()
+		mux.Handle("/internal/accounts/v1/resolve-chat-context", chat)
+		mux.Handle("/internal/accounts/v1/chat-statistics", chat)
+		mux.Handle("/", h)
+		management.Handler = mux
+	}
 	public := &http.Server{Addr: env("PUBLIC_LISTEN_ADDR", ":8092"), Handler: player.Public{Log: log, Service: service, Discord: player.DiscordClient{ID: os.Getenv("DISCORD_CLIENT_ID"), Secret: strings.TrimSpace(string(secret)), Redirect: redirect, Client: client}, PhotoClient: client}, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
 	return service, public, nil
 }

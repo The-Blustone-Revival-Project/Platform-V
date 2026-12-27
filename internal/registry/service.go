@@ -15,6 +15,7 @@ import (
 // the native client catalog. Record IDs remain stable when disabled or erased;
 // display order, language preference and recommendation are independent policy.
 type Service struct {
+	ApprovedChat   map[int32]ChatURLs
 	AuditRetention time.Duration
 	Repo           Repository
 	Probes         *ProbePolicy
@@ -78,6 +79,11 @@ func resetHealth(h Health) Health {
 
 func (s *Service) Create(ctx context.Context, c Command, f Fields) (Reply, error) {
 	return s.Repo.Change(ctx, c, func(st *State) (any, error) {
+		if len(f.ChatURLs) > 0 {
+			if err := pv(st, c.Actor); err != nil {
+				return nil, err
+			}
+		}
 		if err := f.validate(s.Probes); err != nil {
 			return nil, err
 		}
@@ -99,6 +105,21 @@ func (s *Service) Update(ctx context.Context, c Command, id int32, p Patch) (Rep
 		v, e := owned(st, c.Actor, id)
 		if e != nil {
 			return nil, e
+		}
+		if len(p.ChatURLs) > 0 {
+			if st.Roles[c.Actor] != PVOwner {
+				approved := s.ApprovedChat[id]
+				for key, value := range p.ChatURLs {
+					if approved[key] == "" || value != nil && *value != approved[key] {
+						return nil, fail(403, "chat_destination_unapproved", "PV must approve the endpoint for this world and channel")
+					}
+				}
+			}
+			for key := range p.ChatURLs {
+				if !slices.Contains(ChatKeys(), key) {
+					return nil, fail(422, "invalid_chat_url", "Unknown chat key")
+				}
+			}
 		}
 		oldURL := v.HealthCheckURL
 		for key := range p.WebLinks {
@@ -315,8 +336,9 @@ func (s *Service) GrantNew(ctx context.Context, c Command, id int32, grant NewGr
 }
 
 type CatalogRow struct {
-	ID    int32 `json:"srv_id"`
-	State int   `json:"state"`
+	SupportsReset bool  `json:"supports_reset,omitempty"`
+	ID            int32 `json:"srv_id"`
+	State         int   `json:"state"`
 }
 type CatalogName struct {
 	ID          int32  `json:"srv_id"`
@@ -377,7 +399,7 @@ func project(st State, lang string, now time.Time) (Catalog, error) {
 				continue
 			}
 			seen[id] = true
-			result.Rows = append(result.Rows, CatalogRow{id, agreementClientState(st, v, now)})
+			result.Rows = append(result.Rows, CatalogRow{v.SupportsReset, id, agreementClientState(st, v, now)})
 			// Localize to the requesting client. If unavailable, provide a name in
 			// its language slot using this world's first declared localization.
 			nameLang := lang

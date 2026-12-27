@@ -73,7 +73,7 @@ func (p *privacyClient) call(ctx context.Context, path, key string, body any) (v
 	if res.StatusCode != 200 {
 		return v, fmt.Errorf("queue status %d", res.StatusCode)
 	}
-	err = json.NewDecoder(io.LimitReader(res.Body, 8192)).Decode(&v)
+	err = json.NewDecoder(io.LimitReader(res.Body, 72<<10)).Decode(&v)
 	if err == nil && !queueID.MatchString(v.ID) {
 		err = errors.New("invalid queue receipt")
 	}
@@ -130,7 +130,7 @@ func (s *Service) privacyTick(ctx context.Context) error {
 		}
 		err = errors.Join(err, e)
 	}
-	err = errors.Join(err, s.consumePrivacy(ctx, "delete", s.Privacy.deletion), s.consumePrivacy(ctx, "export", s.Privacy.export))
+	err = errors.Join(err, s.revokeChat(ctx), s.consumePrivacy(ctx, "delete", s.Privacy.deletion), s.consumePrivacy(ctx, "export", s.Privacy.export))
 	err = errors.Join(err, s.collectExports(ctx))
 	for _, m := range events[:min(len(events), 12)] {
 		err = errors.Join(err, s.relayErasure(ctx, m))
@@ -182,6 +182,9 @@ func (s *Service) relayErasure(ctx context.Context, m serviceMessage) error {
 		payload["created_at"] = m.Created.UTC().Format(time.RFC3339Nano)
 	} else {
 		name = "account-delete-world-" + strconv.Itoa(int(m.ServerID))
+		if m.Kind == gameChatErasure {
+			name = "account-delete-game-chat"
+		}
 		payload["pvid"] = m.Subject
 	}
 	client := s.Privacy.deletion

@@ -285,3 +285,44 @@ func TestAtomicIDReservationAndConcurrentGuestCreation(t *testing.T) {
 		t.Fatal("deleted identity reused")
 	}
 }
+
+func TestSyntheticRosterMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "accounts.db")
+	key := bytes.Repeat([]byte{7}, 32)
+	s, err := Open(path, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Recreate the previous schema, including two frozen accounts.
+	_, err = s.db.Exec(`DROP VIEW player_directory;
+ ALTER TABLE accounts DROP COLUMN account_kind;
+ ALTER TABLE accounts DROP COLUMN operator_note;
+ INSERT INTO reserved_pvids VALUES(1),(2);
+ INSERT INTO accounts(pvid,app_code,nickname,created_at,vs_hash,otp_cipher,frozen)
+ VALUES(1,'_SR','[NPC]Human',1,randomblob(32),X'',1),(2,'_SR','Bot',1,randomblob(32),X'',1);
+ INSERT INTO nickname_claims(pvid,name_key,confirmed_at,source)
+ VALUES(1,'human',1,'player'),(2,'bot',1,'fixture-world-npc-v1')`)
+	s.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 2 {
+		s, err = Open(path, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var visible, synthetic int
+		if err = s.db.QueryRow(`SELECT (SELECT count(*) FROM player_directory WHERE pvid=1 AND (SELECT operator_note FROM accounts WHERE pvid=1)=''),
+ (SELECT count(*) FROM accounts WHERE pvid=2 AND account_kind='synthetic' AND frozen=1)`).Scan(&visible, &synthetic); err != nil || visible != 1 || synthetic != 1 {
+			t.Fatal(visible, synthetic, err)
+		}
+		var note string
+		if err = s.db.QueryRow("SELECT operator_note FROM accounts WHERE pvid=2").Scan(&note); err != nil || note != []string{"This NPC was made for the fixture server.", "Edited"}[i] {
+			t.Fatal(note, err)
+		}
+		if _, err = s.db.Exec("UPDATE accounts SET operator_note='Edited' WHERE pvid=2; UPDATE nickname_claims SET source='player'"); err != nil {
+			t.Fatal(err)
+		}
+		s.Close()
+	}
+}

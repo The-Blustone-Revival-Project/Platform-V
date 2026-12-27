@@ -49,7 +49,7 @@ func (s *Service) gameApp(world int32) string {
 
 // ResolvePlayerContext verifies one credential and reads the player and
 // world data in one transaction. The caller supplies its authorized world.
-func (s *Service) ResolvePlayerContext(ctx context.Context, id uint32, otp string, world int32, alias string, omitFriends bool) (PlayerContext, error) {
+func (s *Service) ResolvePlayerContext(ctx context.Context, id uint32, otp string, world int32, alias string, omitFriends bool, profiles ...uint32) (PlayerContext, error) {
 	var result PlayerContext
 	if world <= 0 {
 		return result, accounts.ErrCredentials
@@ -73,6 +73,11 @@ func (s *Service) ResolvePlayerContext(ctx context.Context, id uint32, otp strin
 		data["country_code"] = prefs.Country
 		if e := fillContext(tx, id, world, data, omitFriends); e != nil {
 			return e
+		}
+		if len(profiles) > 0 {
+			if err := visibleProfiles(tx, id, world, s.gameApp(world), now.Unix(), profiles, data); err != nil {
+				return err
+			}
 		}
 		var nickname string
 		if e := tx.QueryRowContext(ctx, "SELECT nickname FROM accounts WHERE pvid=?", id).Scan(&nickname); e != nil {
@@ -208,10 +213,11 @@ func (h Validator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		OTP         json.RawMessage `json:"otp"`
 		Alias       string          `json:"session,omitempty"`
 		Operation   string          `json:"operation,omitempty"`
+		Profiles    []uint32        `json:"profile_ids,omitempty"`
 		OmitFriends bool            `json:"omit_friends,omitempty"`
 	}
 	var otp string
-	if e != nil || !registry.ValidJSON(body) || decode(body, &request) != nil || request.PVID == 0 ||
+	if e != nil || !registry.ValidJSON(body) || decode(body, &request) != nil || request.PVID == 0 || len(request.Profiles) > 50 ||
 		!validProof(request.OTP, &otp, request.Alias, request.Operation) {
 		send(w, 400, map[string]string{"error": "invalid_request"})
 		return
@@ -227,7 +233,7 @@ func (h Validator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(403)
 		return
 	}
-	result, e := h.Service.ResolvePlayerContext(r.Context(), request.PVID, otp, world, request.Alias, request.OmitFriends)
+	result, e := h.Service.ResolvePlayerContext(r.Context(), request.PVID, otp, world, request.Alias, request.OmitFriends, request.Profiles...)
 	if errors.Is(e, accounts.ErrCredentials) || errors.Is(e, accounts.ErrFrozen) {
 		send(w, 401, map[string]bool{"valid": false})
 		return

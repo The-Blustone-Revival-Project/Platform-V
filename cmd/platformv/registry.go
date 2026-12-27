@@ -105,6 +105,18 @@ func registryRuntime(log *slog.Logger, api bool) (*registry.Service, *http.Serve
 		return nil, nil, nil, e
 	}
 	service := &registry.Service{Repo: store, Probes: policy, AuditRetention: retention}
+	if raw := os.Getenv("APPROVED_CHAT_URLS"); raw != "" {
+		if json.Unmarshal([]byte(raw), &service.ApprovedChat) != nil {
+			store.Close()
+			return nil, nil, nil, bad
+		}
+		for world, urls := range service.ApprovedChat {
+			if world <= 0 || urls.Validate() != nil {
+				store.Close()
+				return nil, nil, nil, bad
+			}
+		}
+	}
 	if !api {
 		return service, nil, func() { _ = store.Close() }, nil
 	}

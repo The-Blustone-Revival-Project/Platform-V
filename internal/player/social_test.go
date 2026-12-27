@@ -4,6 +4,7 @@ package player
 import (
 	"blustone-platformv/internal/accounts"
 	"blustone-platformv/internal/region"
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -83,5 +84,49 @@ func TestGlobalFriendsWorldContextAndPermanentLike(t *testing.T) {
 	c, e = s.ResolvePlayerContext(ctx, y, b.OTP, 4, "", false)
 	if e != nil || len(c.WorldContext["friend_vip"].(map[uint32]uint32)) != 0 {
 		t.Fatal(c, e)
+	}
+}
+
+func TestPlayerDirectoryWithSyntheticAccount(t *testing.T) {
+	s := fixture(t)
+	s.CheckVisitors = func(_ context.Context, _ int32, ids []uint32) ([]uint32, error) { return ids, nil }
+	ctx := accounts.WithServerSelection(t.Context(), 4)
+	viewer, err := s.Accounts.Register(ctx, "_SR")
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer, err := s.Accounts.Register(ctx, "_SR")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bot, err := s.Accounts.Register(ctx, "_SR")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Store.Transaction(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.Exec("UPDATE accounts SET account_kind='synthetic' WHERE pvid=?", bot.Account.PVID); err != nil {
+			return err
+		}
+		for id, key := range map[uint32]string{peer.Account.PVID: "rangerhuman", bot.Account.PVID: "rangerbot"} {
+			if _, err := tx.Exec("UPDATE nickname_claims SET name_key=? WHERE pvid=?", key, id); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for op, form := range map[string]url.Values{
+		"FriendSearch":           {"end": {"100"}, "target_nick_name": {"Ranger"}},
+		"GetSuggestedFriendList": {"length": {"100"}},
+	} {
+		result, err := s.relate(ctx, viewer.Account.PVID, viewer.OTP, op, form)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows := result.(socialRow)["list"].([]socialRow)
+		if len(rows) != 1 || rows[0]["pvid"] != peer.Account.PVID {
+			t.Fatalf("wrong player directory for %s", op)
+		}
 	}
 }

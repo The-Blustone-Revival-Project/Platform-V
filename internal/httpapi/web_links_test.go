@@ -25,6 +25,7 @@ func TestLoginWorldLinksResetAndSupportFallback(t *testing.T) {
 	}
 	defer store.Close()
 	h := Handler{Service: accounts.Service{Repo: store}, WebOrigin: "https://pv.example", Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Config: Config{AppCode: "_SR", Servers: []Server{{ID: 1, PublicURL: "http://world-one.example", WebLinks: registry.WebLinks{"notice": "https://one.example/{locale}/news", "customer_service": "https://one.example/help"}}, {ID: 2, PublicURL: "http://world-two.example"}}}}
+	h.Config.Servers[0].ChatURLs = registry.ChatURLs{"new_chat": "ws://one.example/social", "guild_chat": "ws://one.example/guild", "chat_whole": "ws://one.example/whole"}
 	h.PVSupportURL = func(context.Context) (string, error) { return "https://pv.example/contact?language={locale}", nil }
 	form := url.Values{"app_code": {"_SR"}, "app_ver": {"2.8.0.1"}, "market": {"1"}, "platform": {"1"}, "srv_id": {"1"}, "lang": {"zh-hant"}}
 	post := func(path string) map[string]any {
@@ -50,6 +51,11 @@ func TestLoginWorldLinksResetAndSupportFallback(t *testing.T) {
 	}
 	one := post("/v2/account/RegisterGuest")
 	first := links(one)
+	for k, v := range h.Config.Servers[0].ChatURLs {
+		if first[k] != v {
+			t.Fatal(first)
+		}
+	}
 	if first["notice"] != "https://one.example/zh-TW/news" || first["customer_service"] != "https://one.example/help" {
 		t.Fatal(first)
 	}
@@ -57,7 +63,7 @@ func TestLoginWorldLinksResetAndSupportFallback(t *testing.T) {
 	form.Set("vs_token", one["vs_token"].(string))
 	form.Set("srv_id", "2")
 	two := links(post("/v2/account/Login"))
-	for _, key := range []string{"notice", "community", "tip", "help_desk"} {
+	for _, key := range []string{"notice", "community", "tip", "help_desk", "new_chat", "guild_chat", "chat_whole"} {
 		if value, ok := two[key]; !ok || value != "" {
 			t.Fatal("stale world link", key, two)
 		}
@@ -65,6 +71,14 @@ func TestLoginWorldLinksResetAndSupportFallback(t *testing.T) {
 	if two["customer_service"] != "https://pv.example/contact?language=zh-TW" {
 		t.Fatal(two)
 	}
+	form.Set("srv_id", "1")
+	back := links(post("/v2/account/Login"))
+	for k, v := range h.Config.Servers[0].ChatURLs {
+		if back[k] != v {
+			t.Fatal(back)
+		}
+	}
+	form.Set("srv_id", "2")
 	h.PVSupportURL = nil
 	three := links(post("/v2/account/Login"))
 	if three["customer_service"] != "https://pv.example/zh-TW/support.html" {

@@ -757,6 +757,53 @@
         "sortOrder": "Descending"
       },
       "interval": "1m"
+    },
+    {
+      "id": 17,
+      "title": "GetBaseInfo requests by client resource version",
+      "type": "bargauge",
+      "description": "Validated requests over the selected range, including repeats and maintenance. Excludes marked Transport health probes. Counts requests, not unique devices.",
+      "gridPos": {
+        "x": 0,
+        "y": 64,
+        "w": 24,
+        "h": 9
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (res_ver) (count_over_time({job=\"blustone-platformv\",service_name=\"accounts\"} |= \"discovery_request\" |= \"res_ver\" | json res_ver=\"res_ver\" | __error__=\"\" | res_ver!=\"\" [$__range]))",
+          "legendFormat": "{{res_ver}}",
+          "queryType": "instant",
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        }
+      }
     }
   ]
 }

@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package player
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"testing"
+	"time"
+)
+
+func TestWorldPercentiles(t *testing.T) {
+	for _, n := range []int{9, 10, 99, 100, 101} {
+		group := standings{scores: map[string][]score{}}
+		for i := 1; i <= n; i++ {
+			c := map[string]int64{"days": int64(n - i + 1), "areas": 1, "random": 100, "rare": 1}
+			if i <= 2 {
+				c["random"] = 100 * int64(i)
+				c["rare"] = 10 * int64(i)
+			}
+			if i == n {
+				c["random"] = 99
+				c["rare"] = 99
+			}
+			group.add(uint32(i), recordBody{Resets: 1, Lifetime: recordTotals{Counts: c}}, false)
+		}
+		badges := group.badges()
+		if n < 10 {
+			if len(badges) != 0 {
+				t.Fatal("small cohort")
+			}
+			continue
+		}
+		if badges[1]["days"] != (100+n-1)/n || badges[1]["resets"] != 0 || badges[1]["areas"] != 0 {
+			t.Fatal(n, badges[1])
+		}
+		if badges[uint32(n)]["ratio"] != 0 {
+			t.Fatal("insufficient pulls")
+		}
+		want := 0
+		if n-1 >= minPlayers {
+			want = (200 + n - 2) / (n - 1)
+		}
+		if badges[1]["ratio"] != want || badges[2]["ratio"] != want {
+			t.Fatal("tie", n, badges[1], badges[2])
+		}
+	}
+}
+
+func TestDailyWorldRankingPublication(t *testing.T) {
+	s := fixture(t)
+	ctx := context.Background()
+	day := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	s.Now = func() time.Time { return day }
+	s.HonorWorld = 1
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if err := s.Store.Transaction(ctx, func(tx *sql.Tx) error { _, e := tx.ExecContext(ctx, q, args...); return e }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec("WITH RECURSIVE ids(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM ids WHERE i<101) INSERT INTO reserved_pvids SELECT i FROM ids")
+	exec(`INSERT INTO accounts(pvid,app_code,nickname,created_at,vs_hash,otp_cipher,account_kind)
+ SELECT pvid,'test','',1,randomblob(32),X'',CASE WHEN pvid=101 THEN 'synthetic' ELSE 'player' END FROM reserved_pvids`)
+	exec(`INSERT INTO world_records SELECT pvid,1,1,'Test',json_object('resets',pvid,'lifetime',json_object('counts',json_object('days',pvid))) FROM accounts`)
+	exec(`INSERT INTO world_records SELECT pvid,2,1,'Other',body FROM world_records WHERE server_id=1 AND pvid<=10`)
+	rank := func(id int32) {
+		t.Helper()
+		if e := s.rankWorld(ctx, id); e != nil {
+			t.Fatal(e)
+		}
+	}
+	get := func(id uint32) []worldRecord {
+		t.Helper()
+		var records []worldRecord
+		if e := s.Store.Transaction(ctx, func(tx *sql.Tx) error { var err error; records, err = s.records(ctx, tx, id); return err }); e != nil {
+			t.Fatal(e)
+		}
+		return records
+	}
+	if get(100)[0].Top != nil {
+		t.Fatal("read calculated rankings")
+	}
+	rank(1)
+	rank(2)
+	first := get(100)[0]
+	if first.Top["days"] != 1 || first.Top["resets"] != 1 || first.RankedOn != "2026-12-25" || get(101)[0].Top != nil {
+		t.Fatal("synthetic account or date", first)
+	}
+	if r := get(10)[1]; r.Top["days"] != 10 || r.Top["resets"] != 0 {
+		t.Fatal("world separation", r)
+	}
+	exec("UPDATE world_records SET body='{}' WHERE pvid=100")
+	rank(1)
+	if get(100)[0].Top["days"] != 1 {
+		t.Fatal("unexpected same-day change")
+	}
+	day = day.Add(24 * time.Hour)
+	rank(1)
+	if get(100)[0].Top != nil || get(99)[0].Top["days"] != 1 {
+		t.Fatal("new generation")
+	}
+	exec("DELETE FROM world_records WHERE pvid=99")
+	exec("CREATE TEMP TABLE check_erased(n INTEGER CHECK(n=0))")
+	exec("INSERT INTO check_erased SELECT COUNT(*) FROM world_rankings WHERE pvid=99")
+}
+
+func BenchmarkWorldBadges(b *testing.B) {
+	for range b.N {
+		group := standings{scores: map[string][]score{}}
+		for i := 1; i <= 10000; i++ {
+			c := map[string]int64{}
+			for k := 1; k <= 30; k++ {
+				c[fmt.Sprintf("metric%d", k)] = int64(i * k % 7919)
+			}
+			group.add(uint32(i), recordBody{Lifetime: recordTotals{Counts: c}}, false)
+		}
+		group.badges()
+	}
+}

@@ -61,10 +61,15 @@ func TestMutualTLSWorldGrant(t *testing.T) {
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/summary" {
 			var in struct {
-				ID uint32 `json:"pvid"`
+				ID         uint32   `json:"pvid"`
+				Candidates []uint32 `json:"candidate_ids"`
 			}
 			if json.NewDecoder(r.Body).Decode(&in) != nil {
 				w.WriteHeader(400)
+				return
+			}
+			if len(in.Candidates) > 0 {
+				json.NewEncoder(w).Encode(object{"world_id": 4, "eligible_ids": in.Candidates})
 				return
 			}
 			json.NewEncoder(w).Encode(object{"pvid": u.Account.PVID, "world_id": 4, "exists": true, "free_manda": 83, "area10": true})
@@ -95,6 +100,11 @@ func TestMutualTLSWorldGrant(t *testing.T) {
 	must(t, err)
 	s.Worlds, err = Load(file("cfg", cfg))
 	must(t, err)
+	selected, err := s.Visitors(t.Context(), 4, []uint32{u.Account.PVID})
+	must(t, err)
+	if len(selected) != 1 || selected[0] != u.Account.PVID {
+		t.Fatal(selected)
+	}
 	balance, err := s.Summary(t.Context(), 4, u.Account.PVID)
 	must(t, err)
 	if !balance.Exists || balance.Free != 83 || !balance.Area10 {

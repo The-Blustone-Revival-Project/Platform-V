@@ -95,3 +95,17 @@ Configured `url_list` addresses may contain `{locale}`. GetBaseInfo replaces it 
 The private Natara [policy-link APIs](natara-api.md#policy-page-links) reuse `rules_service` and `rules_privacy` from this same file, with the same locale substitution. No second URL configuration or policy-page hosting service is needed.
 
 Natara GET `/internal/natara/v1/account/login-url` also reuses `email_login.address` with locale substitution. It omits the native `param_format`, returning the standalone browser sign-in page without minting credentials or an account-linking ticket.
+
+## Client resource versions
+
+The Platform-V dashboard counts validated GetBaseInfo requests by the installed
+`res_ver` over the selected Loki time range. The count includes retries, maintenance
+and requests that pass input validation before an upstream failure. It measures
+requests, not distinct devices or downloads. Earlier logs cannot be backfilled.
+
+Deploy Transport first. It marks synthetic discovery POSTs with
+`X-Blustone-Discovery-Probe: 1` and discards any caller-supplied marker.
+PV omits the version on probes and invalid forms. A real client reporting zero
+still counts. The discovery event stores only the canonical decimal revision
+alongside its existing result code and log metadata. No raw form, player ID,
+address or device identifier is added. Loki extracts the version at query time.

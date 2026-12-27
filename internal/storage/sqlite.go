@@ -98,7 +98,39 @@ func Open(path string, key []byte) (*SQLite, error) {
 		db.Close()
 		return nil, err
 	}
+	if err = s.ensureAccountKinds(); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return s, nil
+}
+
+// Provisioning recorded a trusted source on the original roster. Use it
+// once, before any nickname changes can decouple a name from its origin.
+// Neither a player's spelling nor an administrative freeze identifies an NPC.
+func (s *SQLite) ensureAccountKinds() error {
+	return s.Transaction(context.Background(), func(tx *sql.Tx) error {
+		var exists bool
+		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('accounts') WHERE name='account_kind')").Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			if _, err := tx.Exec(`ALTER TABLE accounts ADD COLUMN account_kind TEXT NOT NULL DEFAULT 'player' CHECK(account_kind IN ('player','synthetic'))`); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`ALTER TABLE accounts ADD COLUMN operator_note TEXT NOT NULL DEFAULT '' CHECK(length(operator_note)<=1000 AND instr(operator_note,char(0))=0)`); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`UPDATE accounts SET account_kind='synthetic',operator_note='This NPC was made for the fixture server.'
+ WHERE pvid IN (SELECT pvid FROM nickname_claims WHERE source='fixture-world-npc-v1')`); err != nil {
+				return err
+			}
+		}
+		// Keep discovery and reporting separate from direct profile resolution.
+		_, err := tx.Exec(`CREATE VIEW IF NOT EXISTS player_directory AS
+ SELECT pvid,nickname,created_at FROM accounts WHERE account_kind='player'`)
+		return err
+	})
 }
 
 // Existing stores acquire an expiry column with zero for old credentials.

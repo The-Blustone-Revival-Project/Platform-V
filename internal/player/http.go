@@ -157,6 +157,10 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		send(w, 400, map[string]string{"error": "idempotency_key_required"})
 		return
 	}
+	if path == "me/world-reset" && r.Method == "POST" {
+		h.requestReset(w, r, actor, key, body)
+		return
+	}
 	var fn func(*State, *sql.Tx) (any, error)
 	switch {
 	case (path == "me/country" || path == "me/time-zone") && r.Method == "PUT":
@@ -439,6 +443,15 @@ func (h Handler) get(w http.ResponseWriter, r *http.Request, actor, path string)
 			return
 		}
 		send(w, 200, map[string]any{"data": out})
+		return
+	}
+	if path == "me/reset-worlds" {
+		list, err := h.Service.resetWorlds(r.Context(), actor)
+		if err != nil {
+			failure(w, err)
+			return
+		}
+		send(w, 200, map[string]any{"data": list})
 		return
 	}
 	if path == "me/preferred-world" {

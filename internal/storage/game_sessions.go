@@ -29,6 +29,13 @@ func (s *SQLite) ensureGameSessions() error {
               app_code TEXT NOT NULL,world_id INTEGER NOT NULL,otp_cipher BLOB NOT NULL,
               otp_expires_at INTEGER NOT NULL,login_generation INTEGER NOT NULL,
               family_hash BLOB, binding_hash BLOB, PRIMARY KEY(pvid,app_code))`,
+			`CREATE TABLE IF NOT EXISTS chat_language(pvid INTEGER,app_code TEXT,language TEXT,grant_id TEXT,PRIMARY KEY(pvid,app_code),FOREIGN KEY(pvid,app_code) REFERENCES game_sessions(pvid,app_code) ON DELETE CASCADE)`,
+			`CREATE TABLE IF NOT EXISTS chat_revocations(id TEXT PRIMARY KEY, at INTEGER)`,
+			`CREATE TRIGGER IF NOT EXISTS chat_replace BEFORE UPDATE ON game_sessions BEGIN
+ INSERT OR IGNORE INTO chat_revocations SELECT grant_id,unixepoch() FROM chat_language WHERE pvid=old.pvid AND app_code=old.app_code;
+ DELETE FROM chat_language WHERE pvid=old.pvid AND app_code=old.app_code;END`,
+			`CREATE TRIGGER IF NOT EXISTS chat_end BEFORE DELETE ON game_sessions BEGIN
+ INSERT OR IGNORE INTO chat_revocations SELECT grant_id,unixepoch() FROM chat_language WHERE pvid=old.pvid AND app_code=old.app_code;END`,
 			`CREATE INDEX IF NOT EXISTS login_family ON game_sessions(family_hash) WHERE family_hash IS NOT NULL`,
 			`INSERT OR IGNORE INTO game_sessions(pvid,app_code,world_id,otp_cipher,otp_expires_at,login_generation)
               SELECT pvid,app_code,otp_server_id,otp_cipher,otp_expires_at,1 FROM accounts WHERE otp_expires_at>0`,
@@ -77,7 +84,17 @@ func installSession(ctx context.Context, tx *sql.Tx, r accounts.Record, blob []b
         world_id=excluded.world_id, otp_cipher=excluded.otp_cipher,otp_expires_at=excluded.otp_expires_at,
         login_generation=game_sessions.login_generation+1,family_hash=excluded.family_hash,binding_hash=excluded.binding_hash`,
 		id, app, world, blob, r.OTPExpiresAt.Unix(), familyHash, bindingHash)
+	if e == nil {
+		lang, _ := ctx.Value(chatLanguage{}).(string)
+		_, e = tx.ExecContext(ctx, "INSERT OR REPLACE INTO chat_language VALUES(?,?,?,lower(hex(randomblob(32))))", id, app, lang)
+	}
 	return e
+}
+
+type chatLanguage struct{}
+
+func WithChatLanguage(ctx context.Context, lang string) context.Context {
+	return context.WithValue(ctx, chatLanguage{}, lang)
 }
 
 // ValidateGameTx checks the current game and world in the same snapshot as

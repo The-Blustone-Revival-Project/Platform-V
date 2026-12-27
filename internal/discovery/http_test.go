@@ -2,6 +2,7 @@
 package discovery
 
 import (
+	"blustone-platformv/internal/observability"
 	"blustone-platformv/internal/registry"
 	"context"
 	"encoding/json"
@@ -96,5 +97,43 @@ func TestDiscoveryEchoAndLiveState(t *testing.T) {
 	}
 	if string(post("app_code=_SR&res_ver=1")["result_code"]) != "1002" {
 		t.Fatal("empty directory announced online")
+	}
+}
+
+func TestResourceVersionAnalytics(t *testing.T) {
+	var log strings.Builder
+	logger, err := observability.Logger(&log, "info")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := Handler{AppCode: "_SR", Log: logger, Config: func() (Config, error) { return Config{Maintenance: true}, nil }}
+	for _, tc := range []struct {
+		form  string
+		probe bool
+		want  string
+	}{
+		{"res_ver=0000", false, "0"},
+		{"res_ver=0", true, ""},
+		{"res_ver=1634804", false, "1634804"},
+		{"res_ver=18446744073709551615", false, "18446744073709551615"},
+		{"res_ver=7&lang=invalid", false, ""},
+		{"res_ver=7&res_ver=8", false, ""},
+		{"res_ver=18446744073709551616", false, ""},
+	} {
+		log.Reset()
+		r := httptest.NewRequest("POST", "/launcher/GetBaseInfo", strings.NewReader("app_code=_SR&device_id=private-marker&"+tc.form))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if tc.probe {
+			r.Header.Set("X-Blustone-Discovery-Probe", "1")
+		}
+		h.ServeHTTP(httptest.NewRecorder(), r)
+		var event map[string]any
+		if err := json.Unmarshal([]byte(log.String()), &event); err != nil {
+			t.Fatal(err)
+		}
+		v, ok := event["res_ver"]
+		if ok != (tc.want != "") || (ok && v != tc.want) || strings.Contains(log.String(), "private-marker") {
+			t.Fatalf("unexpected discovery log: %s", log.String())
+		}
 	}
 }

@@ -83,17 +83,39 @@ func number(f url.Values, k string) uint32 {
 
 type socialTx struct {
 	*sql.Tx
-	me    uint32
-	now   int64
-	app   string
-	photo func(uint32) string
+	world    int32
+	presence presenceSnapshot
+	me       uint32
+	now      int64
+	app      string
+	photo    func(uint32) string
+}
+
+func (s *Service) social(tx *sql.Tx, st *State, id uint32, app string, world int32, snapshot presenceSnapshot) socialTx {
+	photos := map[uint32]string{}
+	for _, link := range st.Links {
+		photos[link.PVID] = s.profileURL(link)
+	}
+	return socialTx{tx, world, snapshot, id, s.now().Unix(), app, func(n uint32) string {
+		if u := photos[n]; u != "" {
+			return u
+		}
+		return s.profileURL(Identity{})
+	}}
 }
 
 func (s *Service) relate(ctx context.Context, id uint32, otp, op string, f url.Values) (any, error) {
+	if op == "GetSuggestedFriendList" {
+		return s.suggested(ctx, id, otp, f)
+	}
 	var result any
 	var cleared bool
 	var world int32
-	if op == "RequestRecommend" {
+	var snapshot presenceSnapshot
+	// Read presence outside the write transaction. Recheck the session below
+	// so a world change during the network call cannot carry presence across worlds.
+	needsPresence := s.Chat != nil && (op == "GetList" || op == "FriendSearch" || op == "GetTargetUserInfo" || op == "GetTargetUserInfoWithAI")
+	if op == "RequestRecommend" || needsPresence {
 		err := s.Store.Transaction(ctx, func(tx *sql.Tx) error {
 			if _, err := s.Store.VerifyOTPTx(ctx, tx, s.requestApp(ctx), id, otp, s.now()); err != nil {
 				return err
@@ -103,6 +125,12 @@ func (s *Service) relate(ctx context.Context, id uint32, otp, op string, f url.V
 		if err != nil {
 			return nil, err
 		}
+	}
+	snapshotWorld := world
+	if needsPresence {
+		snapshot = s.gameChatSnapshot(ctx, world)
+	}
+	if op == "RequestRecommend" {
 		if s.Mail == nil || !s.Mail.HasSummary(world) {
 			return nil, errRelation
 		}
@@ -116,16 +144,13 @@ func (s *Service) relate(ctx context.Context, id uint32, otp, op string, f url.V
 		if _, err := s.Store.VerifyOTPTx(ctx, tx, s.requestApp(ctx), id, otp, s.now()); err != nil {
 			return err
 		}
-		photos := map[uint32]string{}
-		for _, link := range st.Links {
-			photos[link.PVID] = s.profileURL(link)
+		if err := tx.QueryRow("SELECT world_id FROM game_sessions WHERE pvid=? AND app_code=?", id, s.requestApp(ctx)).Scan(&world); err != nil {
+			return err
 		}
-		m := socialTx{tx, id, s.now().Unix(), s.requestApp(ctx), func(n uint32) string {
-			if u := photos[n]; u != "" {
-				return u
-			}
-			return s.profileURL(Identity{})
-		}}
+		if world != snapshotWorld {
+			snapshot = nil
+		}
+		m := s.social(tx, st, id, s.requestApp(ctx), world, snapshot)
 		var err error
 		result, err = m.run(op, f, cleared)
 		return err
@@ -155,8 +180,9 @@ const noBlock = `NOT EXISTS(SELECT 1 FROM social_edges WHERE kind='block' AND ((
 
 func (m socialTx) profile(id uint32) (socialRow, error) {
 	var name, kind, country string
+	var visit int64
 	var created, fid, likes, liked, received int64
-	err := m.QueryRow(`SELECT a.nickname,a.created_at,coalesce((SELECT country FROM account_region WHERE pvid=a.pvid),''),coalesce(t.likes,0),
+	err := m.QueryRow(`SELECT coalesce((SELECT last_at FROM account_visits WHERE pvid=a.pvid AND server_id=?),0),a.nickname,a.created_at,coalesce((SELECT country FROM account_region WHERE pvid=a.pvid),''),coalesce(t.likes,0),
  EXISTS(SELECT 1 FROM social_edges WHERE source_pvid=? AND target_pvid=a.pvid AND kind='like'),
  coalesce(i.id,0),CASE WHEN f.low_pvid IS NOT NULL THEN 'friend' WHEN r.source_pvid=? THEN 'request'
  WHEN r.source_pvid IS NOT NULL THEN 'received' ELSE 'candidate' END,coalesce(r.created_at,0)
@@ -164,11 +190,11 @@ func (m socialTx) profile(id uint32) (socialRow, error) {
  LEFT JOIN social_ids i ON i.low=min(a.pvid,?) AND i.high=max(a.pvid,?)
  LEFT JOIN friendships f ON f.low_pvid=i.low AND f.high_pvid=i.high
  LEFT JOIN social_edges r ON r.kind='request' AND ((r.source_pvid=i.low AND r.target_pvid=i.high) OR (r.source_pvid=i.high AND r.target_pvid=i.low))
- WHERE a.pvid=? AND EXISTS(SELECT 1 FROM account_games g WHERE g.pvid=a.pvid AND g.app_code=?) AND `+noBlock, m.me, m.me, m.me, m.me, id, m.app, m.me, m.me).Scan(&name, &created, &country, &likes, &liked, &fid, &kind, &received)
+ WHERE a.pvid=? AND EXISTS(SELECT 1 FROM account_games g WHERE g.pvid=a.pvid AND g.app_code=?) AND `+noBlock, m.world, m.me, m.me, m.me, m.me, id, m.app, m.me, m.me).Scan(&visit, &name, &created, &country, &likes, &liked, &fid, &kind, &received)
 	if err != nil {
 		return nil, err
 	}
-	return socialRow{"pvid": id, "target_pvid": id, "friend_id": fid, "type": kind, "reg_utc": created, "utc": m.now, "tick": m.now * 1000, "received_dtm": received,
+	return socialRow{"pvid": id, "target_pvid": id, "friend_id": fid, "type": kind, "reg_utc": created, "utc": m.presence.lastSeen(id, visit), "tick": m.now * 1000, "received_dtm": received,
 		"nick_name": name, "nickname": name, "country_code": country, "profile_url": m.photo(id), "profile_status": "", "like_cnt": likes, "is_like": liked}, nil
 }
 func (m socialTx) run(op string, f url.Values, cleared bool) (any, error) {
@@ -281,27 +307,13 @@ func (m socialTx) run(op string, f url.Values, cleared bool) (any, error) {
 		if json.Unmarshal([]byte(f.Get("list")), &targets) != nil || len(targets) < 1 || len(targets) > 100 {
 			return nil, errRelation
 		}
-	case "FriendSearch", "GetSuggestedFriendList":
-		count := number(f, "length")
-		filter := ""
-		args := []any{m.app, m.me, m.me, m.me}
-		if op == "FriendSearch" {
-			end := number(f, "end")
-			key := nicknames.Key(strings.TrimSpace(f.Get("target_nick_name")))
-			if end < start || key == "" || len(key) > 256 {
-				return nil, errRelation
-			}
-			count = end - start
-			filter = " AND instr(n.name_key,?)>0"
-			args = append(args, key)
-		} else {
-			filter = " AND NOT EXISTS(SELECT 1 FROM social_ids WHERE low=min(a.pvid,?) AND high=max(a.pvid,?))"
-			args = append(args, m.me, m.me)
-		}
-		if count > 100 {
+	case "FriendSearch":
+		end := number(f, "end")
+		key := nicknames.Key(strings.TrimSpace(f.Get("target_nick_name")))
+		if end < start || end-start > 100 || key == "" || len(key) > 256 {
 			return nil, errRelation
 		}
-		targets, err = ids(m.Tx, "SELECT a.pvid FROM accounts a JOIN nickname_claims n ON n.pvid=a.pvid WHERE EXISTS(SELECT 1 FROM account_games g WHERE g.pvid=a.pvid AND g.app_code=?) AND a.pvid<>? AND "+noBlock+filter+" ORDER BY a.pvid LIMIT ? OFFSET ?", append(args, count, start)...)
+		targets, err = ids(m.Tx, "SELECT a.pvid FROM player_directory a JOIN nickname_claims n ON n.pvid=a.pvid WHERE EXISTS(SELECT 1 FROM account_games g WHERE g.pvid=a.pvid AND g.app_code=?) AND a.pvid<>? AND "+noBlock+" AND instr(n.name_key,?)>0 ORDER BY a.pvid LIMIT ? OFFSET ?", m.app, m.me, m.me, m.me, key, end-start, start)
 	case "GetRecommendInfo":
 		var target uint32
 		var n int
@@ -313,7 +325,7 @@ func (m socialTx) run(op string, f url.Values, cleared bool) (any, error) {
 			return nil, errRelation
 		}
 		var name string
-		err = m.QueryRow(`SELECT a.pvid,a.nickname FROM accounts a JOIN nickname_claims n ON n.pvid=a.pvid
+		err = m.QueryRow(`SELECT a.pvid,a.nickname FROM player_directory a JOIN nickname_claims n ON n.pvid=a.pvid
  WHERE EXISTS(SELECT 1 FROM account_games g WHERE g.pvid=a.pvid AND g.app_code=?) AND a.pvid<>? AND n.name_key=? AND `+noBlock+`
  AND NOT EXISTS(SELECT 1 FROM social_edges WHERE source_pvid=? AND kind='recommendation')
  AND EXISTS(SELECT 1 FROM accounts WHERE pvid=? AND created_at>?)`, m.app, m.me, nicknames.Key(f.Get("target_nickname")), m.me, m.me, m.me, m.me, m.now-14*86400).Scan(&id, &name)
@@ -350,7 +362,7 @@ func (m socialTx) run(op string, f url.Values, cleared bool) (any, error) {
 		list = append(list, v)
 	}
 	result := socialRow{"list": list}
-	if op == "FriendSearch" || op == "GetSuggestedFriendList" {
+	if op == "FriendSearch" {
 		result["start"] = start
 		result["length"] = len(list)
 	}

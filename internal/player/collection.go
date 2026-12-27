@@ -21,6 +21,7 @@ type Collection struct {
 	Parts             []ExportPart
 }
 type ExportPart struct {
+	GameChat                   bool
 	ID, Recipient, Job, Status string
 	World                      int32
 	Data                       json.RawMessage
@@ -63,6 +64,17 @@ func (s *Service) planExport(now time.Time, history []Visit, unknown bool, serve
 		}
 		c.Parts = append(c.Parts, part)
 	}
+	if s.Messages != nil {
+		for name, sub := range s.Messages.Services {
+			if sub.Kind == "game-chat" && sub.Exports {
+				key, err := token()
+				if err != nil {
+					return nil, err
+				}
+				c.Parts = append(c.Parts, ExportPart{GameChat: true, Recipient: name, ID: key, Status: "pending"})
+			}
+		}
+	}
 	return c, nil
 }
 
@@ -88,7 +100,9 @@ func (s *Service) finalizeExport(st *State, r *Request) error {
 				p.Status = "expired"
 			}
 			item := map[string]any{"status": p.Status, "service": "chat"}
-			if p.World != 0 {
+			if p.GameChat {
+				item["service"] = "game-chat"
+			} else if p.World != 0 {
 				item["service"] = "world"
 				item["server_id"] = p.World
 			}
@@ -211,6 +225,9 @@ func (h ServiceMessageHandler) contribute(w http.ResponseWriter, r *http.Request
 	send(w, 200, map[string]bool{"accepted": true})
 }
 func (p ExportPart) matches(sub MessageService) bool {
+	if p.GameChat {
+		return sub.Kind == "game-chat"
+	}
 	return (p.World == 0 && sub.Kind == "chat") || (sub.Kind == "game" && len(sub.Servers) == 1 && sub.Servers[0] == p.World)
 }
 func (s *Service) collectExports(ctx context.Context) error {
@@ -267,7 +284,10 @@ func (s *Service) collectExports(ctx context.Context) error {
 				}
 				name := "export-chat"
 				payload := map[string]string{"type": "chat.export.v1", "part_id": p.ID, "discord_user_id": r.Owner}
-				if p.World != 0 {
+				if p.GameChat {
+					name = "export-game-chat"
+					payload = map[string]string{"type": "game_chat.export.v1", "part_id": p.ID, "pvid": strconv.FormatUint(uint64(r.PVID), 10)}
+				} else if p.World != 0 {
 					name = "export-world-" + strconv.Itoa(int(p.World))
 					payload = map[string]string{"type": "world.export.v1", "part_id": p.ID, "pvid": strconv.FormatUint(uint64(r.PVID), 10)}
 				}

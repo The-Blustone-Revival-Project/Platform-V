@@ -1,5 +1,7 @@
 # Natara integration guide
 
+See [world records and voluntary resets](world-records.md) for the supports_reset registry capability, private player confirmation API and queue grants.
+
 This is the implementation contract for the Natara Discord bot's **server-management** integration with Platform-V. The API and health worker are implemented in this repository. Player-account operations share the internal listener and are documented separately in [Player services](player-services.md). Discord OAuth and the browser account flow use the separate public web listener.
 
 For bot workflows and an AI implementation brief, start with [Natara implementation handoff](natara-implementation-handoff.md).
@@ -425,6 +427,25 @@ validation identity has only `validate` scope and a pinned server/owner binding;
 Natara cannot provision certificates or bypass agreement activation. See
 [game credential provisioning](game-server-validation.md).
 
+
+## World chat destinations
+
+The current registration API accepts optional `chat_urls` on POST and PATCH.
+The client sends its shared Transport token to each socket. A PV Owner
+can register chat addresses. After registration the world owner can
+PATCH individual keys to an exact destination preapproved in PV's
+`APPROVED_CHAT_URLS` or clear those keys. Example configuration is
+`{"4":{"new_chat":"ws://chat.example.org/social"}}`. Approval is checked on
+edits. Removing approval does not clear stored addresses. Clear them
+explicitly and revoke service credentials when retiring an endpoint.
+
+Use `new_chat` for social, `guild_chat` for guild and `chat_whole` for global.
+Each literal `ws://host[:port][/path]` must fit in 127 ASCII bytes. Omit
+unchanged keys or PATCH an individual key to null to disable it. Successful
+guest registration and login return all three in `url_list`, including
+empty addresses to clear cached values. Do not put these in GetBaseInfo.
+A player must reconnect to pick up changes. A plain upgrade exposes the
+token even when application messages are encrypted.
 
 ## World-specific page links
 

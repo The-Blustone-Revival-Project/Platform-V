@@ -16,6 +16,80 @@
     const text = node ? node.textContent : messages.querySelector('[data-message="generic_error"]').textContent;
     return text.replace(/\{([a-z_]+)\}/g, (_, name) => values && values[name] !== undefined ? String(values[name]) : '');
   }
+  // World names and hunter references come from independent servers.
+  // Build text nodes only and keep a world's records on this private page.
+  function renderRecords(records) {
+    const panel = $('records');
+    if (!panel) return;
+    panel.hidden = !records.length;
+    if (panel.hidden) return;
+    const world = $('record-world'), run = $('record-run'), data = $('record-data');
+    const labels = {};
+    $('record-labels').content.querySelectorAll('span').forEach(el => { labels[el.dataset.key] = el.textContent; });
+    world.replaceChildren();
+    records.forEach((r, i) => world.add(new Option((me.world_names || {})[r.server_id] || r.name, i)));
+    function draw() {
+      const record = records[world.selectedIndex], snapshot = record.snapshot;
+      const totals = snapshot[run.value], c = totals.counts || {}, hunters = Object.entries(totals.hunters || {});
+      data.replaceChildren();
+      function add(tag, text, parent = data) {
+        const el = document.createElement(tag);
+        el.textContent = text; parent.appendChild(el); return el;
+      }
+      const lifetime = run.value === 'lifetime';
+      const top = lifetime ? record.top || {} : {};
+      function row(key, value, parent = data, metric = key) {
+        const line = add('div', '', parent);
+        line.className = 'record-line';
+        add('span', labels[key] || key, line);
+        const result = add('div', '', line);
+        result.className = 'record-result';
+        add('strong', value, result);
+        const pct = top[metric];
+        if (Number.isInteger(pct) && pct > 0 && pct < 100) {
+          const tier = pct === 1 ? 'gold' : pct <= 5 ? 'silver' : pct <= 10 ? 'bronze' : '';
+          const medal = {gold:'🥇 ', silver:'🥈 ', bronze:'🥉 '}[tier] || '';
+          const badge = add('span', medal + labels.top.replace('{n}', number(pct)), result);
+          badge.className = 'rank-badge ' + tier;
+        }
+        return line;
+      }
+      if (record.honor) row('resets', number(snapshot.resets)).classList.add('honor');
+      if (lifetime && record.ranked_on) {
+        const ranked = new Date(record.ranked_on + 'T00:00:00Z').toLocaleDateString(locale, {timeZone:'UTC'});
+        add('p', labels.ranked.replace('{date}', ranked), data).className = 'fine rank-date';
+      }
+      ['days','longest','stages','areas','victories'].forEach(k => row(k, number(c[k] || 0)));
+      row('hunters', number(hunters.length));
+      if (hunters.length) {
+        const list = add('details', '');
+        add('summary', labels.first, list);
+        hunters.sort((a,b) => (a[1] || 'z').localeCompare(b[1] || 'z'));
+        hunters.forEach(([ref, day]) => row('#' + ref, day || '—', list));
+      }
+      if (lifetime && record.chat) {
+        add('h3', labels.chat);
+        ['Social', 'Guild', 'Days', 'Best'].forEach(k => row('chat' + k, number(record.chat[k])));
+      }
+      add('h3', labels.money);
+      ['fuel','rupees','helium','invites','manda'].forEach(k => {
+        for (const direction of ['received','used']) {
+          const metric = k + '_' + direction;
+          row(labels[k] + ' · ' + labels[direction], number(c[metric] || 0), data, metric);
+        }
+      });
+      add('h3', labels.pulls);
+      ['manda','daily','event'].forEach(k => row(k, number(c['pull_'+k] || 0), data, 'pull_'+k));
+      Object.keys(c).filter(k => k.startsWith('pull_GC')).sort().forEach(k =>
+        row(labels.ticket + ' · ' + k.slice(5), number(c[k]), data, k));
+      row('ratio', c.random ? number(c.rare || 0) + ' / ' + number(c.random) + ' (' +
+        new Intl.NumberFormat(locale, {style:'percent',maximumFractionDigits:1}).format((c.rare || 0)/c.random) + ')' : '—');
+      add('h3', labels.gems);
+      ['daily','manda','mileage'].forEach(k => row(k === 'daily' ? 'gem_daily' : k, number(c['gem_'+k] || 0), data, 'gem_'+k));
+    }
+    world.onchange = run.onchange = draw;
+    draw();
+  }
   function status(text, bad) {
     if ($('status')) { $('status').textContent = text; $('status').classList.toggle('error', !!bad); }
   }
@@ -82,6 +156,7 @@
     $('joined-date').textContent=m('joined',{date:date(s.joined_at)});
     $('days-adventuring').textContent=number(s.days_adventuring);
     $('world-count').textContent=number(s.worlds_visited);
+    renderRecords(s.records || []);
     $('world-timeline').replaceChildren();
     s.world_timeline.forEach(v => {
       const li=document.createElement('li');

@@ -18,10 +18,11 @@ type WorldVisit struct {
 // Statistics describes PV registration/logins, not gameplay time or a claim
 // that a game-world login completed. The timeline uses existing visit rows.
 type Statistics struct {
-	JoinedAt          time.Time  `json:"joined_at"`
-	AccountAgeDays    int64      `json:"account_age_days"`
-	DiscordLinkedAt   *time.Time `json:"discord_linked_at"`
-	DiscordLinkedDays *int64     `json:"discord_linked_days"`
+	Records           []worldRecord `json:"records,omitempty"`
+	JoinedAt          time.Time     `json:"joined_at"`
+	AccountAgeDays    int64         `json:"account_age_days"`
+	DiscordLinkedAt   *time.Time    `json:"discord_linked_at"`
+	DiscordLinkedDays *int64        `json:"discord_linked_days"`
 	storage.Activity
 	SecondsSincePreviousLogin *int64       `json:"seconds_since_previous_login"`
 	WorldsVisited             int          `json:"worlds_visited"`
@@ -83,6 +84,9 @@ func (s *Service) statisticsTx(ctx context.Context, tx *sql.Tx, st *State, id ui
 		}
 		return a.FirstAt.Before(b.FirstAt)
 	})
+	if result.Records, err = s.records(ctx, tx, id); err != nil {
+		return result, err
+	}
 	result.WorldsVisited = len(result.WorldTimeline)
 	var coverage int64
 	err = tx.QueryRowContext(ctx, "SELECT since FROM account_coverage WHERE pvid=?", id).Scan(&coverage)

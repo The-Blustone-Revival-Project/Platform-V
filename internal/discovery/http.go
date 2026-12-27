@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -43,6 +44,9 @@ func (c Config) Validate() error {
 	}
 	seen := map[string]bool{}
 	for _, u := range c.URLs {
+		if slices.Contains(registry.ChatKeys(), u.Key) {
+			return errors.New("configure chat URLs on each world, not discovery")
+		}
 		if u.Key == "" || seen[u.Key] || !validURL(u.Address) || len(u.Parameters) > 2048 {
 			return errors.New("invalid discovery URL")
 		}
@@ -95,7 +99,15 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	code := 2
-	defer func() { observability.Result(r.Context(), code); h.Log.Info("discovery_request", "result_code", code) }()
+	var revision string
+	defer func() {
+		observability.Result(r.Context(), code)
+		if revision != "" {
+			h.Log.Info("discovery_request", "result_code", code, "res_ver", revision)
+			return
+		}
+		h.Log.Info("discovery_request", "result_code", code)
+	}()
 	send := func(result int, data any) {
 		code = result
 		w.Header().Set("Content-Type", "application/json")
@@ -142,6 +154,11 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !registry.Language(lang) {
 		bad()
 		return
+	}
+	// Count validated forms, including maintenance and version zero.
+	// Keep uint64 precision through JSON and Loki. Never attach the raw form.
+	if r.Header.Get("X-Blustone-Discovery-Probe") != "1" {
+		revision = strconv.FormatUint(version, 10)
 	}
 	cfg, e := h.Config()
 	if e != nil {

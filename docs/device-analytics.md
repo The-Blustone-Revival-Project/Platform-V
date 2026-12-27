@@ -161,8 +161,9 @@ volumes into Grafana to simplify reporting.
 
 ## Operational logging
 
-GetBaseInfo and account form values remain excluded from PV and Transport logs,
-including debug level. The collector logs only fixed generic failure events, with
+PV logs the normalized resource revision on validated client discovery requests
+for [compatibility reporting](discovery.md#client-resource-versions). Both services
+exclude raw forms and other launcher and account inputs, even at debug level. The collector logs only fixed generic failure events, with
 no device pseudonyms or attribute values. CDN/proxy logs and backups need equivalent
 operator controls. The device reporter is not labelled for Alloy collection and
 does not log individual requests. Live operational latency/error reporting remains

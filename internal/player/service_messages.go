@@ -15,6 +15,7 @@ import (
 )
 
 const gameErasure = "player.erasure_requested.v1"
+const gameChatErasure = "game_chat.erase.v1"
 const chatErasure = "discord_user.erasure_requested.v1"
 
 // Subscriptions are local operator configuration, never supplied by a worker or
@@ -37,6 +38,7 @@ func ParseMessageSubscriptions(raw []byte, app string) (*MessageSubscriptions, e
 	}
 	worlds := map[int32]bool{}
 	chats := 0
+	gameChats := 0
 	for id, s := range c.Services {
 		if len(id) < 1 || len(id) > 64 || s.App != app {
 			return nil, errors.New("invalid_message_service")
@@ -47,6 +49,11 @@ func ParseMessageSubscriptions(raw []byte, app string) (*MessageSubscriptions, e
 			}
 		}
 		switch s.Kind {
+		case "game-chat":
+			gameChats++
+			if gameChats > 1 || len(s.Servers) != 0 {
+				return nil, errors.New("invalid_game_chat_subscription")
+			}
 		case "chat":
 			chats++
 			if chats > 1 || len(s.Servers) != 0 {
@@ -188,6 +195,13 @@ func (s *Service) enqueueErasures(ctx context.Context, tx *sql.Tx, r *Request, a
 				return e
 			}
 		}
+		for recipient, c := range subscriptions {
+			if c.Kind == "game-chat" {
+				if err := add(recipient, gameChatErasure, strconv.FormatUint(uint64(r.PVID), 10), 0, ""); err != nil {
+					return err
+				}
+			}
+		}
 		// One task per world. Each game subscription is restricted to one world,
 		// so a PVID-only payload has an unambiguous deletion scope.
 		seen := map[int32]bool{}
@@ -234,6 +248,9 @@ func progress(q *messageState, request string) []ServiceProgress {
 	for _, m := range q.Events {
 		if m.RequestID == request {
 			audience := "game"
+			if m.Kind == gameChatErasure {
+				audience = "game-chat"
+			}
 			if m.Kind == chatErasure {
 				audience = "chat"
 			}
@@ -306,6 +323,8 @@ func (s *Service) messageAuthorized(recipient string, m serviceMessage) bool {
 	}
 	if c.Kind == "chat" {
 		return m.Kind == chatErasure
+	} else if c.Kind == "game-chat" {
+		return m.Kind == gameChatErasure
 	}
 	if m.Kind != gameErasure {
 		return false

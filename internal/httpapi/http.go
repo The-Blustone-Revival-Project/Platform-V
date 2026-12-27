@@ -12,6 +12,7 @@ import (
 	"blustone-platformv/internal/pushoptions"
 	"blustone-platformv/internal/region"
 	"blustone-platformv/internal/registry"
+	"blustone-platformv/internal/storage"
 	"context"
 	"encoding/json"
 	"errors"
@@ -26,6 +27,7 @@ import (
 )
 
 type Server struct {
+	ChatURLs            registry.ChatURLs `json:"chat_urls,omitempty"`
 	WebLinks            registry.WebLinks `json:"web_links,omitempty"`
 	ID                  int32             `json:"id"`
 	Name                string            `json:"name,omitempty"`
@@ -68,6 +70,9 @@ func (c Config) validate(registry bool) error {
 	}
 	seen := map[int32]bool{}
 	for _, s := range c.Servers {
+		if err := s.ChatURLs.Validate(); err != nil {
+			return err
+		}
 		if err := s.WebLinks.Validate(); err != nil {
 			return err
 		}
@@ -308,7 +313,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail(3)
 		return
 	}
-	worldLinks, linkErr := h.worldWebLinks(r.Context(), server.WebLinks, r.PostForm.Get("lang"))
+	worldLinks, linkErr := h.worldWebLinks(r.Context(), server.WebLinks, server.ChatURLs, r.PostForm.Get("lang"))
 	if linkErr != nil {
 		fail(14)
 		return
@@ -346,6 +351,9 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	ctx = region.WithLogin(ctx, hints)
+	if lang := r.PostForm.Get("lang"); registry.Language(lang) {
+		ctx = storage.WithChatLanguage(ctx, lang)
+	}
 	var result accounts.Login
 	if route == "/v2/account/RegisterGuest" {
 		result, err = h.Service.Register(ctx, app)

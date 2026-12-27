@@ -183,7 +183,7 @@ func main() {
 	if reg != nil {
 		h.ServerLookup = func(ctx context.Context, id int32) (httpapi.Server, bool, error) {
 			v, ok, e := reg.Resolve(ctx, id)
-			return httpapi.Server{ID: v.ID, PublicURL: v.PublicURL, ResourceVersion: v.ResourceVersion, ResourceDownloadURL: v.ResourceDownloadURL, WebLinks: v.WebLinks}, ok, e
+			return httpapi.Server{ID: v.ID, PublicURL: v.PublicURL, ResourceVersion: v.ResourceVersion, ResourceDownloadURL: v.ResourceDownloadURL, WebLinks: v.WebLinks, ChatURLs: v.ChatURLs}, ok, e
 		}
 		server.Handler = h
 		servers = append(servers, management)

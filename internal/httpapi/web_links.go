@@ -7,7 +7,7 @@ import (
 	"context"
 )
 
-func (h Handler) worldWebLinks(ctx context.Context, links registry.WebLinks, language string) ([]any, error) {
+func (h Handler) worldWebLinks(ctx context.Context, links registry.WebLinks, chat registry.ChatURLs, language string) ([]any, error) {
 	support := ""
 	if links["customer_service"] == "" && h.PVSupportURL != nil {
 		var err error
@@ -19,7 +19,7 @@ func (h Handler) worldWebLinks(ctx context.Context, links registry.WebLinks, lan
 	if support == "" && h.WebOrigin != "" {
 		support = h.WebOrigin + webpages.Page(language, "support")
 	}
-	rows := make([]any, 0, 5)
+	rows := make([]any, 0, 8)
 	for _, key := range registry.WebLinkKeys() {
 		address := links[key]
 		if key == "customer_service" && address == "" {
@@ -28,6 +28,10 @@ func (h Handler) worldWebLinks(ctx context.Context, links registry.WebLinks, lan
 		// Emit all five keys, including empty addresses. The client upserts its
 		// URL cache: omission would retain the previous world's destination.
 		rows = append(rows, map[string]string{"url_key": key, "address": webpages.Address(address, language), "param_format": ""})
+	}
+	// An empty address clears a prior world's socket destination too.
+	for _, key := range registry.ChatKeys() {
+		rows = append(rows, map[string]string{"url_key": key, "address": chat[key], "param_format": ""})
 	}
 	return rows, nil
 }

@@ -231,3 +231,32 @@ func (s *Service) Summary(ctx context.Context, world int32, id uint32) (Summary,
 	}
 	return Summary{Free: *body.Free, Area10: body.Area10, Exists: *body.Exists}, nil
 }
+
+// Visitors uses the same owner-checked mTLS destination as the single-save
+// summary. No player names, timestamps or relationship data leave PV.
+func (s *Service) Visitors(ctx context.Context, world int32, ids []uint32) ([]uint32, error) {
+	e, ok := s.Worlds[world].(endpoint)
+	if !ok || e.summary == "" || len(ids) == 0 || len(ids) > 100 || s.Authorize == nil || s.Authorize(ctx, world, e.owner) != nil {
+		return nil, Unavailable
+	}
+	raw, _ := json.Marshal(map[string]any{"world_id": world, "candidate_ids": ids})
+	req, err := http.NewRequestWithContext(ctx, "POST", e.summary, bytes.NewReader(raw))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := e.client.Do(req)
+	if err != nil {
+		return nil, Unavailable
+	}
+	defer res.Body.Close()
+	var body struct {
+		World int32    `json:"world_id"`
+		IDs   []uint32 `json:"eligible_ids"`
+	}
+	data, err := io.ReadAll(io.LimitReader(res.Body, 2049))
+	if err != nil || res.StatusCode != 200 || len(data) > 2048 || !registry.ValidJSON(data) || json.Unmarshal(data, &body) != nil || body.World != world || body.IDs == nil || len(body.IDs) > len(ids) {
+		return nil, Unavailable
+	}
+	return body.IDs, nil
+}

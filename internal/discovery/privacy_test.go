@@ -14,11 +14,11 @@ import (
 )
 
 // Exercise the real discovery handler together with the process request logger.
-// Both accepted forms and rejected query-string inputs must stay out of logs.
-func TestLauncherInputsNeverEnterOperationalLogs(t *testing.T) {
+// Only a validated, normalized resource revision may enter a discovery event.
+func TestLauncherLogsOnlyNormalizedRevision(t *testing.T) {
 	form := url.Values{
 		"app_code": {"private-app-canary"}, "pv_ver": {"private-pv-canary"},
-		"app_ver": {"private-version-canary"}, "res_ver": {"987654321012345"},
+		"app_ver": {"private-version-canary"}, "res_ver": {"000987654321012345"},
 		"dvc_md": {"private-model-canary"}, "lang": {"ja"},
 		"locale": {"private-locale-canary"}, "os_type": {"private-os-canary"},
 		"os_ver": {"private-os-version-canary"}, "net_type": {"private-network-canary"},
@@ -59,7 +59,17 @@ func TestLauncherInputsNeverEnterOperationalLogs(t *testing.T) {
 			if reply.Code != want {
 				t.Fatalf("result=%d, want %d", reply.Code, want)
 			}
+			expected := 0
+			if query == "" {
+				expected = 1
+			}
+			if strings.Count(logs.String(), `"res_ver":"987654321012345"`) != expected || strings.Count(logs.String(), "987654321012345") != expected {
+				t.Fatal("unexpected revision logging")
+			}
 			for field, values := range form {
+				if field == "res_ver" && expected == 1 {
+					continue
+				}
 				if strings.Contains(logs.String(), `"`+field+`"`) {
 					t.Fatalf("form field logged: %s", field)
 				}

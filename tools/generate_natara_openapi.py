@@ -737,6 +737,14 @@ schemas['ServerFields']['properties']['web_links']=nullable(ref('WorldWebLinks')
 schemas['Server']['properties']['web_links']=ref('WorldWebLinks')
 schemas['ServerPatch']['properties']['web_links']=ref('WorldWebLinksPatch')
 
+chat_url={'type':'string','pattern':'^ws://[a-zA-Z0-9.-]+(:[0-9]{1,5})?(/[a-zA-Z0-9._~/-]*)?$','maxLength':127,'description':'PV owner or approved world destination on PATCH. Trusted WebSocket host with optional port 1-65535 and path. Client sends its transport token.'}
+chat_keys=['new_chat','guild_chat','chat_whole']
+schemas['ChatURLs']=obj({k:chat_url for k in chat_keys})
+schemas['ChatURLsPatch']=obj({k:nullable(chat_url) for k in chat_keys})
+for schema in ('ServerFields','Server'):
+ schemas[schema]['properties']['chat_urls']=ref('ChatURLs')
+schemas['ServerPatch']['properties']['chat_urls']=ref('ChatURLsPatch')
+
 # Shared game UI/Natara preference storage.
 option_ids=['do_not_disturb','temple_detect','hot_deal','time_limit_event','friend_request','msg_receive','gvg_register','gvg_defense','gvg_offense','gvg_result']
 schemas['GameNotificationOption']=obj({'id':{'type':'string','enum':option_ids},'is_active':{'type':'integer','enum':[0,1]}},['id','is_active'])

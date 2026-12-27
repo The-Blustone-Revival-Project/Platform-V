@@ -40,7 +40,9 @@ type Text struct {
 // uint64 precision in JavaScript/Discord bots. Client wire projection is numeric.
 type Fields struct {
 	SupportsExport      bool            `json:"supports_export"`
+	SupportsReset       bool            `json:"supports_reset"`
 	SupportsDeletion    bool            `json:"supports_deletion"`
+	ChatURLs            ChatURLs        `json:"chat_urls,omitempty"`
 	WebLinks            WebLinks        `json:"web_links,omitempty"`
 	Languages           []string        `json:"languages"`
 	Localizations       map[string]Text `json:"localizations"`
@@ -51,7 +53,9 @@ type Fields struct {
 }
 type Patch struct {
 	SupportsExport      *bool              `json:"supports_export,omitempty"`
+	SupportsReset       *bool              `json:"supports_reset,omitempty"`
 	SupportsDeletion    *bool              `json:"supports_deletion,omitempty"`
+	ChatURLs            map[string]*string `json:"chat_urls,omitempty"`
 	WebLinks            map[string]*string `json:"web_links,omitempty"`
 	Languages           *[]string          `json:"languages,omitempty"`
 	Localizations       *map[string]Text   `json:"localizations,omitempty"`
@@ -62,11 +66,28 @@ type Patch struct {
 }
 
 func (p Patch) apply(f *Fields) {
+	if p.SupportsReset != nil {
+		f.SupportsReset = *p.SupportsReset
+	}
 	if p.SupportsExport != nil {
 		f.SupportsExport = *p.SupportsExport
 	}
 	if p.SupportsDeletion != nil {
 		f.SupportsDeletion = *p.SupportsDeletion
+	}
+	if p.ChatURLs != nil {
+		urls := ChatURLs{}
+		for k, v := range f.ChatURLs {
+			urls[k] = v
+		}
+		for k, v := range p.ChatURLs {
+			if v == nil {
+				delete(urls, k)
+			} else {
+				urls[k] = *v
+			}
+		}
+		f.ChatURLs = urls
 	}
 	if p.WebLinks != nil {
 		links := WebLinks{}
@@ -165,6 +186,7 @@ func (s *Server) UnmarshalJSON(data []byte) error {
 		s.SupportsPlatformManda = false
 		s.SupportsDeletion = false
 		s.SupportsExport = false
+		s.SupportsReset = false
 	}
 	if v.Deleted != nil && *v.Deleted {
 		s.Disabled = true
@@ -252,6 +274,9 @@ func validRegistryURL(value string, allowHTTP bool) bool {
 	return e == nil && (u.Scheme == "https" || (allowHTTP && u.Scheme == "http")) && u.Hostname() != "" && u.User == nil && u.RawQuery == "" && u.Fragment == "" && u.Opaque == "" && len(value) <= 2048
 }
 func (f Fields) validate(policy *ProbePolicy) error {
+	if err := f.ChatURLs.Validate(); err != nil {
+		return err
+	}
 	if err := f.WebLinks.Validate(); err != nil {
 		return err
 	}

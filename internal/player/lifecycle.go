@@ -56,6 +56,24 @@ func (s *Service) RunWorkers(ctx context.Context, log *slog.Logger, concurrency 
 		}
 	})
 	if s.Privacy != nil {
+		// One pass at a time bounds memory across worlds. The durable UTC
+		// date makes restarts and the frequent catch-up check inexpensive.
+		if len(s.RecordWorlds) > 0 {
+			every(time.Minute, func() {
+				for _, id := range s.RecordWorlds {
+					if s.rankWorld(ctx, id) != nil && ctx.Err() == nil {
+						log.Warn("world_rankings_pending", "world", id)
+					}
+				}
+			})
+		}
+		for _, world := range s.RecordWorlds {
+			every(5*time.Second, func() {
+				if s.collectRecords(ctx, world) != nil && ctx.Err() == nil {
+					log.Warn("world_statistics_pending", "world", world)
+				}
+			})
+		}
 		every(2*time.Second, func() {
 			if s.privacyTick(ctx) != nil && ctx.Err() == nil {
 				log.Warn("privacy_queue_work_pending")

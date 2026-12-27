@@ -260,3 +260,30 @@ deadlines and server timestamps in UTC. Compare actual server time with
 each half-open interval. Keep claim receipts through clock changes, even
 when a calendar date repeats. The daily sign-in calendar is independent.
 The world receives no IP address, named time zone or choice of mode.
+
+## Village profile lookup
+
+For `/world/GetUserDetail`, include `profile_ids` (up to 50 PVIDs) with the
+usual credential in `resolve-player-context`. Set `omit_friends` to true.
+For a nonempty request, `world_context.profile_vip` maps approved player IDs
+to VIP experience. `synthetic_profiles` lists unblocked synthetic IDs for
+explicitly enabled local roster projections. Keep both separate from
+`friend_vip`. A public lookup grants no friend-only actions. Return only
+requested, approved peers with a current local save and representative
+hunter. An account visit survives a world reset.
+
+For suggestions PV calls the existing owner-authorized mTLS `summary_url`
+with a batch instead of a single PVID. The request accepts 1 to 100 IDs.
+For example, a reset player 43 is absent from the response below.
+
+```json
+{"world_id":4,"candidate_ids":[42,43]}
+```
+
+```json
+{"world_id":4,"eligible_ids":[42]}
+```
+
+Return an empty array when none qualify. Never create a save during this
+read. PV allows two seconds and ignores unrequested IDs. A callback must
+not call PV recursively. Client-facing routes remain unchanged.

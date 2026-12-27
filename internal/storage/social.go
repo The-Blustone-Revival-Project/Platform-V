@@ -23,6 +23,10 @@ func (s *SQLite) ensureSocialSchema() error {
    kind TEXT NOT NULL CHECK(kind IN ('request','block','like','recommendation','invitation')),
    created_at INTEGER NOT NULL,
    PRIMARY KEY(source_pvid,kind,target_pvid), CHECK(source_pvid<>target_pvid))`,
+		// Refresh the blocker's authorization without disclosing the blocked ID to Queue.
+		`CREATE TRIGGER IF NOT EXISTS chat_block AFTER INSERT ON social_edges WHEN new.kind='block' BEGIN
+ INSERT OR IGNORE INTO chat_revocations SELECT grant_id,unixepoch() FROM chat_language WHERE pvid=new.source_pvid;
+ UPDATE chat_language SET grant_id=lower(hex(randomblob(32))) WHERE pvid=new.source_pvid;END`,
 		`CREATE INDEX IF NOT EXISTS social_edges_target ON social_edges(target_pvid,kind,source_pvid)`,
 		// NULL sender denotes system mail. Deleting a player removes the entire
 		// message, including its copy in the other participant's view.

@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package player
+
+import (
+	"context"
+	"database/sql"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type worldRecord struct {
+	Chat     *chatCounters  `json:"chat,omitempty"`
+	World    int32          `json:"server_id"`
+	Name     string         `json:"name"`
+	Honor    bool           `json:"honor"`
+	RankedOn string         `json:"ranked_on,omitempty"`
+	Top      map[string]int `json:"top,omitempty"`
+	Snapshot recordBody     `json:"snapshot"`
+}
+type recordBody struct {
+	Lifetime recordTotals `json:"lifetime"`
+	Run      recordTotals `json:"run"`
+	Resets   int64        `json:"resets"`
+}
+type recordTotals struct {
+	Counts  map[string]int64  `json:"counts"`
+	Hunters map[string]string `json:"hunters"`
+	LastDay string            `json:"last_day"`
+}
+
+var counterName = regexp.MustCompile("^(days|longest|streak|victories|stages|areas|random|rare|gem_(daily|manda|mileage)|pull_(GC[0-9]{1,3}|daily|event|manda)|(fuel|invites|rupees|helium|manda)_(received|used))$")
+var hunterRef = regexp.MustCompile("^[a-zA-Z0-9_-]{1,32}$")
+
+func validDay(s string) bool { _, err := time.Parse(time.DateOnly, s); return s == "" || err == nil }
+func (b recordBody) valid() bool {
+	if b.Resets < 0 || b.Resets > 1e12 {
+		return false
+	}
+	for _, t := range []recordTotals{b.Lifetime, b.Run} {
+		if !validDay(t.LastDay) || len(t.Hunters) > 1000 || len(t.Counts) > 100 || t.Counts["rare"] > t.Counts["random"] {
+			return false
+		}
+		for k, v := range t.Counts {
+			if !counterName.MatchString(k) || v < 0 || v > 9e15 {
+				return false
+			}
+		}
+		for k, d := range t.Hunters {
+			if !hunterRef.MatchString(k) || !validDay(d) {
+				return false
+			}
+		}
+	}
+	return true
+}
+func (s *Service) ConfigureRecords(list, honor string) error {
+	bad := errors.New("invalid statistics world configuration")
+	if list == "" && honor == "" {
+		return nil
+	}
+	if s.Privacy == nil {
+		return bad
+	}
+	seen := map[string]bool{}
+	for _, raw := range strings.Split(list, ",") {
+		n, e := strconv.ParseInt(raw, 10, 32)
+		if e != nil || n <= 0 || fmt.Sprint(n) != raw || seen[raw] {
+			return bad
+		}
+		seen[raw] = true
+		s.RecordWorlds = append(s.RecordWorlds, int32(n))
+		if honor == raw {
+			s.HonorWorld = int32(n)
+		}
+	}
+	if honor != "" && !seen[honor] {
+		return bad
+	}
+	return nil
+}
+func (s *Service) records(ctx context.Context, tx *sql.Tx, id uint32) ([]worldRecord, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT w.server_id,w.name,w.body,coalesce(r.day,''),r.badges,c.social,c.guild,c.days,c.best
+ FROM world_records w LEFT JOIN chat_stats c ON c.pvid=w.pvid AND c.server_id=w.server_id
+ LEFT JOIN ranking_days d ON d.server_id=w.server_id
+ LEFT JOIN world_rankings r ON r.server_id=w.server_id AND r.day=d.day AND r.pvid=w.pvid
+ WHERE w.pvid=?
+ UNION ALL SELECT c.server_id,printf('#%d',c.server_id),'{}','',NULL,c.social,c.guild,c.days,c.best
+ FROM chat_stats c WHERE c.pvid=? AND NOT EXISTS(SELECT 1 FROM world_records w WHERE w.pvid=c.pvid AND w.server_id=c.server_id)
+ ORDER BY 1`, id, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var result []worldRecord
+	for rows.Next() {
+		var r worldRecord
+		var data, badges []byte
+		var social, guild, days, best sql.NullInt64
+		if err = rows.Scan(&r.World, &r.Name, &data, &r.RankedOn, &badges, &social, &guild, &days, &best); err != nil {
+			return nil, err
+		}
+		if err = json.Unmarshal(data, &r.Snapshot); err != nil {
+			return nil, err
+		}
+		if len(badges) > 0 {
+			if err = json.Unmarshal(badges, &r.Top); err != nil {
+				return nil, err
+			}
+		}
+		if social.Valid {
+			r.Chat = &chatCounters{Social: social.Int64, Guild: guild.Int64, Days: days.Int64, Best: best.Int64}
+		}
+		r.Honor = r.World == s.HonorWorld
+		result = append(result, r)
+	}
+	return result, rows.Err()
+}
+func (s *Service) collectRecords(ctx context.Context, world int32) error {
+	client := s.Privacy.producer
+	q := fmt.Sprintf("player-statistics-world-%d/", world)
+	for range 16 {
+		job, e := client.call(ctx, q+"claim", "", map[string]int{"lease_seconds": 60})
+		if e != nil || job.ID == "" {
+			return e
+		}
+		if job.Lease == "" {
+			return errors.New("missing lease")
+		}
+		if e = s.acceptRecord(ctx, world, job.Payload); e != nil {
+			return e
+		}
+		if _, e = client.call(ctx, q+"jobs/"+job.ID+"/ack", "", map[string]string{"lease": job.Lease}); e != nil {
+			return e
+		}
+	}
+	return nil
+}
+
+// The queue's publisher ACL establishes world identity. Never use an untrusted
+// payload to select the world. Old deliveries cannot recreate erased records.
+func (s *Service) acceptRecord(ctx context.Context, world int32, p map[string]string) error {
+	bad := errors.New("invalid world statistics")
+	if len(p) != 5 || p["type"] != "player.statistics.v1" || p["server_id"] != fmt.Sprint(world) {
+		return bad
+	}
+	id, e := strconv.ParseUint(p["pvid"], 10, 32)
+	if e != nil || id == 0 {
+		return bad
+	}
+	rev, e := strconv.ParseInt(p["revision"], 10, 64)
+	if e != nil || rev <= 0 {
+		return bad
+	}
+	raw, e := base64.RawURLEncoding.DecodeString(p["snapshot"])
+	var b recordBody
+	if e != nil || !json.Valid(raw) || decode(raw, &b) != nil || !b.valid() {
+		return bad
+	}
+	reg, e := s.Servers(ctx)
+	if e != nil {
+		return e
+	}
+	v, ok := reg.Servers[world]
+	if !ok || v.Erased || len(v.Languages) == 0 {
+		return nil
+	}
+	name := v.Localizations[v.Languages[0]].Name
+	body, _ := json.Marshal(b)
+	return s.Store.Transaction(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO world_records(pvid,server_id,revision,name,body)
+ SELECT pvid,server_id,?,?,? FROM account_visits WHERE pvid=? AND server_id=?
+ ON CONFLICT(pvid,server_id) DO UPDATE SET revision=excluded.revision,name=excluded.name,body=excluded.body
+ WHERE excluded.revision>world_records.revision`, rev, name, body, id, world)
+		return err
+	})
+}

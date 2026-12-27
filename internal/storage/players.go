@@ -41,6 +41,12 @@ func (s *SQLite) ensurePlayerSchema() error {
 	for _, q := range []string{
 		`CREATE TABLE IF NOT EXISTS game_notification_preferences(pvid INTEGER PRIMARY KEY REFERENCES accounts(pvid) ON DELETE CASCADE,value BLOB NOT NULL)`,
 		`CREATE TABLE IF NOT EXISTS player_documents(name TEXT PRIMARY KEY,value BLOB NOT NULL)`,
+		`CREATE TABLE IF NOT EXISTS chat_stats(pvid INTEGER REFERENCES accounts(pvid) ON DELETE CASCADE,server_id INTEGER,social INTEGER,guild INTEGER,days INTEGER,best INTEGER,PRIMARY KEY(pvid,server_id))`,
+		`CREATE TABLE IF NOT EXISTS world_records(pvid INTEGER NOT NULL,server_id INTEGER NOT NULL,revision INTEGER NOT NULL,name TEXT NOT NULL,body BLOB NOT NULL,PRIMARY KEY(pvid,server_id))`,
+		`CREATE INDEX IF NOT EXISTS records_by_world ON world_records(server_id,pvid)`,
+		`CREATE TABLE IF NOT EXISTS ranking_days(server_id INTEGER PRIMARY KEY,day TEXT NOT NULL)`,
+		`CREATE TABLE IF NOT EXISTS world_rankings(pvid INTEGER NOT NULL,server_id INTEGER NOT NULL,day TEXT NOT NULL,badges BLOB NOT NULL,PRIMARY KEY(server_id,day,pvid),FOREIGN KEY(pvid,server_id) REFERENCES world_records(pvid,server_id) ON DELETE CASCADE)`,
+		`CREATE INDEX IF NOT EXISTS rankings_by_player ON world_rankings(pvid,server_id)`,
 		`CREATE TABLE IF NOT EXISTS account_visits(pvid INTEGER NOT NULL,server_id INTEGER NOT NULL,first_at INTEGER NOT NULL,last_at INTEGER NOT NULL,PRIMARY KEY(pvid,server_id))`,
 		`CREATE TABLE IF NOT EXISTS account_activity(pvid INTEGER PRIMARY KEY REFERENCES accounts(pvid) ON DELETE CASCADE,tracking_since INTEGER NOT NULL,days INTEGER NOT NULL,last_day TEXT NOT NULL,last_login INTEGER NOT NULL,previous_login INTEGER)`,
 		`CREATE TABLE IF NOT EXISTS account_coverage(pvid INTEGER PRIMARY KEY,since INTEGER NOT NULL)`} {

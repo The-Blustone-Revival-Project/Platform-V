@@ -101,9 +101,14 @@ type State struct {
 // erasure and filesystem cleanup have separate durability boundaries; pending
 // deletion requests bridge those boundaries and survive process restarts.
 type Service struct {
+	Chat                 *GameChat
+	VisitorWeights       ActivityWeights
+	CheckVisitors        visitorCheck
 	PlatformMandaEnabled bool
 	Mail                 *mailbox.Service
 	ExportWindow         time.Duration
+	RecordWorlds         []int32
+	HonorWorld           int32
 	Privacy              *PrivacyQueues
 	// ProfileOrigin separates public image URLs from browser/account origins.
 	ProfileOrigin  string
@@ -534,7 +539,7 @@ func (s *Service) dataRequestIdentity(ctx context.Context, tx *sql.Tx, st *State
 		}
 		// Keep permanent ID reservations. Remove credentials, linkage and PV visit
 		// data atomically; minimal request records remain until configured expiry.
-		for _, table := range []string{"account_visits", "account_coverage", "accounts"} {
+		for _, table := range []string{"chat_stats", "world_rankings", "world_records", "account_visits", "account_coverage", "accounts"} {
 			if _, e = tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE pvid=?", v.PVID); e != nil {
 				return r, e
 			}

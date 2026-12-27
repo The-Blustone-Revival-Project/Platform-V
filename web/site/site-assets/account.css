@@ -98,3 +98,21 @@ body[data-page="account"] .danger { background: #fff0f4; border-color: #d891a7; 
 body[data-page="account"] .destructive { border-color: #d891a7; background: #fffafb; }
 body[data-page="account"] .notice { background: #eef9f7; border-color: #bdded8; }
 body[data-page="account"] input { background: #fff; }
+
+.records { margin: 1.25rem 0; }
+.records[hidden] { display:none; }
+.record-filters { display:flex; flex-wrap:wrap; gap:.65rem; margin:1rem 0; }
+.record-filters select { max-width:100%; min-width:0; padding:.65rem; border-radius:.8rem; color:#263454; background:#edf6ff; border:1px solid #bedafb; font:inherit; }
+.record-line { display:flex; justify-content:space-between; gap:.6rem; padding:.55rem 0; border-bottom:1px solid #e2edfa; overflow-wrap:anywhere; }
+.record-line strong { text-align:right; color:#315993; }
+.record-line.honor { padding:.9rem; font-weight:700; border-radius:.8rem; background:#fff3cb; color:#905912; }
+.records details { max-height:16rem; overflow:auto; }
+.records summary { cursor:pointer; padding:.75rem 0; color:#305798; }
+.records h3 { color:#a13864; margin:1.5rem 0 .25rem; }
+
+.record-result { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:.35rem .65rem; text-align:right; }
+.rank-badge { font-size:.8rem; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; border-radius:1rem; padding:.24rem .6rem; background:#eaf1ff; color:#385386; }
+.rank-badge.gold { color:#734400; background:#ffe496; }
+.rank-badge.silver { color:#354d65; background:#e3ecf5; }
+.rank-badge.bronze { color:#873f21; background:#ffe1c9; }
+@media(max-width:540px) { .record-result { flex-direction:column; align-items:flex-end; } }

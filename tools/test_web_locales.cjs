@@ -6,7 +6,8 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||require.resolve('playwri
 const base=process.env.WEB_TEST_URL||'http://127.0.0.1:18088';
 const out=process.env.WEB_SCREENSHOTS||path.resolve(__dirname,'../.tools/web-preview');fs.mkdirSync(out,{recursive:true});
 const locales={en:['A familiar world.','My Info'],ko:['익숙한 세계에서,','내 정보'],ja:['懐かしい世界で、','マイページ'],'zh-CN':['熟悉的世界，','我的信息'],'zh-TW':['熟悉的世界，','我的資訊']};
-const stats={joined_at:'2026-11-02T12:00:00Z',account_age_days:42,discord_linked_at:null,discord_linked_days:null,tracking_since:'2026-11-02T12:00:00Z',days_adventuring:18,last_login_at:'2026-12-14T10:00:00Z',previous_login_at:'2026-12-12T10:00:00Z',seconds_since_previous_login:172800,worlds_visited:1,world_timeline:[{server_id:1,first_at:'2026-11-02T12:00:00Z',last_at:'2026-12-14T10:00:00Z'}],world_history_since_creation:true};
+const stats={records:[{name:'Test',server_id:1,chat:{Social:372,Guild:88,Days:26,Best:14},honor:true,ranked_on:'2026-12-25',top:{resets:1,days:5,ratio:10,fuel_used:15,pull_daily:16,gem_daily:18},snapshot:{resets:3,lifetime:{counts:{days:17,longest:12,stages:83,areas:8,victories:143,random:100,rare:20,fuel_received:1700,fuel_used:1450,rupees_received:67000,rupees_used:55000,helium_received:50,helium_used:36,invites_received:80,invites_used:42,manda_received:4200,manda_used:3000,pull_manda:110,pull_daily:6,gem_daily:2},hunters:{"009":"2026-11-02"}},run:{counts:{days:1}}}},
+{name:"Next",server_id:2,honor:false,snapshot:{resets:0,lifetime:{},run:{}}}],joined_at:'2026-11-02T12:00:00Z',account_age_days:42,discord_linked_at:null,discord_linked_days:null,tracking_since:'2026-11-02T12:00:00Z',days_adventuring:18,last_login_at:'2026-12-14T10:00:00Z',previous_login_at:'2026-12-12T10:00:00Z',seconds_since_previous_login:172800,worlds_visited:1,world_timeline:[{server_id:1,first_at:'2026-11-02T12:00:00Z',last_at:'2026-12-14T10:00:00Z'}],world_history_since_creation:true};
 (async()=>{
  const browser=await chromium.launch({headless:true});
  try{
@@ -38,6 +39,19 @@ const stats={joined_at:'2026-11-02T12:00:00Z',account_age_days:42,discord_linked
      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'overflow '+locale+' '+name+' '+width);
      if(name==='account'){
       await page.locator('#account-content').waitFor({state:'visible'});assert.equal(meLocale,locale);
+      assert((await page.locator('#record-data').innerText()).includes('372'),'chat statistics');assert.equal(await page.locator('.record-line.honor strong').innerText(),'3');
+      assert.equal(await page.locator('.record-line strong').nth(1).innerText(),'17');
+      assert.equal(await page.locator('.rank-badge').count(),6);
+      for (const tier of ['gold','silver','bronze']) assert.equal(await page.locator('.rank-badge.'+tier).count(),1);
+      assert.match(await page.locator('.rank-date').innerText(),/2026/);
+      await page.selectOption('#record-run','run');
+      assert.equal(await page.locator('.rank-badge,.rank-date').count(),0);
+      assert.equal(await page.locator('.record-line strong').nth(1).innerText(),'1');
+      await page.selectOption('#record-world','1');
+      assert.equal(await page.locator('.record-line.honor').count(),0);
+      await page.selectOption('#record-run','lifetime');
+      assert.equal(await page.locator('.rank-badge').count(),0);
+      await page.selectOption('#record-world','0');
       await page.locator('#show-delete').click();await page.locator('#confirm-pvid').fill('wrong');await page.locator('#confirm-delete').click();
       const expected=await page.locator('#page-messages').evaluate(t=>t.content.querySelector('[data-message="confirm_error"]').textContent);
       await page.waitForFunction(text=>document.getElementById('status').textContent===text,expected);

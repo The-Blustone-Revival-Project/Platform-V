@@ -4,3 +4,29 @@
 
 /* The original app artwork is the recognizable player-facing brand mark. */
 .brand img{border-radius:10px;object-fit:cover;flex:none;box-shadow:0 2px 8px #5478ad26}
+
+.login-card .guest-guidance {
+  background:#edf4ff;
+  color:#263e6b;
+  padding:12px 14px;
+  border-radius:12px;
+  line-height:1.5;
+}
+@media (max-width:680px), (max-height:960px) {
+  body[data-page="login"] main { padding-top:16px; }
+  body[data-page="login"] .intro { margin-bottom:16px; }
+  body[data-page="login"] .intro h1 { font-size:26px; margin:0; }
+  body[data-page="login"] .intro .eyebrow,
+  body[data-page="login"] .intro .lede,
+  .login-card .card-icon, .login-card .eyebrow, .login-card h2 { display:none; }
+  .login-card { padding:16px; }
+  .login-card p { margin:0 0 12px; line-height:1.45; }
+}
+
+@media (max-height:560px) {
+  body[data-page="login"] .top, body[data-page="account"] .top { padding:10px 0; }
+  body[data-page="login"] .languages, body[data-page="account"] .languages { padding-top:6px; gap:4px 10px; }
+  body[data-page="login"] .intro h1 br { display:none; }
+  body[data-page="login"] .intro h1 span::before { content:" "; }
+  body[data-page="login"] .intro h1 { font-size:20px; }
+}

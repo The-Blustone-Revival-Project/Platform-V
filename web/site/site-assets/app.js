@@ -145,6 +145,7 @@
     $('pvid').textContent=String(me.pvid);
     $('account-kind').textContent=m(me.discord_linked ? 'kind_linked' : 'kind_guest');
     $('link-card').hidden=me.discord_linked;
+    if ($('quick-link')) $('quick-link').hidden=me.discord_linked;
     if (me.profile_url) {
       const photo=new URL(me.profile_url,location.origin);
       const profileOrigin=me.profile_origin || location.origin;
@@ -191,6 +192,8 @@
     wire('discord-login',() => { location.assign('/oauth/discord/start?lang='+encodeURIComponent(locale)); });
     if (page==='account') {
       await loadMe(); showAccount();
+      // Both buttons use the same authenticated request and in-flight guard.
+      if ($('quick-link')) $('quick-link').addEventListener('click', () => $('link-discord').click());
       wire('link-discord',async () => {
         const result=await api('/link',{}); const next=new URL(result.authorize_url,location.origin);
         if (next.origin!==(result.authorize_origin || location.origin) || next.protocol!=='https:' && next.origin!==location.origin) throw new Error(m('authorization_error'));

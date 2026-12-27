@@ -116,3 +116,29 @@ body[data-page="account"] input { background: #fff; }
 .rank-badge.silver { color:#354d65; background:#e3ecf5; }
 .rank-badge.bronze { color:#873f21; background:#ffe1c9; }
 @media(max-width:540px) { .record-result { flex-direction:column; align-items:flex-end; } }
+
+#quick-link {
+  margin-left:auto;
+  min-height:44px;
+  gap:8px;
+  padding:10px 14px;
+  background:#505ada;
+  border-radius:12px;
+}
+#quick-link[hidden] { display:none; }
+@media (max-width:680px) {
+  body[data-page="account"] .identity {
+    display:grid;
+    grid-template-columns:auto minmax(0,1fr);
+    row-gap:10px;
+  }
+  #quick-link { grid-column:2; justify-self:start; margin-left:0; }
+}
+
+@media (max-height:560px) {
+  body[data-page="account"] main { padding-top:12px; }
+  body[data-page="account"] .page-heading { margin-bottom:12px; }
+  body[data-page="account"] .page-heading .eyebrow,
+  body[data-page="account"] .page-heading .lede { display:none; }
+  body[data-page="account"] .page-heading h1 { margin:0; font-size:30px; }
+}

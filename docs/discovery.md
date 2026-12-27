@@ -94,7 +94,6 @@ Configured `url_list` addresses may contain `{locale}`. GetBaseInfo replaces it 
 
 The private Natara [policy-link APIs](natara-api.md#policy-page-links) reuse `rules_service` and `rules_privacy` from this same file, with the same locale substitution. No second URL configuration or policy-page hosting service is needed.
 
-Natara GET `/internal/natara/v1/account/login-url` also reuses `email_login.address` with locale substitution. It omits the native `param_format`, returning the standalone browser sign-in page without minting credentials or an account-linking ticket.
 
 ## Client resource versions
 

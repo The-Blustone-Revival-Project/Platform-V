@@ -1,5 +1,7 @@
 # Platform-V API usage by Blustone Chat
 
+> Historical snapshot. Chat now uses both policy links and provides in-game linking instructions. The standalone account sign-in URL API has been retired. See [current API](natara-api.md).
+
 Source review: December 22, 2026. Platform-V working tree after the operator-requested route removals; Chat `f02efcc`.
 No deployment, production traffic capture or service configuration change.
 

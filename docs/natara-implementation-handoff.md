@@ -79,11 +79,11 @@ For unlinked guests or lost access, direct the user to authenticated in-game My 
 
 ## Discord creation and guest linking
 
-PV owns the public OAuth start/callback, state, PKCE and identity verification. Natara may offer the configured public account site's localized login page (for example `/en/login.html`). Do not construct a raw Discord authorization URL with a reused state, collect OAuth codes in chat, ask for OTP/vs_token, or directly insert an identity association.
+PV owns the public OAuth start/callback, state, PKCE and identity verification. Natara provides in-game linking instructions only. Do not construct a raw Discord authorization URL with a reused state, collect OAuth codes in chat, ask for OTP/vs_token, or directly insert an identity association.
 
 A verified public OAuth flow can create a Discord-linked account without a guest. After completion, Natara can query `players/me` using the real interacting user's Discord ID, then collect and assign a unique nickname. It must not treat the browser's claim alone as proof of completion. There is currently no private account-provisioning API, bot-specific OAuth completion webhook, or atomic create-with-approved-name operation. A bot onboarding draft can collect a proposed name first, but the actual availability/assignment APIs require an already linked account. Recheck/assign after OAuth and finish onboarding only after successful assignment; do not promise name reservation before then. If an atomic pre-game naming gate is needed, design a PV extension explicitly.
 
-Existing guests must start linking from authenticated in-game My Info. Linking preserves PVID/history, rotates the persisted credential and invalidates the old OTP. A Discord identity and PVID each have only one link; merging and unlinking are not implemented. A generic Discord login can create a separate account rather than linking a guest, so explain this distinction before providing a login link. Native guest My Info linking still needs its own full client acceptance test.
+Existing guests must start linking from authenticated in-game My Info. Linking preserves PVID/history, rotates the persisted credential and invalidates the old OTP. A Discord identity and PVID each have only one link; merging and unlinking are not implemented. A generic Discord login can create a separate account rather than linking a guest, so explain this distinction without offering a login link. Native guest My Info linking still needs its own full client acceptance test.
 
 ## Nickname review
 
@@ -187,23 +187,6 @@ even during maintenance. On 503 `policy_unavailable`, explain that the policy li
 is currently unavailable; do not invent a URL or present a repository template as
 an operator's published policy. These APIs do not record acceptance. Full response,
 query and error behavior: [policy page links](natara-api.md#policy-page-links).
-
-
-## Account sign-in link
-
-Replace Chat's hardcoded `DEFAULT_ACCOUNT_LINK_URL`/deployment URL selection with
-GET `/internal/natara/v1/account/login-url?language=en` through the existing mTLS
-bridge (`manage` or `catalog`, no Discord actor required). Pass the user's preferred
-supported language and use `body.data.url` from natara-client's response for the
-sign-in link/button. It returns the operator-configured standalone sign-in page,
-not an authenticated URL or one-use linking ticket. Existing guests must still
-start linking from authenticated My Info in the game.
-
-On 503 `login_url_unavailable`, explain that sign-in is temporarily unavailable;
-do not fall back to the original hardcoded production domain, which could belong
-to another operator. Do not synthesize native `param_format` parameters or an OAuth
-authorization URL. The link is resolved from current discovery configuration on
-every request and works during maintenance. See [full contract](natara-api.md#account-sign-in-page-link).
 
 
 ## Operator agreement acceptance

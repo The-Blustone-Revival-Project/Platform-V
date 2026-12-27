@@ -150,13 +150,9 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	// Public page links are non-personal reads, like catalog. No Discord actor or
 	// platform role is needed, but a permitted mTLS service is still required.
-	if r.URL.Path == "/internal/natara/v1/policies/terms" || r.URL.Path == "/internal/natara/v1/policies/privacy" || r.URL.Path == "/internal/natara/v1/account/login-url" {
+	if r.URL.Path == "/internal/natara/v1/policies/terms" || r.URL.Path == "/internal/natara/v1/policies/privacy" {
 		if h.Links == nil {
-			code := "policy_unavailable"
-			if r.URL.Path == "/internal/natara/v1/account/login-url" {
-				code = "login_url_unavailable"
-			}
-			problem(w, fail(503, code, "Page links are not configured"))
+			problem(w, fail(503, "policy_unavailable", "Page links are not configured"))
 			return
 		}
 		h.Links.ServeHTTP(w, r)

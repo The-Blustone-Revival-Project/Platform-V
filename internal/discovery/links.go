@@ -32,9 +32,6 @@ func (h LinkHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		key = "rules_service"
 	case "/internal/natara/v1/policies/privacy":
 		key = "rules_privacy"
-	case "/internal/natara/v1/account/login-url":
-		key = "email_login"
-		unavailableCode, unavailableMessage = "login_url_unavailable", "Account sign-in link is not configured or temporarily unavailable"
 	default:
 		problem(404, "not_found", "Unknown page-link route")
 		return
@@ -71,10 +68,7 @@ func (h LinkHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		address := webpages.Address(entry.Address, language)
-		// Policies cannot require parameter formatting. The sign-in page is a
-		// standalone browser entry point: native-only app/market/lang formatting
-		// is deliberately not appended, and no account ticket is minted here.
-		if (key != "email_login" && entry.Parameters != "") || !validURL(address) {
+		if entry.Parameters != "" || !validURL(address) {
 			unavailable()
 			return
 		}

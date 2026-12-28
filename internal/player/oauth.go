@@ -102,7 +102,7 @@ func (p Public) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if p.Log != nil {
 			route := "unmatched"
 			switch r.URL.Path {
-			case "/web/login", "/web/account", "/web/return", "/oauth/discord/start", "/oauth/discord/callback", "/web-api/me", "/web-api/complete", "/web-api/link", "/web-api/delete", "/web-api/export", "/web-api/export/redeem", "/web-api/logout", "/web-api/support", "/exports/signing-key", "/support":
+			case "/web/login", "/web/account", "/web/return", "/oauth/discord/start", "/oauth/discord/callback", "/web-api/me", "/web-api/country", "/web-api/complete", "/web-api/link", "/web-api/delete", "/web-api/export", "/web-api/export/redeem", "/web-api/logout", "/web-api/support", "/exports/signing-key", "/support":
 				route = r.URL.Path
 			}
 			if strings.HasPrefix(r.URL.Path, "/profiles/") {

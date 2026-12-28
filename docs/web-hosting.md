@@ -62,6 +62,7 @@ Browser sessions last ten minutes without sliding renewal. PV stores session rec
 | --- | --- |
 | `GET /web-api/support` | Public operator support contact. |
 | `GET /web-api/me` | Own PVID, display name, photo URL, link state, statistics, current visited-world names (when available), expiry, support contact and CSRF token. No game credentials. |
+| `POST /web-api/country` | Choose a flag for the signed-in account. See [My Info country fields and confirmation](natara-profile-country.md). Guests and linked players use the same account origin. |
 | `POST /web-api/link` | Returns a one-use same-origin OAuth authorization URL for the authenticated guest. |
 | `POST /web-api/complete` | Returns and consumes the native bridge result. It may contain a `vs_token` for initial Discord sign-in; never log or persist this response in browser storage. |
 | `POST /web-api/export` | An empty JSON object prepares a signed platform ZIP. A private Discord request ID in `request_id` retrieves a completed combined ZIP for its authenticated owner. Each flow returns `download_url`, `expires_at`, `scope`. No partner request or email is created. |

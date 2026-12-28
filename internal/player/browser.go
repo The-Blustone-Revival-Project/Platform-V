@@ -4,6 +4,7 @@ package player
 import (
 	"blustone-platformv/internal/exportsign"
 	"blustone-platformv/internal/observability"
+	"blustone-platformv/internal/region"
 	"blustone-platformv/internal/registry"
 	"blustone-platformv/internal/webpages"
 	"bytes"
@@ -14,6 +15,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 	"time"
 )
 
@@ -275,7 +277,32 @@ func (p Public) browserAPI(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 			}
-			result = map[string]any{"pvid": session.PVID, "display_name": displayName(identity, nickname), "profile_url": profile, "profile_origin": p.Service.ProfileOrigin, "discord_linked": linked, "statistics": stats, "world_names": worldNames, "csrf_token": session.CSRF, "expires_at": session.Expires, "support_contact": p.Service.SupportContact}
+			details := map[string]any{"pvid": session.PVID, "display_name": displayName(identity, nickname), "profile_url": profile, "profile_origin": p.Service.ProfileOrigin, "discord_linked": linked, "statistics": stats, "world_names": worldNames, "csrf_token": session.CSRF, "expires_at": session.Expires, "support_contact": p.Service.SupportContact}
+			if p.browserOrigin(r) == p.Service.PublicURL {
+				prefs, err := region.Load(r.Context(), tx, session.PVID, p.Service.now())
+				if err != nil {
+					return err
+				}
+				for k, v := range countryView(prefs) {
+					details[k] = v
+				}
+				details["supported_country_codes"] = region.Codes()
+			}
+			result = details
+		case "/web-api/country":
+			if r.Method != "POST" {
+				return errBrowserMethod
+			}
+			origin, err := url.Parse(p.Service.PublicURL)
+			if err != nil || r.Host != origin.Host || r.Header.Get("Origin") != p.Service.PublicURL {
+				return errBrowserNotFound
+			}
+			var choice countryChoice
+			if readBrowserJSON(w, r, &choice) != nil {
+				return errBrowserInput
+			}
+			result, err = p.Service.chooseCountry(r.Context(), tx, session.PVID, choice)
+			return err
 		case "/web-api/complete":
 			if r.Method != "POST" {
 				return errBrowserMethod
@@ -439,6 +466,8 @@ func browserError(w http.ResponseWriter, err error) {
 		code, name = 409, "transfer_platform_ownership_first"
 	}
 	switch err {
+	case errCountryLocked, errCountryChanged:
+		code, name = 409, err.Error()
 	case errBrowserAuth:
 		code, name = 401, err.Error()
 	case errBrowserCSRF:

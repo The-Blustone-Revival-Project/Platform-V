@@ -10,13 +10,6 @@ import (
 	"time"
 )
 
-// null is a real precondition: a login may have seeded the profile between
-// showing the first-selection prompt and the player's confirmation.
-type countryChoice struct {
-	PVID     uint32          `json:"confirm_pvid"`
-	Expected json.RawMessage `json:"expected_country_code"`
-	Country  string          `json:"country_code"`
-}
 type zoneChoice struct {
 	PVID     uint32          `json:"confirm_pvid"`
 	Revision *int64          `json:"revision"`
@@ -29,18 +22,6 @@ func flagCode(p region.Profile) any {
 		return nil
 	}
 	return p.Country
-}
-
-func countryView(id uint32, p region.Profile, choices bool) map[string]any {
-	left := 1
-	if p.Changed {
-		left = 0
-	}
-	out := map[string]any{"pvid": id, "country_code": flagCode(p), "changes_remaining": left}
-	if choices {
-		out["supported_country_codes"] = region.Codes()
-	}
-	return out
 }
 
 func zoneView(id uint32, p region.Profile, now time.Time) map[string]any {
@@ -69,7 +50,7 @@ func zoneView(id uint32, p region.Profile, now time.Time) map[string]any {
 
 // Called inside the same transaction as the account link and command receipt.
 // An absent body is used only for GET.
-func (s *Service) regionalSetting(ctx context.Context, st *State, tx *sql.Tx, actor, path string, body []byte) (any, error) {
+func (s *Service) supplyTimeSetting(ctx context.Context, st *State, tx *sql.Tx, actor string, body []byte) (any, error) {
 	v, ok := st.Links[actor]
 	if !ok {
 		return nil, ErrNotLinked
@@ -81,63 +62,81 @@ func (s *Service) regionalSetting(ctx context.Context, st *State, tx *sql.Tx, ac
 		return nil, err
 	}
 	old := p
-	if path == "me/country" {
-		if body == nil {
-			return countryView(id, p, true), nil
+	if body == nil {
+		return zoneView(id, p, now), nil
+	}
+	var choice zoneChoice
+	var minutes *int
+	if !json.Valid(body) || decode(body, &choice) != nil || choice.PVID == 0 || choice.Revision == nil || *choice.Revision < 0 {
+		return nil, errors.New("invalid_time_zone")
+	}
+	switch choice.Mode {
+	case "automatic":
+		if choice.Offset != nil {
+			return nil, errors.New("invalid_time_zone")
 		}
-		var choice countryChoice
-		var expected string
-		if !json.Valid(body) || decode(body, &choice) != nil || choice.PVID == 0 || !region.Supported(choice.Country) ||
-			json.Unmarshal(choice.Expected, &expected) != nil || (string(choice.Expected) != "null" && !region.Supported(expected)) {
-			return nil, errors.New("invalid_country")
+	case "manual":
+		if json.Unmarshal(choice.Offset, &minutes) != nil || minutes == nil || !region.ValidOffset(*minutes) {
+			return nil, errors.New("invalid_time_zone")
 		}
-		if choice.PVID != id || expected != p.Country {
-			return nil, errors.New("country_changed")
-		}
-		if choice.Country != p.Country {
-			if p.Changed {
-				return nil, errors.New("country_change_used")
-			}
-			p.Changed = p.Country != ""
-			p.Country = choice.Country
-		}
+	default:
+		return nil, errors.New("invalid_time_zone")
+	}
+	if choice.PVID != id || *choice.Revision != p.Revision {
+		return nil, errors.New("time_zone_changed")
+	}
+	if choice.Mode == "manual" {
+		p.Manual(*minutes, now)
 	} else {
-		if body == nil {
-			return zoneView(id, p, now), nil
-		}
-		var choice zoneChoice
-		var minutes *int
-		if !json.Valid(body) || decode(body, &choice) != nil || choice.PVID == 0 || choice.Revision == nil || *choice.Revision < 0 {
-			return nil, errors.New("invalid_time_zone")
-		}
-		switch choice.Mode {
-		case "automatic":
-			if choice.Offset != nil {
-				return nil, errors.New("invalid_time_zone")
-			}
-		case "manual":
-			if json.Unmarshal(choice.Offset, &minutes) != nil || minutes == nil || !region.ValidOffset(*minutes) {
-				return nil, errors.New("invalid_time_zone")
-			}
-		default:
-			return nil, errors.New("invalid_time_zone")
-		}
-		if choice.PVID != id || *choice.Revision != p.Revision {
-			return nil, errors.New("time_zone_changed")
-		}
-		if choice.Mode == "manual" {
-			p.Manual(*minutes, now)
-		} else {
-			p.Automatic(now)
-		}
+		p.Automatic(now)
 	}
 	if p != old {
 		if err := p.Save(ctx, tx, id); err != nil {
 			return nil, err
 		}
 	}
-	if path == "me/country" {
-		return countryView(id, p, false), nil
-	}
 	return zoneView(id, p, now), nil
+}
+
+var errCountryChanged = errors.New("country_changed")
+var errCountryLocked = errors.New("country_change_used")
+
+type countryChoice struct {
+	Expected json.RawMessage `json:"expected_country_code"`
+	Country  string          `json:"country_code"`
+}
+
+func countryView(p region.Profile) map[string]any {
+	left := 1
+	if p.Changed {
+		left = 0
+	}
+	return map[string]any{"country_code": flagCode(p), "country_changes_remaining": left}
+}
+
+// An explicit null means the player saw the neutral flag. Check within the
+// browser transaction so an old preview cannot spend the player's last change.
+func (s *Service) chooseCountry(ctx context.Context, tx *sql.Tx, id uint32, choice countryChoice) (any, error) {
+	var expected string
+	if !region.Supported(choice.Country) || json.Unmarshal(choice.Expected, &expected) != nil || (string(choice.Expected) != "null" && !region.Supported(expected)) {
+		return nil, errBrowserInput
+	}
+	p, err := region.Load(ctx, tx, id, s.now())
+	if err != nil {
+		return nil, err
+	}
+	if expected != p.Country {
+		return nil, errCountryChanged
+	}
+	if choice.Country != p.Country {
+		if p.Changed {
+			return nil, errCountryLocked
+		}
+		p.Changed = p.Country != ""
+		p.Country = choice.Country
+		if err := p.Save(ctx, tx, id); err != nil {
+			return nil, err
+		}
+	}
+	return countryView(p), nil
 }

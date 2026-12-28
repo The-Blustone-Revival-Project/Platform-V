@@ -147,3 +147,24 @@ body[data-page="account"] input { background: #fff; }
 #combined-export summary { cursor:pointer; font-weight:600; color:#3955a8; }
 #combined-export label { display:block; margin:14px 0; }
 #export-code { display:block; width:100%; max-width:32rem; font-family:monospace; }
+
+body[data-page="account"] .identity { flex-wrap:wrap; }
+#flag-panel {
+  flex:1 0 100%; grid-column:1/-1; min-width:0;
+  border-top:1px solid #d5e1f0; padding-top:12px; overflow-wrap:anywhere;
+}
+#flag-panel [hidden] { display:none; }
+.flag-line { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; }
+#flag-current { color:#17677a; font-weight:600; }
+#flag-edit { margin-left:auto; padding:8px 14px; min-height:44px; }
+#flag-fields { display:flex; flex-wrap:wrap; gap:12px; }
+#flag-fields label { flex:1 1 215px; min-width:0; }
+#flag-fields input, #flag-fields select {
+  width:100%; display:block; margin-top:5px; padding:10px;
+  border:1px solid #aabfdd; border-radius:10px; background:white; color:#263454; font-size:16px;
+}
+#flag-preview { background:#fff5da; border-radius:12px; padding:14px; }
+#flag-warning { margin:6px 0 0; color:#754413; }
+#flag-status:not(:empty) { margin-top:10px; font-weight:600; }
+
+#flag-picker .actions { margin-top:14px; }

@@ -430,10 +430,11 @@ account-page URLs remain outside these owner overrides.
 
 ## Profile country and supply times
 
-Use GET and PUT on `/players/me/country` and `/players/me/time-zone` with
-the private `manage` scope. Offer **Profile country** and **Supply time**
-in the player's account DM. Conversation may open these views. The
-player must confirm every write. See [controls and examples](natara-profile-country.md).
+Direct guests and linked players to **My Info → Account Information** in
+the game for profile flags. Natara has no country editor. For **Supply time**,
+use GET and PUT on `/players/me/time-zone` with the private `manage` scope.
+Require confirmation in the player's DM before writing.
+See [controls and examples](natara-profile-country.md).
 
 ## Preferred world
 

@@ -1,132 +1,41 @@
 # Profile country and Activity Supply time
 
-These settings belong to a PV account, including a guest account. See
-the [private Natara API](natara-openapi.json) for the request schemas.
-A player can link a guest account later to change settings in a Discord DM.
+## Public profile flag
 
-## What a player sees
+Guests and linked players open **My Info → Account Information** in the game.
+The static account page offers localized names and two-letter codes, a search
+box and a preview. The flag is public in every world. New players start with
+a neutral banner. A first selection cannot be cleared, but leaves one later
+change. The second choice is permanent. Existing choices and limits carry over.
+A cached flag may need another sign-in to refresh.
 
-In a DM, open **/account → Profile country**. Asking Natara to change a
-flag opens the same private view. Only the linked player can use its controls.
+The profile flag never comes from device locale or IP. A native empty string
+selects the client's neutral fallback. Country and the change-used bit are
+exported and erased with the account. Changing the flag leaves the player's
+portrait, guild region, language and fuel schedule alone.
 
-> **Profile country**\
-> 🇯🇵 Japan · 1 change left\
-> Other players can see this flag on your profile. Your supply times stay the same.\
-> **Choose country** · **Close**
+### My Info API
 
-Search by localized country or territory name or by two-letter code. Show
-the name and code with each flag so the picker also works without emoji.
-Offer only codes supported by PV. Selecting an option previews it.
+On the account origin, `GET /web-api/me` includes `country_code` (null for
+neutral), `country_changes_remaining` (0 or 1) and `supported_country_codes`.
+Only offer supported flag artwork. Natara can explain the location of the
+picker but has no write access to flags.
 
-> **Change your profile country?**\
-> 🇯🇵 Japan (JP) → 🇨🇦 Canada (CA)\
-> This changes your flag in every world. You can only do this once.\
-> You won't be able to switch back.\
-> **Use my one change** · **Cancel**
-
-After a successful save, show **Canada (CA) · No changes left** and explain
-that the game may need another sign-in to refresh a cached flag. Reopening
-the menu shows the current country without an edit button.
-
-| Situation | Natara's behavior |
-| --- | --- |
-| No linked account | Offer the existing account link flow. |
-| Country unset | Show **Choose your first country**. Preview with **Set country** and explain that one later change remains. |
-| Same country selected | Say “That's already your flag.” Don't send a write. |
-| Cancelled or expired | Discard the preview. Leave the account unchanged. |
-| Another user clicks | Reject the interaction. Never reveal the owner's setting. |
-| A player types a country in conversation | Open the private picker. Only a deliberate button click can save it. |
-
-Bind each preview to the Discord actor, linked PVID, current code, chosen
-code and originating interaction. Expire unused previews after two minutes.
-Stop accepting input on submission. Multiple open menus can still race, so
-PV enforces the lifetime limit.
-
-## How PV initializes the flag
-
-Keep a single country and change-used bit per PVID. Both survive linking,
-changing devices, signing in again and switching worlds. Existing accounts
-without a real saved country start unset. The old login response's constant
-`US` is a placeholder and gives no evidence of the player's country.
-
-New accounts keep the neutral white and blue banner until the player
-explicitly chooses a country. Registration and subsequent sign-ins, including
-`vs_token` logins, never infer the public flag from device locale or IP.
-IP-based automatic time-zone estimation continues independently. Existing
-stored country codes are preserved. The first manual selection leaves one
-later change available. Export the code and change-used bit and erase both
-on account deletion.
-
-Supply the same `country_code` in account and social profile responses.
-Map unset to the native empty string for the default flag. The client draws a
-separate flag on the profile page. Leave the portrait file, guild region,
-language, world choice and schedule unchanged. The flag expresses a player
-preference and makes no claim about residence or physical location.
-
-## Private API
-
-Use the existing [player command authorization and retry rules](natara-implementation-handoff.md#authorization-and-durable-operations).
-Natara needs mTLS with `manage` and the authenticated interaction's
-`X-Discord-User-ID`. PV resolves the linked account. The confirmation PVID
-guards against a changed link and cannot select another account.
-
-| Method | Path | Result |
-| --- | --- | --- |
-| GET | `/internal/natara/v1/players/me/country` | Read the current setting and supported codes. |
-| PUT | `/internal/natara/v1/players/me/country` | Set the first country or consume the single change after confirmation. |
-
-GET returns `data.pvid`, `data.country_code` (null when unset),
-`data.changes_remaining` (0 or 1) and `data.supported_country_codes`.
-Use the intersection of standard two-letter country and territory codes
-with the stock client's flag artwork. Exclude the fallback sprite and the
-nonstandard `VS` entry. Natara localizes labels and submits uppercase codes.
-
-For example, after reading PVID 123456 and Japan, send JSON with a new
-`Idempotency-Key` for this confirmed operation.
+After confirmation send `POST /web-api/country` with the existing browser
+session and CSRF header. PV requires the account host and exact account
+origin. Never supply a PVID. A first selection looks like this.
 
 ```json
-{
-  "confirm_pvid": 123456,
-  "expected_country_code": "JP",
-  "country_code": "CA"
-}
+{"expected_country_code":null,"country_code":"JP"}
 ```
 
-All fields are required. Send explicit `null` as the expected country only
-when the read returned null. The target must be a supported code. There is
-no clear or reset operation. A successful change returns HTTP 200.
-
-```json
-{"data":{"pvid":123456,"country_code":"CA","changes_remaining":0}}
-```
-
-In the same transaction as the player command receipt, check the live
-link and expected country, then conditionally write the new value.
-
-| Current state | Confirmed target | Result |
-| --- | --- | --- |
-| Unset | Supported code | Set first country, 1 change remains |
-| Set | Same code | No change, preserve remaining count |
-| Set, 1 change left | Different supported code | Replace country, 0 changes remain |
-| Set, 0 changes left | Different supported code | Reject, preserve country |
-
-Use a conditional insert or update so concurrent initializations and edits
-cannot both succeed against the same prior state. Reject a stale preview
-even when another picker set the first country during confirmation. Otherwise
-a free first selection could silently become a permanent change.
-
-| Response | Recovery |
-| --- | --- |
-| 404 `not_linked` | Offer linking. |
-| 409 `country_changed` | Link or country changed. Read again and require a fresh preview. |
-| 409 `country_change_used` | Show the current flag as read-only. |
-| 409 `idempotency_conflict` | Stop and reconcile the command. |
-| 422 `invalid_country` | Refresh supported choices. No change consumed. |
-| Timeout or 503 | Retry with the same actor, key, path and exact JSON bytes. If uncertain, read the account again. |
-
-Use the existing seven-day player receipts. An exact replay returns the
-original result, which can predate a subsequent edit. Read current state
-before offering any further action. The lifetime limit survives receipt expiry.
+For a subsequent change, use the code shown in the preview as the expected
+value. Success returns `country_code` and `country_changes_remaining`.
+The comparison and save use one transaction. An unchanged choice consumes
+nothing. HTTP 400 indicates an invalid request. HTTP 409 means a stale
+preview (`country_changed`) or a locked profile (`country_change_used`).
+Reopen My Info after a conflict or uncertain save. Never auto-retry with
+a new expected value.
 
 ## Local supply times
 
@@ -160,7 +69,7 @@ provides another estimate.
 
 ### Private scheduling API
 
-Use the same actor, certificate and receipt rules as the country picker.
+Use Natara's manage certificate, authenticated Discord actor and a fresh idempotency key per confirmed change.
 GET `/internal/natara/v1/players/me/time-zone` returns a schedule. Times
 ending in `_utc` are Unix seconds. The country is for optional suggestions.
 
@@ -265,7 +174,7 @@ client may show an old gauge until it requests GetExtra again.
 - Check that a locale and automatic time offset leave the flag neutral. Race two
   different final choices. Only one write can win in each case.
 - Check a repeated button click, a lost response, a relink during a preview,
-  a stale menu, an unsupported code and a final change after receipt expiry.
+  a stale menu, an unsupported code and an expired browser session.
 - Compare the profile and social flags after signing in again. Check that
   the same picture and supply schedule remain in place.
 - Check export and erasure for both an unset and a locked country.

@@ -116,7 +116,9 @@
     if (!response.ok) {
       let code='service_unavailable';
       try { code=(await response.json()).error||code; } catch (_) {}
-      throw new Error(m(hasMessage(code) ? code : 'generic_error'));
+      const error = new Error(m(hasMessage(code) ? code : 'generic_error'));
+      error.code = code;
+      throw error;
     }
     return response.json();
   }
@@ -138,6 +140,82 @@
     bridge.SetData(JSON.stringify(payload)); bridge.CloseView(); return true;
   }
   async function loadMe() { me=await api('/me'); return me; }
+  function setupFlag() {
+    if (!$('flag-panel') || !Array.isArray(me.supported_country_codes)) return;
+    const panel=$('flag-panel'), edit=$('flag-edit'), picker=$('flag-picker');
+    const search=$('flag-search'), select=$('flag-select'), review=$('flag-review');
+    const save=$('flag-save'), cancel=$('flag-cancel'), notice=$('flag-status');
+    // The localized page supplies names, PV supplies the selectable codes.
+    const names = new Map(Array.from(select.options, o => [o.value, o.text]));
+    const codes = Array.from(names.keys()).filter(code => me.supported_country_codes.includes(code));
+    function label(code) {
+      if (!code) return '🌐 ' + m('flag_neutral');
+      const flag = Array.from(code, c => String.fromCodePoint(127397 + c.charCodeAt(0))).join('');
+      return flag + ' ' + (names.get(code) || code);
+    }
+    function render() {
+      panel.hidden=false;
+      $('flag-current').textContent=label(me.country_code);
+      edit.hidden=me.country_changes_remaining !== 1;
+      edit.textContent=m(me.country_code ? 'flag_edit' : 'flag_choose');
+      $('flag-left').textContent=edit.hidden ? m('flag_locked') : me.country_code ? m('flag_left') : '';
+      edit.setAttribute('aria-expanded','false');
+      picker.hidden=true;
+    }
+    function filter() {
+      const q=search.value.trim().toLowerCase();
+      const matches=codes.filter(c => c!==me.country_code && names.get(c).toLowerCase().includes(q));
+      select.options.length=0;
+      select.add(new Option(m(matches.length ? 'flag_select' : 'flag_none'),''));
+      matches.forEach(code => select.add(new Option(label(code),code)));
+      if (matches.length===1) select.selectedIndex=1;
+      review.disabled=!select.value;
+    }
+    let pending;
+    edit.onclick=() => {
+      if (!picker.hidden) { cancel.click(); return; }
+      edit.setAttribute('aria-expanded','true');
+      notice.textContent=search.value='';
+      picker.hidden=$('flag-fields').hidden=review.hidden=false;
+      $('flag-preview').hidden=save.hidden=true;
+      filter();
+      search.focus();
+    };
+    search.oninput=filter;
+    select.onchange=() => { review.disabled=!select.value; };
+    cancel.onclick=() => { pending=null; render(); edit.focus(); };
+    review.onclick=() => {
+      if (!select.value) return;
+      pending={country_code:select.value, expected_country_code:me.country_code};
+      $('flag-change').textContent=label(me.country_code)+' → '+label(select.value);
+      $('flag-warning').textContent=m(me.country_code ? 'flag_last' : 'flag_first');
+      save.textContent=m(me.country_code ? 'flag_confirm' : 'flag_set');
+      $('flag-fields').hidden=review.hidden=true;
+      $('flag-preview').hidden=save.hidden=false;
+      cancel.focus();
+    };
+    save.onclick=async () => {
+      if (!pending || save.disabled) return;
+      save.disabled=cancel.disabled=edit.disabled=true;
+      try {
+        const result=await api('/country',pending);
+        me.country_code=result.country_code;
+        me.country_changes_remaining=result.country_changes_remaining;
+        render();
+        notice.textContent=m('flag_saved');
+      } catch (error) {
+        // Never submit a second choice against a stale or uncertain state.
+        picker.hidden=edit.hidden=true;
+        edit.setAttribute('aria-expanded','false');
+        notice.textContent=['country_changed','country_change_used'].includes(error.code)
+          ? m('flag_stale') : failure(error);
+      } finally {
+        pending=null;
+        save.disabled=cancel.disabled=edit.disabled=false;
+      }
+    };
+    render();
+  }
   function showAccount() {
     const s=me.statistics;
     $('account-content').hidden=false; status('');
@@ -192,7 +270,7 @@
     }
     wire('discord-login',() => { location.assign('/oauth/discord/start?lang='+encodeURIComponent(locale)); });
     if (page==='account') {
-      await loadMe(); showAccount();
+      await loadMe(); showAccount(); setupFlag();
       // Both buttons use the same authenticated request and in-flight guard.
       if ($('quick-link')) $('quick-link').addEventListener('click', () => $('link-discord').click());
       wire('link-discord',async () => {

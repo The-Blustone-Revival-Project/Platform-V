@@ -332,3 +332,92 @@ func TestRetrieveCombinedExport(t *testing.T) {
 		t.Fatal("wrong download or reused ticket")
 	}
 }
+
+func TestBrowserCountry(t *testing.T) {
+	h, _, cookie, csrf := browserGuest(t)
+	origin := h.Service.PublicURL
+	const path = "/web-api/country"
+	sendChoice := func(body any) *httptest.ResponseRecorder {
+		return browserRequest(h, "POST", path, body, cookie, csrf, origin)
+	}
+	first := map[string]any{"country_code": "JP", "expected_country_code": nil}
+	me := browserRequest(h, "GET", "/web-api/me", nil, cookie, "", origin)
+	var fields map[string]any
+	if json.Unmarshal(me.Body.Bytes(), &fields) != nil || fields["country_code"] != nil || fields["country_changes_remaining"] != float64(1) || len(fields["supported_country_codes"].([]any)) != 246 {
+		t.Fatal("initial flag")
+	}
+	for _, tc := range []struct {
+		w    *httptest.ResponseRecorder
+		want int
+	}{
+		{browserRequest(h, "POST", path, first, nil, csrf, origin), 401},
+		{browserRequest(h, "POST", path, first, cookie, "", origin), 403},
+		{browserRequest(h, "POST", path, first, cookie, csrf, "https://other.invalid"), 403},
+		{browserRequest(h, "GET", path, nil, cookie, "", origin), 405},
+		{sendChoice(map[string]any{"country_code": "JP"}), 400},
+		{sendChoice(map[string]any{"country_code": "VS", "expected_country_code": nil}), 400},
+		{sendChoice(map[string]any{"country_code": "CA", "expected_country_code": nil, "pvid": 3}), 400},
+	} {
+		if tc.w.Code != tc.want {
+			t.Fatalf("want %d got %d %s", tc.want, tc.w.Code, tc.w.Body.String())
+		}
+	}
+	// Two previews saw the neutral flag. The loser must not spend the remaining change.
+	results := make(chan *httptest.ResponseRecorder, 2)
+	for _, code := range []string{"JP", "CA"} {
+		go func() { results <- sendChoice(map[string]any{"country_code": code, "expected_country_code": nil}) }()
+	}
+	a, b := <-results, <-results
+	if a.Code != 200 {
+		a, b = b, a
+	}
+	if a.Code != 200 || b.Code != 409 || !strings.Contains(b.Body.String(), "country_changed") || json.Unmarshal(a.Body.Bytes(), &fields) != nil || fields["country_changes_remaining"] != float64(1) {
+		t.Fatal(a.Code, b.Code, a.Body.String(), b.Body.String())
+	}
+	code := fields["country_code"]
+	if w := sendChoice(map[string]any{"country_code": code, "expected_country_code": code}); w.Code != 200 || !strings.Contains(w.Body.String(), `"country_changes_remaining":1`) {
+		t.Fatal(w.Body.String())
+	}
+	if w := sendChoice(map[string]any{"country_code": "GB", "expected_country_code": code}); w.Code != 200 || !strings.Contains(w.Body.String(), `"country_changes_remaining":0`) {
+		t.Fatal(w.Body.String())
+	}
+	if w := sendChoice(map[string]any{"country_code": "US", "expected_country_code": "GB"}); w.Code != 409 || !strings.Contains(w.Body.String(), "country_change_used") {
+		t.Fatal(w.Body.String())
+	}
+}
+
+func TestLinkedBrowserCountryOrigin(t *testing.T) {
+	s := fixture(t)
+	h := Public{Service: s}
+	id := link(t, s, "3001").PVID
+	s.LoginURL = "https://login.example"
+	for _, origin := range []string{s.LoginURL, s.PublicURL} {
+		w := httptest.NewRecorder()
+		if err := h.newBrowserSession(w, httptest.NewRequest("GET", origin+"/", nil), id, nil, "en"); err != nil {
+			t.Fatal(err)
+		}
+		cookie := w.Result().Cookies()[0]
+		req := httptest.NewRequest("GET", origin+"/web-api/me", nil)
+		req.AddCookie(cookie)
+		me := httptest.NewRecorder()
+		h.ServeHTTP(me, req)
+		var data map[string]any
+		if json.Unmarshal(me.Body.Bytes(), &data) != nil || data["discord_linked"] != true {
+			t.Fatal(me.Code)
+		}
+		req = httptest.NewRequest("POST", origin+"/web-api/country", strings.NewReader(`{"country_code":"JP","expected_country_code":null}`))
+		req.AddCookie(cookie)
+		req.Header.Set("X-CSRF-Token", data["csrf_token"].(string))
+		req.Header.Set("Origin", origin)
+		req.Header.Set("Content-Type", "application/json")
+		reply := httptest.NewRecorder()
+		h.ServeHTTP(reply, req)
+		want := 200
+		if origin == s.LoginURL {
+			want = 404
+		}
+		if reply.Code != want {
+			t.Fatal(origin, reply.Code, reply.Body.String())
+		}
+	}
+}

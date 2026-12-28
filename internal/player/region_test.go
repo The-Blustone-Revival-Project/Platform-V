@@ -45,24 +45,19 @@ func TestRegionalPreferences(t *testing.T) {
 		}
 		return out.Data
 	}
-	first := request("country", "", "", 200)
-	if first["country_code"] != nil || len(first["supported_country_codes"].([]any)) != 246 {
-		t.Fatal("unexpected choices")
-	}
-	request("country", "missing", `"country_code":"JP"`, 422)
-	request("country", "unsupported", `"country_code":"VS","expected_country_code":null`, 422)
-	a := request("country", "first", `"country_code":"JP","expected_country_code":null`, 200)
-	if a["changes_remaining"] != float64(1) {
-		t.Fatal(a)
-	}
-	request("country", "stale", `"country_code":"CA","expected_country_code":null`, 409)
-	for range 2 {
-		changed := request("country", "change", `"country_code":"CA","expected_country_code":"JP"`, 200)
-		if changed["changes_remaining"] != float64(0) {
-			t.Fatal(changed)
+	// The same account can choose its flag from My Info independently of its schedule.
+	request("country", "", "", 404)
+	request("country", "removed", `"country_code":"JP","expected_country_code":null`, 404)
+	if err := s.Store.Transaction(t.Context(), func(tx *sql.Tx) error {
+		for _, choice := range []countryChoice{{json.RawMessage("null"), "JP"}, {json.RawMessage(`"JP"`), "CA"}} {
+			if _, e := s.chooseCountry(t.Context(), tx, id, choice); e != nil {
+				return e
+			}
 		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
-	request("country", "again", `"country_code":"JP","expected_country_code":"CA"`, 409)
 	req := `"mode":"manual","revision":0,"offset_minutes":540`
 	for i, value := range []string{"-721", "841", "null", "0.5", `"Asia/Tokyo"`} {
 		request("time-zone", fmt.Sprintf("bad%d", i), strings.Replace(req, "540", value, 1), 422)
@@ -76,7 +71,7 @@ func TestRegionalPreferences(t *testing.T) {
 	if e := s.Store.Transaction(ctx, func(tx *sql.Tx) error { return region.ApplyLogin(ctx, tx, id, now) }); e != nil {
 		t.Fatal(e)
 	}
-	if login.Country != "CA" || request("country", "", "", 200)["country_code"] != "CA" {
+	if login.Country != "CA" {
 		t.Fatal("overwrote flag")
 	}
 	pending := request("time-zone", "move", `"mode":"manual","revision":1,"offset_minutes":0`, 200)

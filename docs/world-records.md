@@ -53,8 +53,18 @@ also removed. Backups follow their own retention period.
   date indicates an earlier discovery with no reliable timestamp.
 - A sign-in is a successful lobby entry on a distinct UTC day. Retain the
   last date, running streak, best streak and count, without a daily log.
-- Adventure stages and areas count distinct progress in the furthest run.
-  Stage victories include successful repeated manual completions.
+- Highest stage records sequential clears before the stage 500 rewind. Older
+  snapshots use the previous distinct-stage count. Mirage depth is the
+  deepest floor reached. Dispatches count completed runs, including runs
+  finished before cancellation. New event counters start at rollout.
+- Discovery names come from the world's hunter catalog with the next
+  gameplay snapshot. Only discovered references have dates or names.
+- Fight Club defense includes unranked practice. A Blitz attack wins by
+  clearing the camp. Incoming Blitz combat is not simulated. Leave defense
+  counters absent until actual outcomes exist. Placing defenders earns points
+  but does not count as a victory.
+- Fuel requests and assists count accepted guild actions once, regardless
+  of fuel amount. Chat message counts and streaks are lifetime only.
 - Received and used are net changes per successful gameplay operation.
   Passive regeneration before a request, opening balances and external
   adjustments are excluded. Manda is the world balance. These counters
@@ -64,7 +74,7 @@ also removed. Backups follow their own retention period.
   the guaranteed eleventh slot, selections, tutorial, daily and event draws.
   This describes observed outcomes and does not predict the next draw.
 
-## Private lifetime rankings
+## Lifetime rankings
 
 The existing PV worker checks each configured world every minute. It computes
 rankings once per UTC day after records arrive. A restart resumes a missed
@@ -79,12 +89,20 @@ on a page request. Numbers may change before the badges refresh.
   100 both get Top 2%. No one gets Top 1% before 100 players qualify.
 - Hide zero results and Top 100%. Award gold for Top 1%, silver through
   Top 5% and bronze through Top 10%. Other ranks use a plain badge.
-- Rank received and spent amounts separately. For the recruitment rate,
+- Rank received and spent amounts separately. Wealth is received minus
+  spent, including negative and zero net results for players with activity
+  in that currency. Require ten such players per currency. For the recruitment rate,
   compare only players with 100 or more qualifying draws, using exact
   fractions. The same 10-player minimum applies to this smaller group.
 - Only the honor world ranks resets. Switching to current run hides all
   rankings. Account erasure deletes cached rankings alongside the records.
-  No other player's score or identity is included in the results.
+- Only authenticated My Page responses include the top five places and
+  current confirmed nicknames per metric. Equal scores share a place.
+  Break ties at the five-name cutoff by player ID. Omit frozen, erased,
+  unnamed and players blocked in either direction without renumbering. No raw scores,
+  balances or other players' IDs are sent. Exports omit these lists.
+- Deploy PV before enabling the updated world publisher. Older consumers
+  reject unknown snapshot fields. Existing rankings refresh the next UTC day.
 
 Use one ranking worker per PV database. Daily refreshes use short read and
 write batches. A derived ranking may reflect changes during the scan. Retain

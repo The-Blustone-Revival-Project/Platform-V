@@ -81,8 +81,28 @@ func TestDailyWorldRankingPublication(t *testing.T) {
 	if get(100)[0].Top != nil {
 		t.Fatal("read calculated rankings")
 	}
+	exec("UPDATE accounts SET nickname='Player'||pvid,nickname_confirmed=1")
+	exec("INSERT INTO chat_stats VALUES(100,1,50,2,3,2)")
 	rank(1)
 	rank(2)
+	leaders := func() map[string][]leaderName {
+		r := get(1)[0]
+		if r.Leaders != nil {
+			t.Fatal("names outside My Page")
+		}
+		if err := s.Store.Transaction(ctx, func(tx *sql.Tx) error { return r.loadLeaders(ctx, tx, 1) }); err != nil {
+			t.Fatal(err)
+		}
+		return r.Leaders
+	}
+	if rows := leaders()["days"]; len(rows) != 5 || rows[0].Name != "Player100" || rows[0].Place != 1 || get(100)[0].Top["chatSocial"] != 1 {
+		t.Fatal(rows)
+	}
+	exec("INSERT INTO social_edges VALUES(1,100,'block',1),(99,1,'block',1)")
+	if rows := leaders()["days"]; len(rows) != 3 || rows[0].Place != 3 {
+		t.Fatal(rows)
+	}
+
 	first := get(100)[0]
 	if first.Top["days"] != 1 || first.Top["resets"] != 1 || first.RankedOn != "2026-12-25" || get(101)[0].Top != nil {
 		t.Fatal("synthetic account or date", first)
@@ -97,11 +117,12 @@ func TestDailyWorldRankingPublication(t *testing.T) {
 	}
 	day = day.Add(24 * time.Hour)
 	rank(1)
-	if get(100)[0].Top != nil || get(99)[0].Top["days"] != 1 {
+	if get(100)[0].Top["days"] != 0 || get(100)[0].Top["chatSocial"] != 1 || get(99)[0].Top["days"] != 1 {
 		t.Fatal("new generation")
 	}
 	exec("DELETE FROM world_records WHERE pvid=99")
 	exec("CREATE TEMP TABLE check_erased(n INTEGER CHECK(n=0))")
+	exec("INSERT INTO check_erased SELECT COUNT(*) FROM world_leaders WHERE pvid=99")
 	exec("INSERT INTO check_erased SELECT COUNT(*) FROM world_rankings WHERE pvid=99")
 }
 
@@ -116,5 +137,21 @@ func BenchmarkWorldBadges(b *testing.B) {
 			group.add(uint32(i), recordBody{Lifetime: recordTotals{Counts: c}}, false)
 		}
 		group.badges()
+	}
+}
+
+func TestNetWealthAndProgress(t *testing.T) {
+	group := standings{scores: map[string][]score{}}
+	for i := 1; i <= 10; i++ {
+		c := map[string]int64{"fuel_received": int64(i), "fuel_used": 5, "stages": int64(i), "victories": 10, "areas": 1}
+		b := recordBody{Lifetime: recordTotals{Counts: c, Hunters: map[string]string{"009": ""}}, Names: map[string]string{"009": "Akasha"}}
+		if !b.valid() {
+			t.Fatal("old snapshot")
+		}
+		group.add(uint32(i), b, false)
+	}
+	top := group.badges()
+	if top[10]["highest_stage"] != 10 || top[10]["fuel_wealth"] != 10 || top[5]["fuel_wealth"] != 60 || top[2]["fuel_wealth"] != 90 {
+		t.Fatal(top)
 	}
 }

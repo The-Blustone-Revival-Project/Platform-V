@@ -44,6 +44,8 @@ func (s *SQLite) ensurePlayerSchema() error {
 		`CREATE TABLE IF NOT EXISTS chat_stats(pvid INTEGER REFERENCES accounts(pvid) ON DELETE CASCADE,server_id INTEGER,social INTEGER,guild INTEGER,days INTEGER,best INTEGER,PRIMARY KEY(pvid,server_id))`,
 		`CREATE TABLE IF NOT EXISTS world_records(pvid INTEGER NOT NULL,server_id INTEGER NOT NULL,revision INTEGER NOT NULL,name TEXT NOT NULL,body BLOB NOT NULL,PRIMARY KEY(pvid,server_id))`,
 		`CREATE INDEX IF NOT EXISTS records_by_world ON world_records(server_id,pvid)`,
+		`CREATE TABLE IF NOT EXISTS world_leaders(server_id INTEGER NOT NULL,day TEXT NOT NULL,metric TEXT NOT NULL,place INTEGER NOT NULL,pvid INTEGER NOT NULL,PRIMARY KEY(server_id,day,metric,pvid),FOREIGN KEY(pvid,server_id) REFERENCES world_records(pvid,server_id) ON DELETE CASCADE)`,
+		`CREATE INDEX IF NOT EXISTS leaders_by_player ON world_leaders(pvid,server_id)`,
 		`CREATE TABLE IF NOT EXISTS ranking_days(server_id INTEGER PRIMARY KEY,day TEXT NOT NULL)`,
 		`CREATE TABLE IF NOT EXISTS world_rankings(pvid INTEGER NOT NULL,server_id INTEGER NOT NULL,day TEXT NOT NULL,badges BLOB NOT NULL,PRIMARY KEY(server_id,day,pvid),FOREIGN KEY(pvid,server_id) REFERENCES world_records(pvid,server_id) ON DELETE CASCADE)`,
 		`CREATE INDEX IF NOT EXISTS rankings_by_player ON world_rankings(pvid,server_id)`,

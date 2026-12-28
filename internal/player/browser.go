@@ -317,6 +317,11 @@ func (p Public) browserAPI(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return err
 			}
+			for i := range stats.Records {
+				if err := stats.Records[i].loadLeaders(r.Context(), tx, session.PVID); err != nil {
+					return err
+				}
+			}
 			profile := p.Service.browserPhotoURL(identity)
 			worldNames := map[int32]string{}
 			if p.Service.Registry != nil {

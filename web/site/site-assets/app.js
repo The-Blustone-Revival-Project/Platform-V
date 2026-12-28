@@ -30,7 +30,8 @@
     records.forEach((r, i) => world.add(new Option((me.world_names || {})[r.server_id] || r.name, i)));
     function draw() {
       const record = records[world.selectedIndex], snapshot = record.snapshot;
-      const totals = snapshot[run.value], c = totals.counts || {}, hunters = Object.entries(totals.hunters || {});
+      const totals = snapshot[run.value], c = totals.counts || {}, names = snapshot.hunter_names || {};
+      const hunters = Object.entries(totals.hunters || {}).filter(([ref]) => typeof names[ref] === 'string');
       data.replaceChildren();
       function add(tag, text, parent = data) {
         const el = document.createElement(tag);
@@ -46,11 +47,28 @@
         result.className = 'record-result';
         add('strong', value, result);
         const pct = top[metric];
-        if (Number.isInteger(pct) && pct > 0 && pct < 100) {
+        const leaders = lifetime && record.leaders && record.leaders[metric];
+        const ranked = Number.isInteger(pct) && pct > 0 && pct < 100;
+        if (ranked || (leaders && leaders.length)) {
           const tier = pct === 1 ? 'gold' : pct <= 5 ? 'silver' : pct <= 10 ? 'bronze' : '';
           const medal = {gold:'🥇 ', silver:'🥈 ', bronze:'🥉 '}[tier] || '';
-          const badge = add('span', medal + labels.top.replace('{n}', number(pct)), result);
+          const text = ranked ? medal + labels.top.replace('{n}', number(pct)) : labels.leaders;
+          const badge = add('button', text, result);
+          badge.type = 'button';
           badge.className = 'rank-badge ' + tier;
+          badge.setAttribute('aria-expanded', 'false');
+          badge.setAttribute('aria-label', (labels[key] || key) + ' · ' + text + (ranked ? ' · ' + labels.leaders : ''));
+          const panel = add('div', '', parent);
+          panel.className = 'record-leaders';
+          panel.hidden = true;
+          badge.onclick = () => {
+            panel.hidden = !panel.hidden;
+            badge.setAttribute('aria-expanded', String(!panel.hidden));
+            if (panel.childElementCount) return;
+            add('strong', labels.leaders, panel);
+            if (!leaders || !leaders.length) add('p', labels.noLeaders, panel);
+            else leaders.forEach(entry => add('div', '#' + number(entry.place) + '  ' + entry.name, panel));
+          };
         }
         return line;
       }
@@ -59,29 +77,43 @@
         const ranked = new Date(record.ranked_on + 'T00:00:00Z').toLocaleDateString(locale, {timeZone:'UTC'});
         add('p', labels.ranked.replace('{date}', ranked), data).className = 'fine rank-date';
       }
-      ['days','longest','stages','areas','victories'].forEach(k => row(k, number(c[k] || 0)));
+      ['days','longest','highest_stage','dispatches','mirage_depth'].forEach(k => row(k, number(c[k] || 0)));
       row('hunters', number(hunters.length));
       if (hunters.length) {
         const list = add('details', '');
         add('summary', labels.first, list);
         hunters.sort((a,b) => (a[1] || 'z').localeCompare(b[1] || 'z'));
-        hunters.forEach(([ref, day]) => row('#' + ref, day || '—', list));
+        hunters.forEach(([ref, day]) => row(names[ref], day || '—', list, null));
       }
-      if (lifetime && record.chat) {
-        add('h3', labels.chat);
-        ['Social', 'Guild', 'Days', 'Best'].forEach(k => row('chat' + k, number(record.chat[k])));
+      for (const mode of ['club','blitz']) {
+        add('h3', labels[mode]);
+        for (const side of ['attack','defense']) {
+          for (const outcome of ['wins','losses']) {
+            const key = mode + '_' + side + '_' + outcome;
+            const pending = mode === 'blitz' && side === 'defense' && c[key] == null;
+            row(labels[side] + ' · ' + labels[outcome], pending ? '—' : number(c[key] || 0), data, key);
+          }
+        }
+        if (mode === 'club' || c.blitz_defense_wins == null)
+          add('p', labels[mode + 'Note']).className = 'fine';
       }
+      add('h3', labels.chat);
+      if (lifetime) {
+        ['Social', 'Guild', 'Days', 'Best'].forEach(k => row('chat' + k, number((record.chat || {})[k] || 0)));
+      }
+      ['support_requested','support_provided'].forEach(k => row(k, number(c[k] || 0)));
       add('h3', labels.money);
       ['fuel','rupees','helium','invites','manda'].forEach(k => {
-        for (const direction of ['received','used']) {
+        for (const direction of ['received','used','wealth']) {
           const metric = k + '_' + direction;
-          row(labels[k] + ' · ' + labels[direction], number(c[metric] || 0), data, metric);
+          const value = direction === 'wealth' ? (c[k+'_received'] || 0) - (c[k+'_used'] || 0) : c[metric] || 0;
+          row(labels[k] + ' · ' + labels[direction], number(value), data, metric);
         }
       });
       add('h3', labels.pulls);
       ['manda','daily','event'].forEach(k => row(k, number(c['pull_'+k] || 0), data, 'pull_'+k));
       Object.keys(c).filter(k => k.startsWith('pull_GC')).sort().forEach(k =>
-        row(labels.ticket + ' · ' + k.slice(5), number(c[k]), data, k));
+        row(labels[k.slice(5)] || labels.ticket, number(c[k]), data, k));
       row('ratio', c.random ? number(c.rare || 0) + ' / ' + number(c.random) + ' (' +
         new Intl.NumberFormat(locale, {style:'percent',maximumFractionDigits:1}).format((c.rare || 0)/c.random) + ')' : '—');
       add('h3', labels.gems);

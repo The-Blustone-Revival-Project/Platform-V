@@ -6,7 +6,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||require.resolve('playwri
 const base=process.env.WEB_TEST_URL||'http://127.0.0.1:18088';
 const out=process.env.WEB_SCREENSHOTS||path.resolve(__dirname,'../.tools/web-preview');fs.mkdirSync(out,{recursive:true});
 const locales={en:['A familiar world.','My Info'],ko:['익숙한 세계에서,','내 정보'],ja:['懐かしい世界で、','マイページ'],'zh-CN':['熟悉的世界，','我的信息'],'zh-TW':['熟悉的世界，','我的資訊']};
-const stats={records:[{name:'Test',server_id:1,chat:{Social:372,Guild:88,Days:26,Best:14},honor:true,ranked_on:'2026-12-25',top:{resets:1,days:5,ratio:10,fuel_used:15,pull_daily:16,gem_daily:18},snapshot:{resets:3,lifetime:{counts:{days:17,longest:12,stages:83,areas:8,victories:143,random:100,rare:20,fuel_received:1700,fuel_used:1450,rupees_received:67000,rupees_used:55000,helium_received:50,helium_used:36,invites_received:80,invites_used:42,manda_received:4200,manda_used:3000,pull_manda:110,pull_daily:6,gem_daily:2},hunters:{"009":"2026-11-02"}},run:{counts:{days:1}}}},
+const stats={records:[{name:'Test',server_id:1,chat:{Social:372,Guild:88,Days:26,Best:14},honor:true,ranked_on:'2026-12-25',top:{resets:1,days:5,ratio:10,fuel_used:15,pull_daily:16,gem_daily:18},leaders:{days:[{place:1,name:'<b>Scout</b>'}]},snapshot:{hunter_names:{'009':'Akasha','008':'Undiscovered'},resets:3,lifetime:{counts:{days:17,longest:12,highest_stage:83,dispatches:81,mirage_depth:143,club_attack_wins:74,blitz_attack_losses:51,support_requested:62,support_provided:70,pull_GC11:9,random:100,rare:20,fuel_received:1700,fuel_used:1450,rupees_received:67000,rupees_used:55000,helium_received:50,helium_used:36,invites_received:80,invites_used:42,manda_received:4200,manda_used:3000,pull_manda:110,pull_daily:6,gem_daily:2},hunters:{"009":"2026-11-02"}},run:{counts:{days:1}}}},
 {name:"Next",server_id:2,honor:false,snapshot:{resets:0,lifetime:{},run:{}}}],joined_at:'2026-11-02T12:00:00Z',account_age_days:42,discord_linked_at:null,discord_linked_days:null,tracking_since:'2026-11-02T12:00:00Z',days_adventuring:18,last_login_at:'2026-12-14T10:00:00Z',previous_login_at:'2026-12-12T10:00:00Z',seconds_since_previous_login:172800,worlds_visited:1,world_timeline:[{server_id:1,first_at:'2026-11-02T12:00:00Z',last_at:'2026-12-14T10:00:00Z'}],world_history_since_creation:true};
 (async()=>{
  const browser=await chromium.launch({headless:true});
@@ -44,6 +44,16 @@ const stats={records:[{name:'Test',server_id:1,chat:{Social:372,Guild:88,Days:26
       assert.equal(await page.locator('.rank-badge').count(),6);
       for (const tier of ['gold','silver','bronze']) assert.equal(await page.locator('.rank-badge.'+tier).count(),1);
       assert.match(await page.locator('.rank-date').innerText(),/2026/);
+      const records=page.locator('#record-data');
+      await records.locator('summary').click();
+      const content=await records.innerText();
+      assert(content.includes('Akasha') && !/Undiscovered|#009|GC11/.test(content));
+      for (const value of [83,81,143,74,51,62,70,250]) assert(content.includes(String(value)));
+      const badge=records.locator('.rank-badge.silver');
+      await badge.click();
+      assert.equal(await records.locator('.record-leaders:visible div').innerText(),'#1  <b>Scout</b>');
+      await badge.press('Enter');
+      assert.equal(await records.locator('.record-leaders:visible').count(),0);
       await page.selectOption('#record-run','run');
       assert.equal(await page.locator('.rank-badge,.rank-date').count(),0);
       assert.equal(await page.locator('.record-line strong').nth(1).innerText(),'1');

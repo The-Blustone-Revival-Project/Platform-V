@@ -15,18 +15,20 @@ import (
 )
 
 type worldRecord struct {
-	Chat     *chatCounters  `json:"chat,omitempty"`
-	World    int32          `json:"server_id"`
-	Name     string         `json:"name"`
-	Honor    bool           `json:"honor"`
-	RankedOn string         `json:"ranked_on,omitempty"`
-	Top      map[string]int `json:"top,omitempty"`
-	Snapshot recordBody     `json:"snapshot"`
+	Leaders  map[string][]leaderName `json:"leaders,omitempty"`
+	Chat     *chatCounters           `json:"chat,omitempty"`
+	World    int32                   `json:"server_id"`
+	Name     string                  `json:"name"`
+	Honor    bool                    `json:"honor"`
+	RankedOn string                  `json:"ranked_on,omitempty"`
+	Top      map[string]int          `json:"top,omitempty"`
+	Snapshot recordBody              `json:"snapshot"`
 }
 type recordBody struct {
-	Lifetime recordTotals `json:"lifetime"`
-	Run      recordTotals `json:"run"`
-	Resets   int64        `json:"resets"`
+	Names    map[string]string `json:"hunter_names,omitempty"`
+	Lifetime recordTotals      `json:"lifetime"`
+	Run      recordTotals      `json:"run"`
+	Resets   int64             `json:"resets"`
 }
 type recordTotals struct {
 	Counts  map[string]int64  `json:"counts"`
@@ -34,11 +36,16 @@ type recordTotals struct {
 	LastDay string            `json:"last_day"`
 }
 
-var counterName = regexp.MustCompile("^(days|longest|streak|victories|stages|areas|random|rare|gem_(daily|manda|mileage)|pull_(GC[0-9]{1,3}|daily|event|manda)|(fuel|invites|rupees|helium|manda)_(received|used))$")
+var counterName = regexp.MustCompile("^(days|longest|streak|highest_stage|dispatches|mirage_depth|(club|blitz)_(attack|defense)_(wins|losses)|support_(requested|provided)|victories|stages|areas|random|rare|gem_(daily|manda|mileage)|pull_(GC[0-9]{1,3}|daily|event|manda)|(fuel|invites|rupees|helium|manda)_(received|used))$")
 var hunterRef = regexp.MustCompile("^[a-zA-Z0-9_-]{1,32}$")
 
 func validDay(s string) bool { _, err := time.Parse(time.DateOnly, s); return s == "" || err == nil }
 func (b recordBody) valid() bool {
+	for ref, name := range b.Names {
+		if _, ok := b.Lifetime.Hunters[ref]; !ok || strings.TrimSpace(name) == "" || len(name) > 256 {
+			return false
+		}
+	}
 	if b.Resets < 0 || b.Resets > 1e12 {
 		return false
 	}
@@ -85,7 +92,7 @@ func (s *Service) ConfigureRecords(list, honor string) error {
 	return nil
 }
 func (s *Service) records(ctx context.Context, tx *sql.Tx, id uint32) ([]worldRecord, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT w.server_id,w.name,w.body,coalesce(r.day,''),r.badges,c.social,c.guild,c.days,c.best
+	rows, err := tx.QueryContext(ctx, `SELECT w.server_id,w.name,w.body,coalesce(d.day,''),r.badges,c.social,c.guild,c.days,c.best
  FROM world_records w LEFT JOIN chat_stats c ON c.pvid=w.pvid AND c.server_id=w.server_id
  LEFT JOIN ranking_days d ON d.server_id=w.server_id
  LEFT JOIN world_rankings r ON r.server_id=w.server_id AND r.day=d.day AND r.pvid=w.pvid
@@ -108,6 +115,7 @@ func (s *Service) records(ctx context.Context, tx *sql.Tx, id uint32) ([]worldRe
 		if err = json.Unmarshal(data, &r.Snapshot); err != nil {
 			return nil, err
 		}
+		r.Snapshot.upgrade()
 		if len(badges) > 0 {
 			if err = json.Unmarshal(badges, &r.Top); err != nil {
 				return nil, err
@@ -179,4 +187,17 @@ func (s *Service) acceptRecord(ctx context.Context, world int32, p map[string]st
  WHERE excluded.revision>world_records.revision`, rev, name, body, id, world)
 		return err
 	})
+}
+
+// Older worlds recorded the high water mark of sequentially cleared stages.
+func (b *recordBody) upgrade() {
+	for _, t := range []*recordTotals{&b.Lifetime, &b.Run} {
+		c := t.Counts
+		if c["stages"] > c["highest_stage"] {
+			c["highest_stage"] = c["stages"]
+		}
+		for _, key := range []string{"stages", "areas", "victories"} {
+			delete(c, key)
+		}
+	}
 }

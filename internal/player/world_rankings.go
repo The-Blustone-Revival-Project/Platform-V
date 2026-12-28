@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"math/bits"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -32,12 +33,23 @@ func (a score) higher(b score) bool {
 	return ah > bh || ah == bh && al > bl
 }
 
+type leader struct {
+	metric string
+	place  int
+	player uint32
+}
+type leaderName struct {
+	Place int    `json:"place"`
+	Name  string `json:"name"`
+}
 type standings struct {
+	leaders             []leader
 	players, recruiters int
 	scores              map[string][]score
 }
 
 func (t *standings) add(id uint32, record recordBody, honor bool) {
+	record.upgrade()
 	t.players++
 	add := func(key string, value, total int64) {
 		if value > 0 {
@@ -56,6 +68,13 @@ func (t *standings) add(id uint32, record recordBody, honor bool) {
 		}
 		add(k, n, 1)
 	}
+	// Shift signed net flows into the positive score range without changing order.
+	for _, key := range []string{"fuel", "rupees", "helium", "invites", "manda"} {
+		received, spent := c[key+"_received"], c[key+"_used"]
+		if received != 0 || spent != 0 {
+			add(key+"_wealth", 9_000_000_000_000_001+received-spent, 1)
+		}
+	}
 	if c["random"] >= minDraws {
 		t.recruiters++
 		add("ratio", c["rare"], c["random"])
@@ -66,13 +85,22 @@ func (t *standings) badges() map[uint32]map[string]int {
 	out := make(map[uint32]map[string]int)
 	for key, list := range t.scores {
 		n := t.players
+		// Only players with observed transactions participate in net wealth.
+		if strings.HasSuffix(key, "_wealth") {
+			n = len(list)
+		}
 		if key == "ratio" {
 			n = t.recruiters
 		}
 		if n < minPlayers {
 			continue
 		}
-		sort.Slice(list, func(i, j int) bool { return list[i].higher(list[j]) })
+		sort.Slice(list, func(i, j int) bool {
+			if list[i].higher(list[j]) {
+				return true
+			}
+			return !list[j].higher(list[i]) && list[i].player < list[j].player
+		})
 		for start := 0; start < len(list); {
 			end := start + 1
 			for end < len(list) && !list[start].higher(list[end]) {
@@ -80,6 +108,9 @@ func (t *standings) badges() map[uint32]map[string]int {
 			}
 			// Include the whole tied group and round up. Ten players tied for
 			// first in a field of 100 all receive Top 10%, never Top 1%.
+			for i := start; i < min(5, end); i++ {
+				t.leaders = append(t.leaders, leader{key, start + 1, list[i].player})
+			}
 			top := (100*end + n - 1) / n
 			if top < 100 {
 				for _, v := range list[start:end] {
@@ -133,11 +164,14 @@ func (s *Service) rankWorld(ctx context.Context, world int32) error {
 	type input struct {
 		id   uint32
 		body []byte
+		chat [4]int64
 	}
 	for {
 		var page []input
 		err = s.Store.Transaction(ctx, func(tx *sql.Tx) error {
-			rows, e := tx.QueryContext(ctx, `SELECT w.pvid,w.body FROM world_records w JOIN accounts a ON a.pvid=w.pvid
+			rows, e := tx.QueryContext(ctx, `SELECT w.pvid,w.body,coalesce(c.social,0),coalesce(c.guild,0),coalesce(c.days,0),coalesce(c.best,0)
+ FROM world_records w JOIN accounts a ON a.pvid=w.pvid
+ LEFT JOIN chat_stats c ON c.server_id=w.server_id AND c.pvid=w.pvid
  WHERE w.server_id=? AND w.pvid>? AND a.account_kind='player' ORDER BY w.pvid LIMIT ?`, world, cursor, rankBatch)
 			if e != nil {
 				return e
@@ -145,7 +179,7 @@ func (s *Service) rankWorld(ctx context.Context, world int32) error {
 			defer rows.Close()
 			for rows.Next() {
 				var r input
-				if e = rows.Scan(&r.id, &r.body); e != nil {
+				if e = rows.Scan(&r.id, &r.body, &r.chat[0], &r.chat[1], &r.chat[2], &r.chat[3]); e != nil {
 					return e
 				}
 				page = append(page, r)
@@ -159,6 +193,12 @@ func (s *Service) rankWorld(ctx context.Context, world int32) error {
 			var b recordBody
 			if err = json.Unmarshal(r.body, &b); err != nil {
 				return err
+			}
+			if b.Lifetime.Counts == nil {
+				b.Lifetime.Counts = map[string]int64{}
+			}
+			for i, k := range []string{"chatSocial", "chatGuild", "chatDays", "chatBest"} {
+				b.Lifetime.Counts[k] = r.chat[i]
 			}
 			t.add(r.id, b, world == s.HonorWorld)
 			cursor = r.id
@@ -195,7 +235,7 @@ func (s *Service) rankWorld(ctx context.Context, world int32) error {
 		if e != nil {
 			return e
 		}
-		batch = append(batch, input{id, data})
+		batch = append(batch, input{id: id, body: data})
 		if len(batch) == rankBatch {
 			if err = flush(); err != nil {
 				return err
@@ -209,7 +249,46 @@ func (s *Service) rankWorld(ctx context.Context, world int32) error {
 		}
 	}
 	return s.Store.Transaction(ctx, func(tx *sql.Tx) error {
-		_, e := tx.ExecContext(ctx, "INSERT OR REPLACE INTO ranking_days VALUES(?,?)", world, day)
+		if _, e := tx.ExecContext(ctx, "DELETE FROM world_leaders WHERE server_id=?", world); e != nil {
+			return e
+		}
+		stmt, e := tx.PrepareContext(ctx, `INSERT INTO world_leaders SELECT server_id,?,?,?,pvid FROM world_records WHERE server_id=? AND pvid=?`)
+		if e != nil {
+			return e
+		}
+		defer stmt.Close()
+		for _, v := range t.leaders {
+			if _, e = stmt.ExecContext(ctx, day, v.metric, v.place, world, v.player); e != nil {
+				return e
+			}
+		}
+		_, e = tx.ExecContext(ctx, "INSERT OR REPLACE INTO ranking_days VALUES(?,?)", world, day)
 		return e
 	})
+}
+
+// Resolve names only for the signed-in browser. A block or name change takes
+// effect immediately, without waiting for the next standings calculation.
+func (r *worldRecord) loadLeaders(ctx context.Context, tx *sql.Tx, viewer uint32) error {
+	if r.RankedOn == "" {
+		return nil
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT l.metric,l.place,a.nickname FROM world_leaders l JOIN accounts a ON a.pvid=l.pvid
+ WHERE l.server_id=? AND l.day=? AND a.account_kind='player' AND a.frozen=0 AND a.nickname_confirmed=1 AND a.nickname<>'' AND `+noBlock+`
+ AND EXISTS(SELECT 1 FROM world_records w JOIN accounts p ON p.pvid=w.pvid WHERE w.server_id=? AND p.account_kind='player' LIMIT 1 OFFSET ?)
+ ORDER BY l.metric,l.place,l.pvid`, r.World, r.RankedOn, viewer, viewer, r.World, minPlayers-1)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	r.Leaders = map[string][]leaderName{}
+	for rows.Next() {
+		var key string
+		var v leaderName
+		if err = rows.Scan(&key, &v.Place, &v.Name); err != nil {
+			return err
+		}
+		r.Leaders[key] = append(r.Leaders[key], v)
+	}
+	return rows.Err()
 }

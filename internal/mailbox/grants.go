@@ -263,38 +263,39 @@ func (s *Service) Visitors(ctx context.Context, world int32, ids []uint32) ([]ui
 
 // SupplyPreview checks the world's live worker configuration and (optionally)
 // save existence. Reuse the configured mTLS summary channel, never public URLs.
-func (s *Service) SupplyPreview(ctx context.Context, world int32, owner string, id uint32) (bool, error) {
+func (s *Service) SupplyPreview(ctx context.Context, world int32, owner string, id uint32) (bool, int64, error) {
 	e, ok := s.Worlds[world].(interface {
 		Destination
-		CheckSupply(context.Context, int32, uint32) (bool, error)
+		CheckSupply(context.Context, int32, uint32) (bool, int64, error)
 	})
 	if !ok || e.OwnerID() != owner || s.Authorize == nil || s.Authorize(ctx, world, owner) != nil {
-		return false, Unavailable
+		return false, 0, Unavailable
 	}
 	return e.CheckSupply(ctx, world, id)
 }
-func (e endpoint) CheckSupply(ctx context.Context, world int32, id uint32) (bool, error) {
+func (e endpoint) CheckSupply(ctx context.Context, world int32, id uint32) (bool, int64, error) {
 	if e.summary == "" {
-		return false, Unavailable
+		return false, 0, Unavailable
 	}
 	data, _ := json.Marshal(map[string]any{"world_id": world, "pvid": id, "supply_preview": true})
 	req, err := http.NewRequestWithContext(ctx, "POST", e.summary, bytes.NewReader(data))
 	if err != nil {
-		return false, err
+		return false, 0, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	res, err := e.client.Do(req)
 	if err != nil {
-		return false, Unavailable
+		return false, 0, Unavailable
 	}
 	defer res.Body.Close()
 	var v struct {
-		World   int32 `json:"world_id"`
-		Enabled bool  `json:"enabled"`
-		Exists  bool  `json:"exists"`
+		World    int32 `json:"world_id"`
+		Enabled  bool  `json:"enabled"`
+		Lifetime int64 `json:"claim_seconds"`
+		Exists   bool  `json:"exists"`
 	}
-	if res.StatusCode != 200 || json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&v) != nil || v.World != world || !v.Enabled {
-		return false, Unavailable
+	if res.StatusCode != 200 || json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&v) != nil || v.World != world || !v.Enabled || v.Lifetime < 60 || v.Lifetime > 365*86400 {
+		return false, 0, Unavailable
 	}
-	return v.Exists, nil
+	return v.Exists, v.Lifetime, nil
 }

@@ -514,16 +514,31 @@ identity with the acting owner and an Idempotency-Key.
 {"server_id":4,"audience":"player","nickname":"Example","fuel":45,"free_manda":20}
 ~~~
 
-For everyone use audience "all" and omit nickname. Each amount is a whole
+For everyone use audience "all" and omit nickname. Use "login" without
+nickname for a login event. Times are UTC Unix seconds. Omit starts_at
+for immediate availability or set a future opening for any audience.
+Only login events require ends_at, an exclusive deadline after the start.
+Natara accepts RFC 3339 timestamps with an explicit offset and shows
+the preview in Discord local time. An optional message replaces the
+default "World supplies" title. Use up to 48 printable characters on one
+line, without angle brackets, percent signs or surrounding spaces.
+
+~~~json
+{"server_id":4,"audience":"login","starts_at":1893456000,"ends_at":1894060800,"fuel":100,"message":"Happy New Year!"}
+~~~
+
+Each amount is a whole
 number from 0 to 100000 and at least one must be positive. The first response
-contains data.confirm. Show the world, audience and per-player amounts.
+contains data.confirm. Show the world, audience, schedule, title, claim_seconds and per-player amounts.
 After explicit confirmation repeat the POST with that value in confirm and
 a fresh key. Preserve this second key for any transport retry. PV resolves
 the name again and checks the same account, world, quantities and owner.
 A 409 needs a new preview. A 503 may mean submission is uncertain.
 
 A successful submission returns data.job_id and data.state "submitted".
-The worker must install the offer within five minutes. Players have seven
-days from submission to claim once in the Supply Inbox. There is no recall.
+The worker must install the offer within five minutes. The world sets
+claim_seconds (default seven days). The clock starts at the distribution
+opening for ordinary offers or at each player's first qualifying lobby
+entry for an event. The player claims once in the Supply Inbox. There is no recall.
 The world needs a matching owner and summary_url in MAIL_GRANTS_FILE,
 the PV queue producer and a configured supply-world-<id> consumer.

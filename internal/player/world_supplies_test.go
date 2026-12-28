@@ -16,8 +16,10 @@ import (
 
 type supplyTestWorld struct{ mailbox.Destination }
 
-func (supplyTestWorld) OwnerID() string                                          { return "2001" }
-func (supplyTestWorld) CheckSupply(context.Context, int32, uint32) (bool, error) { return true, nil }
+func (supplyTestWorld) OwnerID() string { return "2001" }
+func (supplyTestWorld) CheckSupply(context.Context, int32, uint32) (bool, int64, error) {
+	return true, 604800, nil
+}
 func TestOwnerSupplies(t *testing.T) {
 	s := fixture(t)
 	ctx := context.Background()
@@ -36,7 +38,7 @@ func TestOwnerSupplies(t *testing.T) {
 			Payload map[string]string
 			TTL     int `json:"ttl_seconds"`
 		}
-		if json.NewDecoder(r.Body).Decode(&b) != nil || r.URL.Path != "/supply-world-4/submit" || len(b.Payload) != 7 || b.Payload["pvid"] != fmt.Sprint(v.PVID) || b.Payload["authority"] != supplyAuthority(4, "2001") || b.TTL != 300 {
+		if json.NewDecoder(r.Body).Decode(&b) != nil || r.URL.Path != "/supply-world-4/submit" || len(b.Payload) != 11 || b.Payload["message"] != "Thanks!" || b.Payload["pvid"] != fmt.Sprint(v.PVID) || b.Payload["authority"] != supplyAuthority(4, "2001") || b.TTL != 300 {
 			t.Error(b)
 		}
 		jobs++
@@ -53,19 +55,28 @@ func TestOwnerSupplies(t *testing.T) {
 		if w.Code != want {
 			t.Fatalf("%d want %d: %s", w.Code, want, w.Body.String())
 		}
-		var out struct{ Data map[string]string }
+		var out struct{ Data map[string]any }
 		json.Unmarshal(w.Body.Bytes(), &out)
-		return out.Data["confirm"]
+		proof, _ := out.Data["confirm"].(string)
+		return proof
 	}
-	body := `{"server_id":4,"audience":"player","nickname":"moonrider","fuel":45,"free_manda":20}`
+	body := `{"server_id":4,"audience":"player","nickname":"moonrider","message":"Thanks!","fuel":45,"free_manda":20}`
 	call("1001", body, 403)
 	call("3001", body, 403)
 	call("2001", `{"server_id":4,"audience":"logins","fuel":1}`, 422)
 	call("2001", `{"server_id":4,"audience":"all","fuel":1,"iap":10}`, 422)
 	call("2001", `{"server_id":4,"audience":"all","fuel":1}`, 200)
+	now := s.now().Unix()
+	event := fmt.Sprintf(`{"server_id":4,"audience":"login","starts_at":%d,"ends_at":%d,"fuel":1}`, now+60, now+3600)
+	token := call("2001", event, 200)
+	call("2001", fmt.Sprintf(`{"server_id":4,"audience":"login","ends_at":%d,"fuel":1,"confirm":"%s"}`, now+3600, token), 409)
+	call("2001", fmt.Sprintf(`{"server_id":4,"audience":"login","ends_at":%d,"fuel":1}`, now), 422)
+	call("2001", `{"server_id":4,"audience":"all","ends_at":123,"fuel":1}`, 422)
 	proof := call("2001", body, 200)
 	confirmed := strings.TrimSuffix(body, "}") + `,"confirm":"` + proof + `"}`
 	call("2001", strings.Replace(confirmed, "45", "46", 1), 409)
+	call("2001", strings.Replace(confirmed, "Thanks!", "Other", 1), 409)
+	call("2001", strings.Replace(body, "Thanks!", "<markup>", 1), 422)
 	call("2001", confirmed, 200)
 	if jobs != 1 {
 		t.Fatal(jobs)

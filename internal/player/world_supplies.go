@@ -7,6 +7,9 @@ import (
 	"database/sql"
 	"fmt"
 	"net/http"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // The worker compares this opaque binding with the currently authorized
@@ -16,19 +19,27 @@ func supplyAuthority(world int32, owner string) string {
 }
 
 type supplyRequest struct {
+	Message  string `json:"message"`
 	World    int32  `json:"server_id"`
 	Audience string `json:"audience"`
 	Name     string `json:"nickname"`
 	Fuel     int    `json:"fuel"`
 	Free     int    `json:"free_manda"`
+	Start    int64  `json:"starts_at"`
+	End      int64  `json:"ends_at"`
 	Confirm  string `json:"confirm"`
 }
 
-func (v supplyRequest) valid() bool {
-	if v.World <= 0 || v.Fuel < 0 || v.Fuel > 100000 || v.Free < 0 || v.Free > 100000 || v.Fuel+v.Free == 0 {
+func (v supplyRequest) valid(now int64) bool {
+	if v.Start < 0 || v.Start > 2147483647 || v.End > 2147483647 || (v.Start != 0 && v.Start <= now) || (v.Audience != "login" && v.End != 0) {
+		return false
+	}
+	if !validSupplyMessage(v.Message) || v.World <= 0 || v.Fuel < 0 || v.Fuel > 100000 || v.Free < 0 || v.Free > 100000 || v.Fuel+v.Free == 0 {
 		return false
 	}
 	switch v.Audience {
+	case "login":
+		return v.Name == "" && v.End > max(v.Start, now)
 	case "all":
 		return v.Name == ""
 	case "player":
@@ -41,7 +52,7 @@ func (h Handler) worldSupplies(w http.ResponseWriter, r *http.Request, actor, ke
 	var v supplyRequest
 	s, ctx := h.Service, r.Context()
 	fail := func(status int, reason string) { send(w, status, map[string]string{"error": reason}) }
-	if decode(body, &v) != nil || !v.valid() {
+	if decode(body, &v) != nil || !v.valid(s.now().Unix()) {
 		fail(422, "invalid_supply")
 		return
 	}
@@ -69,7 +80,7 @@ func (h Handler) worldSupplies(w http.ResponseWriter, r *http.Request, actor, ke
 			return
 		}
 	}
-	exists, err := s.Mail.SupplyPreview(ctx, v.World, actor, pid)
+	exists, lifetime, err := s.Mail.SupplyPreview(ctx, v.World, actor, pid)
 	if err != nil {
 		fail(503, "supply_unavailable")
 		return
@@ -78,11 +89,15 @@ func (h Handler) worldSupplies(w http.ResponseWriter, r *http.Request, actor, ke
 		fail(404, "save_unavailable")
 		return
 	}
+	if max(v.Start, v.End) > 2147483647-lifetime {
+		fail(422, "invalid_supply")
+		return
+	}
 	// Bind confirmation to the resolved account, including across a name change.
 	authority := supplyAuthority(v.World, actor)
-	proof := digest(fmt.Sprintf("%s/%s/%d/%d/%d", authority, v.Audience, pid, v.Fuel, v.Free))
+	proof := digest(v.Message + "\x00" + fmt.Sprintf("%s/%s/%d/%d/%d/%d/%d/%d", authority, v.Audience, pid, v.Fuel, v.Free, v.Start, v.End, lifetime))
 	if v.Confirm == "" {
-		send(w, 200, map[string]any{"data": map[string]string{"confirm": proof}})
+		send(w, 200, map[string]any{"data": map[string]any{"confirm": proof, "claim_seconds": lifetime}})
 		return
 	}
 	if proof != v.Confirm {
@@ -93,7 +108,7 @@ func (h Handler) worldSupplies(w http.ResponseWriter, r *http.Request, actor, ke
 		fail(403, "owner_required")
 		return
 	}
-	job, err := s.submitSupply(ctx, v, pid, authority, key)
+	job, err := s.submitSupply(ctx, v, pid, authority, key, lifetime)
 	if err != nil {
 		fail(503, "submission_unconfirmed")
 		return
@@ -101,9 +116,23 @@ func (h Handler) worldSupplies(w http.ResponseWriter, r *http.Request, actor, ke
 	send(w, 200, map[string]any{"data": map[string]string{"job_id": job.ID, "state": "submitted"}})
 }
 
-func (s *Service) submitSupply(ctx context.Context, v supplyRequest, pid uint32, authority, key string) (queueReply, error) {
+func (s *Service) submitSupply(ctx context.Context, v supplyRequest, pid uint32, authority, key string, lifetime int64) (queueReply, error) {
 	world := fmt.Sprint(v.World)
-	p := map[string]string{"type": "world.supply.v1", "server_id": world, "authority": authority, "audience": v.Audience,
-		"fuel": fmt.Sprint(v.Fuel), "free_manda": fmt.Sprint(v.Free), "pvid": fmt.Sprint(pid)}
+	p := map[string]string{"message": v.Message, "type": "world.supply.v1", "server_id": world, "authority": authority, "audience": v.Audience,
+		"starts_at": fmt.Sprint(v.Start), "ends_at": fmt.Sprint(v.End), "claim_seconds": fmt.Sprint(lifetime), "fuel": fmt.Sprint(v.Fuel), "free_manda": fmt.Sprint(v.Free), "pvid": fmt.Sprint(pid)}
 	return s.Privacy.producer.call(ctx, "supply-world-"+world+"/submit", digest(authority+"/"+key), map[string]any{"payload": p, "ttl_seconds": 300, "max_attempts": 10})
+}
+
+// The native supply title is a single line. Exclude markup, format
+// placeholders and invisible control characters.
+func validSupplyMessage(text string) bool {
+	if !utf8.ValidString(text) || utf8.RuneCountInString(text) > 48 || text != strings.TrimSpace(text) || strings.ContainsAny(text, "<>%") {
+		return false
+	}
+	for _, r := range text {
+		if !unicode.IsPrint(r) {
+			return false
+		}
+	}
+	return true
 }

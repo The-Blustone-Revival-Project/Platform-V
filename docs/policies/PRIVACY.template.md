@@ -164,9 +164,36 @@ including the handling of provider-held copies.
 | Backups | {{BACKUP_RETENTION_EXPIRY_AND_RESTORE_DELETION_PROCESS}} |
 | Promotional material containing public profiles/results | {{PROMOTIONAL_MATERIAL_RETENTION_AND_REMOVAL}} |
 
-Platform deletion removes account access and queues applicable platform-owned
-cleanup. Some numeric identifier reservations remain to prevent reassignment;
-stable server IDs may remain while identifying fields are erased. Audit records,
+### What happens when you request account deletion
+
+**Access stops immediately.** When you confirm deletion, we freeze your account
+and invalidate active game and web sessions and pending export links. We keep
+your account data during the waiting period so you can change your mind.
+Any game worlds you own become unavailable during this time.
+
+You have **7 days** to cancel under the default settings. If your operator uses a different waiting period, follow the deadline shown when you request deletion.
+The deadline runs from the confirmed request, even if you do not receive a
+Discord notification.
+
+- **Linked Discord account.** Open `/account` in a private message to the account assistant,
+  choose **Cancel deletion** and confirm before the deadline.
+- **Guest account.** Request deletion through **My Info** and save the private
+  cancellation code before closing the page. Enter it on the account support
+  page before the deadline. We store a digital fingerprint of the code to
+  verify it. The code works once. Do not share it or clear your game data.
+  Cancelling deletion cannot replace lost guest login credentials.
+
+If you cancel, sign in again. Any previous suspension still applies.
+
+**After the deadline**, you can no longer cancel. We begin permanent deletion
+of your platform account and send erasure requests to the relevant participating
+services. We use your Discord ID for the account assistant and your player ID
+for in-game chat and participating game servers. Those services process requests
+separately. Their cleanup can take longer, and independent operators may need
+to be contacted directly.
+
+We keep some numeric identifiers reserved to prevent reuse. We may retain
+stable server IDs after removing identifying details. Audit records,
 necessary request receipts and backups follow their separate retention purposes
 and schedules. This is not a promise of immediate forensic erasure from every
 medium. Copies already obtained by other players, Discord, independent game

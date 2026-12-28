@@ -41,17 +41,24 @@ func prepareGrant(ctx context.Context, tx *sql.Tx, l letter) error {
 // collect rewards. Never claim unseen mail or retry a new unread claim here.
 // Bound startup work and let the recipient retry via Read if a world is down.
 func (s *Service) RecoverOpened(ctx context.Context, limit int) (int, error) {
+	return s.recoverGrants(ctx, limit, false)
+}
+func (s *Service) recoverGrants(ctx context.Context, limit int, expiredOnly bool) (int, error) {
 	var after int64
+	now := time.Now().Unix()
+	cutoff := now - s.retentionSeconds()
 	var completed int
 	var failure error
 	for range limit {
 		var l letter
 		err := s.Store.Transaction(ctx, func(tx *sql.Tx) error {
 			var err error
-			l, err = scan(s.Store, tx.QueryRowContext(ctx, selectMail+`d.world>0 AND d.opened=1 AND d.archived=0
-				AND d.hide_recipient=0 AND d.state IN ('available','pending') AND b.frozen=0
-				AND (d.expires=0 OR d.expires>? OR d.state='pending')
-				AND d.id>? ORDER BY d.id LIMIT 1`, time.Now().Unix(), after))
+			// A pending grant was already requested. Once the letter expires,
+			// only the worker can resolve a lost receipt using its original grant ID.
+			l, err = scan(s.Store, tx.QueryRowContext(ctx, selectMail+`d.world>0 AND d.state IN ('available','pending') AND d.archived=0 AND d.hide_recipient=0 AND b.frozen=0
+ AND ((d.state='pending' AND (m.sent_at<=? OR (d.expires>0 AND d.expires<=?)))
+ OR (?=0 AND d.opened=1 AND d.state IN ('available','pending') AND m.sent_at>? AND (d.expires=0 OR d.expires>?)))
+ AND d.id>? ORDER BY d.id LIMIT 1`, cutoff, now, expiredOnly, cutoff, now, after))
 			if err != nil {
 				return err
 			}

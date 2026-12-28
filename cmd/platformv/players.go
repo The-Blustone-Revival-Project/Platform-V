@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -176,7 +177,11 @@ func playerRuntime(log *slog.Logger, store *storage.SQLite, account accounts.Ser
 	if err != nil {
 		return nil, nil, bad
 	}
-	service.Mail = &mailbox.Service{Store: store, App: app, Worlds: worlds, Authorize: reg.AuthorizeValidator}
+	days, err := strconv.Atoi(env("MAIL_RETENTION_DAYS", "7"))
+	if err != nil || days < 1 || days > 365 {
+		return nil, nil, errors.New("MAIL_RETENTION_DAYS must be between 1 and 365")
+	}
+	service.Mail = &mailbox.Service{RetentionDays: days, Store: store, App: app, Worlds: worlds, Authorize: reg.AuthorizeValidator}
 	h.Players = player.Handler{Service: service, Identities: identities, PhotoClient: client, Log: log}
 	// A trusted CA and validate scope are necessary, but never activate a game
 	// identity on their own. Pin it to the current accepting server owner.

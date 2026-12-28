@@ -108,7 +108,7 @@ type State struct {
 // erasure and filesystem cleanup have separate durability boundaries; pending
 // deletion requests bridge those boundaries and survive process restarts.
 type Service struct {
-	PVSupportRecipients    map[string]bool
+	PVSupportRecipients  map[string]bool
 	Web                  WebPolicy
 	DeletionGrace        time.Duration
 	Chat                 *GameChat
@@ -483,7 +483,7 @@ func (s *Service) dataRequestIdentity(ctx context.Context, tx *sql.Tx, st *State
 		if err != nil {
 			return r, err
 		}
-		letters, err := mailbox.Export(ctx, tx, s.Store, v.PVID, app)
+		letters, err := s.Mail.Export(ctx, tx, s.Store, v.PVID, app)
 		if err != nil {
 			return r, err
 		}

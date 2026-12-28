@@ -37,8 +37,9 @@ func (l letter) view(app string) object {
 	}
 }
 
-func Export(ctx context.Context, tx *sql.Tx, store *storage.SQLite, id uint32, app string) ([]object, error) {
-	rows, err := tx.QueryContext(ctx, selectMail+"(m.recipient_pvid=? OR m.sender_pvid=?) ORDER BY m.id", id, id)
+func (s *Service) Export(ctx context.Context, tx *sql.Tx, store *storage.SQLite, id uint32, app string) ([]object, error) {
+	now := time.Now().Unix()
+	rows, err := tx.QueryContext(ctx, selectMail+"(m.recipient_pvid=? OR m.sender_pvid=?)"+liveMail+" ORDER BY m.id", id, id, now-s.retentionSeconds(), now)
 	if err != nil {
 		return nil, err
 	}
@@ -51,14 +52,19 @@ func Export(ctx context.Context, tx *sql.Tx, store *storage.SQLite, id uint32, a
 		}
 		v := l.view(app)
 		v["world_id"] = l.World
-		v["expires_at"] = l.Expires
+		deadline := l.Created + s.retentionSeconds()
+		if l.Expires != 0 {
+			deadline = min(deadline, l.Expires)
+		}
+		v["expires_at"] = deadline
 		v["delivery_state"] = l.State
 		out = append(out, v)
 	}
 	return out, rows.Err()
 }
 
-const visible = " AND d.world IN (0,?) AND (d.expires=0 OR d.expires>? OR d.state='pending')"
+const liveMail = " AND m.sent_at>? AND (d.expires=0 OR d.expires>?)"
+const visible = " AND d.world IN (0,?)" + liveMail
 
 func side(sent bool) string {
 	if sent {
@@ -78,12 +84,12 @@ type session struct {
 
 func (m session) unread() (int, error) {
 	var n int
-	err := m.tx.QueryRowContext(m.ctx, "SELECT count(*) FROM player_mail m JOIN mail_delivery d ON d.id=m.id WHERE "+side(false)+visible+" AND d.opened=0 AND d.archived=0", m.id, m.world, m.now).Scan(&n)
+	err := m.tx.QueryRowContext(m.ctx, "SELECT count(*) FROM player_mail m JOIN mail_delivery d ON d.id=m.id WHERE "+side(false)+visible+" AND d.opened=0 AND d.archived=0", m.id, m.world, m.now-m.retentionSeconds(), m.now).Scan(&n)
 	return n, err
 }
 
 func (m session) get(id int64, sent bool) (letter, error) {
-	l, err := scan(m.Store, m.tx.QueryRowContext(m.ctx, selectMail+side(sent)+visible+" AND m.id=?", m.id, m.world, m.now, id))
+	l, err := scan(m.Store, m.tx.QueryRowContext(m.ctx, selectMail+side(sent)+visible+" AND m.id=?", m.id, m.world, m.now-m.retentionSeconds(), m.now, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return l, Invalid
 	}
@@ -105,7 +111,7 @@ func (m session) list(f url.Values, sent bool) (object, error) {
 		return nil, Invalid
 	}
 	rows, err := m.tx.QueryContext(m.ctx, selectMail+side(sent)+visible+` AND (? OR d.archived=0)
- AND m.id>? AND (?=0 OR m.id<?) ORDER BY m.id DESC LIMIT ? OFFSET ?`, m.id, m.world, m.now, sent, page["after"], page["before"], page["before"], page["length"], page["start"])
+ AND m.id>? AND (?=0 OR m.id<?) ORDER BY m.id DESC LIMIT ? OFFSET ?`, m.id, m.world, m.now-m.retentionSeconds(), m.now, sent, page["after"], page["before"], page["before"], page["length"], page["start"])
 	if err != nil {
 		return nil, err
 	}

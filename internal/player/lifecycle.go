@@ -55,6 +55,13 @@ func (s *Service) RunWorkers(ctx context.Context, log *slog.Logger, concurrency 
 			}
 		}
 	})
+	if s.Mail != nil {
+		every(time.Minute, func() {
+			if err := s.Mail.Prune(ctx, s.now()); err != nil && ctx.Err() == nil {
+				log.Warn("mail_cleanup_pending")
+			}
+		})
+	}
 	if s.Mail != nil && s.Registry != nil {
 		every(2*time.Second, func() {
 			if err := s.Mail.DeliverBatch(ctx, s.now().Unix(), s.authorizeMail); err != nil && ctx.Err() == nil {

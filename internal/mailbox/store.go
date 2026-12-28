@@ -26,10 +26,11 @@ var Unavailable = errors.New("mail delivery unavailable")
 var token = regexp.MustCompile("^[a-zA-Z0-9_.:-]{1,100}$")
 
 type Service struct {
-	Store     *storage.SQLite
-	App       string
-	Worlds    map[int32]Destination
-	Authorize func(context.Context, int32, string) error
+	RetentionDays int
+	Store         *storage.SQLite
+	App           string
+	Worlds        map[int32]Destination
+	Authorize     func(context.Context, int32, string) error
 }
 
 type Item = mailgrant.Item

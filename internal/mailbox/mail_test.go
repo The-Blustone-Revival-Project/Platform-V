@@ -82,7 +82,7 @@ func TestWorldIsolationAndPlatformReadState(t *testing.T) {
 		if bytes.Contains(b, []byte("private message")) {
 			t.Fatal("plaintext")
 		}
-		rows, err := Export(t.Context(), tx, s.Store, id, s.App)
+		rows, err := s.Export(t.Context(), tx, s.Store, id, s.App)
 		if err != nil || len(rows) != 2 {
 			t.Fatalf("export %v %v", rows, err)
 		}

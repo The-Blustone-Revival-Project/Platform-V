@@ -35,6 +35,7 @@ func (s *SQLite) ensureSocialSchema() error {
    sender_pvid INTEGER REFERENCES accounts(pvid) ON DELETE CASCADE,
    recipient_pvid INTEGER NOT NULL REFERENCES accounts(pvid) ON DELETE CASCADE,
    sent_at INTEGER NOT NULL, body_cipher BLOB NOT NULL)`,
+		`CREATE INDEX IF NOT EXISTS mail_age ON player_mail(sent_at)`,
 		`CREATE INDEX IF NOT EXISTS player_mail_sender ON player_mail(sender_pvid)`,
 		`CREATE INDEX IF NOT EXISTS player_mail_recipient ON player_mail(recipient_pvid,sent_at)`,
 		// Keep the original account foreign keys. A legacy row without a
@@ -45,6 +46,8 @@ func (s *SQLite) ensureSocialSchema() error {
           event TEXT UNIQUE, grant_id TEXT UNIQUE, state TEXT NOT NULL,
           opened INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0,
           hide_sender INTEGER NOT NULL DEFAULT 0, hide_recipient INTEGER NOT NULL DEFAULT 0)`,
+		`CREATE INDEX IF NOT EXISTS mail_grant_states ON mail_delivery(state,id) WHERE state IN ('available','pending')`,
+		`CREATE INDEX IF NOT EXISTS mail_expiry ON mail_delivery(expires) WHERE expires>0`,
 		// One encrypted job per owner send. Login events capture only matching
 		// visits, including logins between worker ticks.
 		`CREATE TABLE IF NOT EXISTS world_mail_jobs(
@@ -59,7 +62,7 @@ func (s *SQLite) ensureSocialSchema() error {
 		`CREATE INDEX IF NOT EXISTS world_mail_target ON world_mail_jobs(recipient)`,
 		`CREATE TABLE IF NOT EXISTS world_mail_logins(
  job TEXT REFERENCES world_mail_jobs(id) ON DELETE CASCADE,
- pvid INTEGER REFERENCES accounts(pvid) ON DELETE CASCADE, PRIMARY KEY(job,pvid))`,
+ pvid INTEGER REFERENCES accounts(pvid) ON DELETE CASCADE, delivered INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(job,pvid))`,
 		`CREATE INDEX IF NOT EXISTS world_mail_visitor ON world_mail_logins(pvid)`,
 		`CREATE INDEX IF NOT EXISTS visits_by_server ON account_visits(server_id,pvid)`,
 		`CREATE TABLE IF NOT EXISTS social_ids(
@@ -82,7 +85,33 @@ func (s *SQLite) ensureSocialSchema() error {
 			return err
 		}
 	}
-	return nil
+	// Earlier local mail jobs relied on the inbox letter as their receipt.
+	// Preserve active event deliveries before the first retention sweep.
+	var present bool
+	if err := s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('world_mail_logins') WHERE name='delivered')").Scan(&present); err != nil {
+		return err
+	}
+	if !present {
+		tx, err := s.db.Begin()
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		if _, err = tx.Exec("ALTER TABLE world_mail_logins ADD COLUMN delivered INTEGER NOT NULL DEFAULT 0"); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(`INSERT OR IGNORE INTO world_mail_logins(job,pvid,delivered)
+ SELECT j.id,m.recipient_pvid,1 FROM mail_delivery d JOIN player_mail m ON m.id=d.id
+ JOIN world_mail_jobs j ON j.id=substr(d.event,1,instr(d.event,':')-1)
+ WHERE j.ends>0 AND j.body IS NOT NULL AND d.event=j.id||':'||m.recipient_pvid`); err != nil {
+			return err
+		}
+		if err = tx.Commit(); err != nil {
+			return err
+		}
+	}
+	_, err := s.db.Exec("CREATE INDEX IF NOT EXISTS world_mail_pending ON world_mail_logins(job,pvid) WHERE delivered=0")
+	return err
 }
 
 // Bind ciphertext to the message and destination so swapping rows fails closed.

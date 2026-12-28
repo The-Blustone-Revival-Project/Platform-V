@@ -70,7 +70,7 @@ func (s *Service) DeliverBatch(ctx context.Context, now int64, authorize func(co
 	err := s.Store.Transaction(ctx, func(tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx, `SELECT id,world,sender,coalesce(recipient,0),starts,ends,cursor,body FROM world_mail_jobs
  WHERE body IS NOT NULL AND due<=? AND (ends<=? OR EXISTS(
- SELECT 1 FROM world_mail_logins l WHERE l.job=world_mail_jobs.id)) ORDER BY due,id LIMIT 1`, now, now).Scan(&j.ID, &j.World, &j.Sender, &j.Recipient, &j.Start, &j.End, &cursor, &cipher)
+ SELECT 1 FROM world_mail_logins l WHERE l.job=world_mail_jobs.id AND l.delivered=0)) ORDER BY due,id LIMIT 1`, now, now).Scan(&j.ID, &j.World, &j.Sender, &j.Recipient, &j.Start, &j.End, &cursor, &cipher)
 	})
 	if err == sql.ErrNoRows {
 		return nil
@@ -124,7 +124,7 @@ func (s *Service) DeliverBatch(ctx context.Context, now int64, authorize func(co
 		var rows *sql.Rows
 		switch {
 		case j.End != 0:
-			rows, err = tx.QueryContext(ctx, "SELECT pvid FROM world_mail_logins WHERE job=? ORDER BY pvid LIMIT ?", j.ID, limit)
+			rows, err = tx.QueryContext(ctx, "SELECT pvid FROM world_mail_logins WHERE job=? AND delivered=0 ORDER BY pvid LIMIT ?", j.ID, limit)
 		case j.Recipient != 0:
 			rows, err = tx.QueryContext(ctx, "SELECT pvid FROM account_visits WHERE pvid=? AND server_id=?", j.Recipient, j.World)
 		default:
@@ -158,7 +158,7 @@ func (s *Service) DeliverBatch(ctx context.Context, now int64, authorize func(co
 				}
 			}
 			if j.End != 0 {
-				if _, err = tx.ExecContext(ctx, "DELETE FROM world_mail_logins WHERE job=? AND pvid=?", j.ID, id); err != nil {
+				if _, err = tx.ExecContext(ctx, "UPDATE world_mail_logins SET delivered=1 WHERE job=? AND pvid=?", j.ID, id); err != nil {
 					return err
 				}
 			}

@@ -41,7 +41,8 @@ HTTP 202 acknowledges submission without revealing whether the account exists
 or has visited. Retry the same event with identical content. Event IDs are
 scoped to world, owner and player. Use up to 100 ASCII letters, digits,
 periods, underscores, colons or hyphens. Content accepts up to 2,000 UTF-16
-units. Optional expires_at is UTC Unix time in seconds. Omit for no expiry.
+units. Optional expires_at is UTC Unix time in seconds. It can shorten the
+mail retention period. Omit it for the normal deadline.
 
 ~~~json
 {"pvid":123456,"event_id":"news-1","content":"Welcome to the new season."}
@@ -143,8 +144,23 @@ Back up receipts with inventory and erase them with the player.
 ## Data handling and rollout
 
 SQLite stores encrypted bodies and attachment details. IDs, dates and states
-remain queryable. Expiry and hiding affect visibility. The signed export
-includes retained mail, including hidden messages. Account deletion removes
+remain queryable. Sent and received views share one deadline, seven days
+(168 hours) from delivery by default. Reading, hiding and the legacy Archive
+operation never extend that deadline. An earlier publisher expiry wins.
+Expired mail disappears from lists, unread counts, direct reads and new
+exports immediately. Exports include unexpired manually hidden letters.
+
+The PV worker deletes expired rows in bounded batches every minute. It
+protects an unresolved legacy item claim until the world acknowledges its
+original grant key. The expired letter stays hidden during recovery.
+Login events remember completed deliveries separately until the event
+closes so a later login cannot recreate a deleted letter.
+
+Set `MAIL_RETENTION_DAYS` to an integer from 1 through 365. This applies to
+existing letters as well. Check the client notice before changing the
+default. Already issued exports and backups have separate lifetimes.
+
+Account deletion removes
 both sides of shared correspondence. Claimed items follow world policy.
 
 Before public rollout, review retention, verify friendship creation and

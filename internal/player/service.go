@@ -58,7 +58,12 @@ type External struct {
 	Status   string `json:"status"`
 }
 type Request struct {
-	Collection *Collection `json:"collection,omitempty"`
+	DeleteAt    *time.Time  `json:"delete_at,omitempty"`
+	CancelHash  string      `json:"cancel_hash,omitempty"`
+	CancelCode  string      `json:"-"`
+	PriorFrozen bool        `json:"prior_frozen,omitempty"`
+	PriorResume *int64      `json:"prior_resume,omitempty"`
+	Collection  *Collection `json:"collection,omitempty"`
 
 	Job          string            `json:"job,omitempty"`
 	ID           string            `json:"id"`
@@ -80,6 +85,7 @@ type Receipt struct {
 	At     time.Time       `json:"at"`
 }
 type Attempt struct {
+	WebAlias      string          `json:"web_alias,omitempty"`
 	ReturnBrowser string          `json:"return_browser,omitempty"`
 	Completion    json.RawMessage `json:"completion,omitempty"`
 	Locale        string          `json:"locale,omitempty"`
@@ -91,6 +97,7 @@ type Attempt struct {
 	Verifier      string          `json:"verifier"`
 }
 type State struct {
+	Web      map[string]webLogin `json:"web,omitempty"`
 	Links    map[string]Identity `json:"links"`
 	Requests map[string]Request  `json:"requests"`
 	Receipts map[string]Receipt  `json:"receipts"`
@@ -101,6 +108,8 @@ type State struct {
 // erasure and filesystem cleanup have separate durability boundaries; pending
 // deletion requests bridge those boundaries and survive process restarts.
 type Service struct {
+	Web                  WebPolicy
+	DeletionGrace        time.Duration
 	Chat                 *GameChat
 	VisitorWeights       ActivityWeights
 	CheckVisitors        visitorCheck
@@ -296,6 +305,13 @@ func (s *Service) Freeze(ctx context.Context, tx *sql.Tx, id uint32, enabled boo
 	if resume != nil && !resume.After(s.now()) {
 		return errors.New("resume_must_be_future")
 	}
+	players, e := s.linkedTx(ctx, tx)
+	if e != nil {
+		return e
+	}
+	if _, ok := scheduled(players.Requests, id); ok {
+		return errDeletionPending
+	}
 	var wasFrozen bool
 	var previousResume sql.NullInt64
 	if e := tx.QueryRowContext(ctx, "SELECT frozen,resume_at FROM accounts WHERE pvid=?", id).Scan(&wasFrozen, &previousResume); e != nil {
@@ -308,7 +324,7 @@ func (s *Service) Freeze(ctx context.Context, tx *sql.Tx, id uint32, enabled boo
 	if resume != nil {
 		until = resume.Unix()
 	}
-	_, e := tx.ExecContext(ctx, "UPDATE accounts SET frozen=?,resume_at=? WHERE pvid=?", enabled, until, id)
+	_, e = tx.ExecContext(ctx, "UPDATE accounts SET frozen=?,resume_at=? WHERE pvid=?", enabled, until, id)
 	if e != nil {
 		return e
 	}
@@ -348,6 +364,12 @@ func (s *Service) dataRequestIdentity(ctx context.Context, tx *sql.Tx, st *State
 	}
 	if kind == "deletion" && confirmed != v.PVID {
 		return Request{}, errors.New("confirmation_required")
+	}
+	if prior, ok := scheduled(st.Requests, v.PVID); ok {
+		if kind == "deletion" {
+			return prior, nil
+		}
+		return Request{}, errDeletionPending
 	}
 	r := Request{Owner: actor, PVID: v.PVID, Kind: kind, CreatedAt: s.now(), PVStatus: "completed", External: []External{}}
 	var e error
@@ -534,18 +556,18 @@ func (s *Service) dataRequestIdentity(ctx context.Context, tx *sql.Tx, st *State
 			}
 		}
 	} else {
-		if e = s.enqueueErasures(ctx, tx, &r, actor, history, unknown || coverage > created, servers); e != nil {
-			return r, e
-		}
-		// Keep permanent ID reservations. Remove credentials, linkage and PV visit
-		// data atomically; minimal request records remain until configured expiry.
-		for _, table := range []string{"chat_stats", "world_rankings", "world_records", "account_visits", "account_coverage", "accounts"} {
-			if _, e = tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE pvid=?", v.PVID); e != nil {
+		if s.DeletionGrace > 0 {
+			if e = s.scheduleDeletion(ctx, tx, st, &r, frozen, resume); e != nil {
 				return r, e
 			}
+		} else if e = s.erasePlayer(ctx, tx, st, &r, history, unknown || coverage > created, servers); e != nil {
+			return r, e
 		}
-		r.PVStatus = "pending"
-		r.RegistryDone = actor == ""
+		for key, g := range st.Web {
+			if g.PVID == v.PVID {
+				delete(st.Web, key)
+			}
+		}
 		for key, prior := range st.Requests {
 			if prior.PVID == v.PVID && prior.Kind == "export" {
 				prior.Collection = nil
@@ -554,9 +576,6 @@ func (s *Service) dataRequestIdentity(ctx context.Context, tx *sql.Tx, st *State
 				prior.PVStatus = "deleted"
 				st.Requests[key] = prior
 			}
-		}
-		if e = s.eraseNotices(ctx, tx, actor); e != nil {
-			return r, e
 		}
 		if err := browserDocument(ctx, s, tx, func(b *browserState) error {
 			for key, v := range b.Sessions {
@@ -573,7 +592,6 @@ func (s *Service) dataRequestIdentity(ctx context.Context, tx *sql.Tx, st *State
 		}); err != nil {
 			return r, err
 		}
-		delete(st.Links, actor)
 		for k, a := range st.Attempts {
 			if a.LinkPVID == v.PVID {
 				delete(st.Attempts, k)
@@ -602,8 +620,13 @@ func (s *Service) Cleanup(ctx context.Context) error {
 			ttl = 30 * 24 * time.Hour
 		}
 		for k, r := range st.Requests {
-			if now.Sub(r.CreatedAt) > ttl && !(r.Kind == "deletion" && r.PVStatus == "pending") {
+			if now.Sub(r.CreatedAt) > ttl && !(r.Kind == "deletion" && (r.PVStatus == "scheduled" || r.PVStatus == "pending")) {
 				delete(st.Requests, k)
+			}
+		}
+		for k, g := range st.Web {
+			if !now.Before(g.Expires) {
+				delete(st.Web, k)
 			}
 		}
 		for k, a := range st.Attempts {
@@ -630,6 +653,14 @@ func (s *Service) completeDeletion(ctx context.Context, id string) error {
 		return nil
 	}); err != nil {
 		return err
+	}
+	if r.PVStatus == "scheduled" && r.Kind == "deletion" && r.ID == id && id != "" {
+		if e := s.commitScheduled(ctx, id); e != nil {
+			return e
+		}
+		if err := s.change(ctx, func(st *State, _ *sql.Tx) error { r = st.Requests[id]; return nil }); err != nil {
+			return err
+		}
 	}
 	if !matches(r) {
 		return nil
@@ -685,7 +716,7 @@ func (s *Service) OwnerAvailable(ctx context.Context, owner string) (bool, error
 	available := true
 	e := s.change(ctx, func(st *State, _ *sql.Tx) error {
 		for _, r := range st.Requests {
-			if r.Kind == "deletion" && r.PVStatus == "pending" && r.Owner == owner {
+			if r.Kind == "deletion" && (r.PVStatus == "scheduled" || r.PVStatus == "pending") && r.Owner == owner {
 				available = false
 				break
 			}

@@ -38,7 +38,7 @@ With Azure Storage and Front Door, upload **only the contents of `web/site`**, r
 
 Discovery URL-list addresses support an explicit `{locale}` placeholder. The supplied configuration uses `https://accounts.example.org/{locale}/login.html` and `https://accounts.example.org/{locale}/maintenance.html` (replace the sample origin). GetBaseInfo substitutes the native request language without mutating shared configuration; custom addresses without the placeholder are unchanged. Native `zh` maps to `zh-CN`, and `zh-hant` to `zh-TW`.
 
-Account login responses advertise `/web/login?app_code=%s&market=%d&lang=%s` and `/web/account?web_token=%s&sns=%s&lang=%s`. These authenticated/bootstrap routes redirect to the selected static language after consuming any ticket; the native Login form itself does not have an explicit language field. Unknown/absent web language defaults to English. OAuth attempts and browser sessions retain the chosen locale through completion and export handoffs. A static page sends `X-Page-Language` on its authenticated browser API requests so an explicit language switch changes presentation without changing identity or authorization.
+Account login responses advertise `/web/login?app_code=%s&market=%d&lang=%s` and `/web/account?web_token=%s&sns=%s&lang=%s`. These authenticated/bootstrap routes redirect to the selected static language after validating any ticket; the native Login form itself does not have an explicit language field. Unknown/absent web language defaults to English. OAuth attempts and browser sessions retain the chosen locale through completion and export handoffs. A static page sends `X-Page-Language` on its authenticated browser API requests so an explicit language switch changes presentation without changing identity or authorization.
 
 ## Docker/Caddy
 
@@ -56,7 +56,19 @@ The container uses a read-only filesystem, ephemeral Caddy data/config paths, dr
 
 ## Browser flows and API
 
-Browser sessions last ten minutes without sliding renewal. PV stores session records encrypted in SQLite. The cookie is `__Host-pv_web`, Secure, HttpOnly, SameSite=Lax, Path=/, without a Domain attribute. Native web tickets are consumed once; the browser is redirected to a clean, locale-prefixed static page URL. Browser sessions are checked against account existence, credential epoch and freeze state on every operation. Revocation, guest-link credential rotation and deletion invalidate old sessions. OTP rotation alone does not renew a browser session.
+### Transport browser sessions
+
+Set `WEB_TRANSPORT_ENABLED=true` with Transport’s `web_host` set to the account hostname. The adapter certificate needs the private session service’s `web` and `binding:platform` grants. The account backend must trust that exact identity. Preserve Host and cookies. Route `/web/account` and the bound browser operations below to the adapter. Direct requests cannot supply trusted session headers.
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| WEB_LOGIN_TTL | 168h | Absolute lifetime of the cached native launch |
+| WEB_ELEVATED_TTL | 10m | Time from native issuance to allow link, flag, export and deletion |
+| WEB_BROWSER_TTL | 10m | Non-sliding PV browser cookie lifetime |
+
+Choose whole seconds from one minute to 31 days. Browser and elevated lifetimes are capped at one hour and cannot exceed the login lifetime. The standalone default with the adapter disabled retains one-use native tickets. Do not enable only one side of the integration.
+
+Transport verifies a secure, host-only device cookie on reuse. PV stores the login generation and family digest, checks account eligibility on each request and issues a fresh `__Host-pv_web` session on each successful open. Only the latest opening for that grant is active. Opening again cannot extend elevated privileges. The page may still show statistics and allow sign-out until the earlier of account invalidation, Transport expiry or the absolute deadline. Losing cookies requires a fresh native launch. Never log query strings, cookies, private headers or response bodies. Independent OAuth callbacks, completion sessions, guest recovery and one-use download redemption remain separate.
 
 | Method/path | Contract |
 | --- | --- |
@@ -67,6 +79,7 @@ Browser sessions last ten minutes without sliding renewal. PV stores session rec
 | `POST /web-api/complete` | Returns and consumes the native bridge result. It may contain a `vs_token` for initial Discord sign-in; never log or persist this response in browser storage. |
 | `POST /web-api/export` | An empty JSON object prepares a signed platform ZIP. A private Discord request ID in `request_id` retrieves a completed combined ZIP for its authenticated owner. Each flow returns `download_url`, `expires_at`, `scope`. No partner request or email is created. |
 | `POST /web-api/export/redeem` | JSON `{ "ticket": "..." }`; requires the private one-use capability, not the original browser session. Returns a signed ZIP attachment. |
+| `POST /web-api/cancel-deletion` | From the support page, send JSON `{"code":"…"}` with the guest recovery secret before the deadline. |
 | `POST /web-api/delete` | JSON `{ "confirm_pvid": 123 }`; must exactly match the authenticated account. Performs the same durable deletion policy as native Unregister. |
 | `POST /web-api/logout` | Ends this web session only, without revoking game credentials. |
 
@@ -74,9 +87,9 @@ All POSTs require an exact `Origin: PLAYER_PUBLIC_URL`. Session-authenticated PO
 
 Initial Discord sign-in completes with native action 1. Guest linking preserves the PVID/history, rotates the guest credential once, then completes with **My Info action 7 (logout)**. The page explains that the player must return to title and sign in using Discord. This avoids leaving the client with an invalid old credential. Do not replace this with action 2: the recovered My Info handler can skip updating credentials when PVID is unchanged. Real APK acceptance of the new page/bridge flow is still required.
 
-Deletion is an explicit two-step UI: open the destructive panel, then type the PVID and submit. The API independently validates confirmation and account ownership. Last-PV-owner deletion is blocked. Credentials disappear immediately; profile cleanup and owned-server anonymization follow the existing durable PV workflow. No partner is contacted, and separately hosted game data is not deleted.
+Deletion requires two steps. Open the destructive panel, then type the PVID and submit. The API independently validates confirmation and account ownership. Last-PV-owner deletion is blocked. Access stops immediately. See [deletion grace and recovery](player-services.md#deletion-grace-period) for deadline, cancellation and downstream dispatch.
 
-Exports explicitly exclude game-server data. A guest need not link Discord or supply email. The private download link places its capability in the URL **fragment**, which is not sent in HTTP requests; the static download page removes it from the address bar and sends it in a POST body. It can be opened in another normal browser. It expires after five minutes, is consumed once atomically, and becomes unusable after account revocation/deletion. Preparing another export invalidates this account's earlier link. A transfer failure after redemption requires preparing another export. The link is sensitive: anyone holding it can redeem it before expiry. The page clearly warns about this. No import is provided.
+Direct My Info snapshots exclude game-server data. A previously requested combined archive can include it. A guest need not link Discord or supply email. The private download link places its capability in the URL **fragment**, which is not sent in HTTP requests; the static download page removes it from the address bar and sends it in a POST body. It can be opened in another normal browser. It expires after five minutes, is consumed once atomically, and becomes unusable after account revocation/deletion. Preparing another export invalidates this account's earlier link. A transfer failure after redemption requires preparing another export. The link is sensitive: anyone holding it can redeem it before expiry. The page clearly warns about this. No import is provided.
 
 ## Maintenance provenance and customization
 

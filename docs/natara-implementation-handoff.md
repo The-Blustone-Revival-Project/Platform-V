@@ -63,7 +63,8 @@ All paths in this section follow `/internal/natara/v1/players/`. Use private rep
 | My account | GET `me`; show chosen nickname, photo, account state and statistics. |
 | Sign out all devices | Explicit confirmation, then POST `me/revoke` with `{}`. Explain that fresh Discord authentication is needed; this revokes vs_token and OTP. |
 | Export my PV data | POST `me/requests` with `{"kind":"export"}`; retain request ID, poll and privately retrieve attachment. |
-| Delete my PV account | Show irreversible scope and owned-server consequences; obtain explicit confirmation, then POST `me/requests` with `{"kind":"deletion","confirm_pvid":123}` using the summary's actual PVID. |
+| Cancel deletion | Confirm privately, then POST `me/cancel-deletion` with `{}` as the linked actor before `delete_at`. A scheduled deletion is still reversible. |
+| Delete my PV account | Explain immediate freeze, the cancellation window and owned-server consequences; obtain explicit confirmation, then POST `me/requests` with `{"kind":"deletion","confirm_pvid":123}` using the summary's actual PVID. |
 | Request progress | GET `me/requests/{id}` using the ID retained from creation; show PV status, not inferred game-server completion. |
 | Refresh Discord photo | Fetch the initiating user's current global Discord avatar metadata and PUT `me/photo` with `{"avatar_hash":"..."}`; empty string means their Discord default avatar. |
 | Notification preferences | GET/PUT `me/notifications`; explain each category and obtain opt-in. PUT replaces the complete preference object. |

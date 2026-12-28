@@ -15,7 +15,8 @@ const stats={joined_at:'2026-11-02T12:00:00Z',account_age_days:42,discord_linked
   const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/web-api/**',route=>{
    const name=new URL(route.request().url()).pathname;
-   let value={};if(name.endsWith('/me'))value={pvid:123456789,display_name:'Aster · Guest adventurer',profile_url:'',discord_linked:false,statistics:stats,csrf_token:'synthetic-csrf-token',support_contact:'mailto:support@example.invalid'};
+   let value={};if(name.endsWith('/me'))value={deletion_grace_seconds:604800,pvid:123456789,display_name:'Aster · Guest adventurer',profile_url:'',discord_linked:false,statistics:stats,csrf_token:'synthetic-csrf-token',support_contact:'mailto:support@example.invalid'};
+   if(name.endsWith('/delete'))value={delete_at:'2030-01-01T00:00:00Z',cancel_code:'G'.repeat(43)};
    if(name.endsWith('/export'))value={download_url:base+'/export.html#'+'x'.repeat(43),scope:'platform-v'};
    if(name.endsWith('/support'))value={support_contact:'mailto:support@example.invalid'};
    if(name.endsWith('/complete'))value={result_code:1,action_type:1,ret_data:{pvid:123456789,vs_token:'synthetic-test-only'}};
@@ -34,8 +35,14 @@ const stats={joined_at:'2026-11-02T12:00:00Z',account_age_days:42,discord_linked
   await page.goto(base+'/account.html');await page.locator('#account-content').waitFor({state:'visible'});
   await page.locator('#prepare-export').click();await page.locator('#export-ready').waitFor({state:'visible'});
   assert.equal(await page.locator('#export-url').inputValue(),base+'/export.html#'+'x'.repeat(43));
-  await page.getByRole('button',{name:'Delete my account',exact:true}).click();await page.locator('#confirm-pvid').fill('wrong');await page.getByRole('button',{name:'Permanently delete account'}).click();await page.waitForTimeout(50);assert.match(await page.locator('#status').innerText(),/exactly/);
-  await page.locator('#confirm-pvid').fill('123456789');await page.getByRole('button',{name:'Permanently delete account'}).click();await page.locator('#account-content').waitFor({state:'hidden'});
+  await page.getByRole('button',{name:'Delete my account',exact:true}).click();await page.locator('#confirm-pvid').fill('wrong');await page.getByRole('button',{name:'Schedule deletion'}).click();await page.waitForTimeout(50);assert.match(await page.locator('#status').innerText(),/exactly/);
+  await page.locator('#confirm-pvid').fill('123456789');await page.getByRole('button',{name:'Schedule deletion'}).click();await page.locator('#account-content').waitFor({state:'hidden'});
+  assert.equal(await page.locator('#recovery-code').inputValue(),'G'.repeat(43));
+  await page.goto(base+'/support.html');
+  await page.locator('#cancel-code').fill('G'.repeat(43));
+  await page.locator('#recover-guest').click();
+  await page.locator('#recover-result:not(:empty)').waitFor();
+  assert.match(await page.locator('#recover-result').innerText(),/cancelled/);
   // Native bridge accepts a serialized string; no credential enters page text.
   await page.addInitScript(()=>{window.VSWebViewBridge={SetData:v=>{window.testBridge=JSON.parse(v)},CloseView:()=>{window.testClosed=true}}});
   await page.goto(base+'/complete.html');await page.locator('#return-game:not([disabled])').waitFor();await page.locator('#return-game').click();assert.equal(await page.evaluate(()=>window.testBridge.action_type),1);assert.equal(await page.evaluate(()=>window.testClosed),true);assert(!(await page.locator('body').innerText()).includes('synthetic-test-only'));

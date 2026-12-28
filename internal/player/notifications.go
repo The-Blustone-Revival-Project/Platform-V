@@ -292,6 +292,8 @@ func (s *Service) NotificationsTick(ctx context.Context) error {
 func noticeAllowed(st *noticeState, n Notice) bool {
 	p := st.Preferences[n.Recipient]
 	switch n.Kind {
+	case "account_deletion_scheduled":
+		return true
 	case "account_suspended":
 		return p.Account
 	case "maintenance_entry_denied":
@@ -304,6 +306,11 @@ func noticeAllowed(st *noticeState, n Notice) bool {
 
 // Recheck cancellation and administrative changes before publishing a notice.
 func (s *Service) noticeCurrent(ctx context.Context, tx *sql.Tx, n Notice, worlds registry.State) bool {
+	if n.Kind == "account_deletion_scheduled" {
+		players, e := s.linkedTx(ctx, tx)
+		r, ok := players.Requests[n.Incident]
+		return e == nil && ok && r.PVStatus == "scheduled" && r.Owner == n.Recipient && r.PVID == n.PVID && r.DeleteAt != nil && s.now().Before(*r.DeleteAt)
+	}
 	if n.Kind == "account_suspended" {
 		var frozen bool
 		var resume sql.NullInt64

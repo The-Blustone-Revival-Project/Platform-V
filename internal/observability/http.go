@@ -181,7 +181,7 @@ var routes = strings.Fields(`
 /healthz /readyz /v2/account/RegisterGuest /v2/account/Login /account/Unregister /account/ConfirmNickname
 /message/GetReceivedList /message/GetSentList /message/GetUnreadCount /message/Send /message/Read /message/Archive /message/RemoveReceived /message/RemoveSent /message/TakeAttachment
 /push/GetOption /push/SetOption /pv_account/get_token /launcher/GetBaseInfo /web/login /web/account /web/return
-/oauth/discord/start /oauth/discord/callback /web-api/me /web-api/country /web-api/complete
+/oauth/discord/start /oauth/discord/callback /web-api/cancel-deletion /web-api/me /web-api/country /web-api/complete
 /web-api/link /web-api/delete /web-api/export /web-api/export/redeem
 /web-api/logout /web-api/support /profiles/{photo} /exports/signing-key /support
 /internal/accounts/v1/mail /internal/platform/v1/mail /internal/accounts/v1/resolve-player-context /internal/accounts/v1/daily-veteran /internal/accounts/v1/notifications /internal/natara/v1/notifications/authorize /internal/natara/v1/notifications/dm-unavailable
@@ -193,7 +193,7 @@ var routes = strings.Fields(`
 /internal/natara/v1/servers/{id}/new /internal/natara/v1/settings /internal/natara/v1/catalog
 /internal/natara/v1/players/me
 /internal/natara/v1/players/me/nickname /internal/natara/v1/players/me/nickname/availability
-/internal/natara/v1/players/me/revoke /internal/natara/v1/players/me/requests
+/internal/natara/v1/players/me/cancel-deletion /internal/natara/v1/players/me/revoke /internal/natara/v1/players/me/requests
 /internal/natara/v1/players/me/requests/{request_id}
 /internal/natara/v1/players/me/requests/{request_id}/export
 /internal/natara/v1/players/me/photo /internal/natara/v1/players/{pvid}/freeze

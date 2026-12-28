@@ -34,7 +34,7 @@ func (s *Service) preferenceAllows(ctx context.Context, tx *sql.Tx, st *noticeSt
 	if err != nil || prefs.Global {
 		return false, err
 	}
-	if n.Kind == "account_suspended" {
+	if n.Kind == "account_suspended" || n.Kind == "account_deletion_scheduled" {
 		return noticeAllowed(st, n), nil
 	}
 	rows := prefs.ForWorld(n.ServerID)

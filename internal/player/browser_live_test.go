@@ -31,6 +31,9 @@ func TestStaticPagesWithLiveBrowser(t *testing.T) {
 		t.Skip("set PV_BROWSER_TEST=1 and install optional web test tooling")
 	}
 	s := fixture(t)
+	if e := s.ConfigureWeb(func(string) string { return "" }); e != nil {
+		t.Fatal(e)
+	}
 	provider := &liveBrowserDiscord{fakeDiscord: &fakeDiscord{}}
 	p := Public{Service: s, Discord: provider}
 	root, err := filepath.Abs("../../web/site")

@@ -271,6 +271,23 @@
     wire('discord-login',() => { location.assign('/oauth/discord/start?lang='+encodeURIComponent(locale)); });
     if (page==='account') {
       await loadMe(); showAccount(); setupFlag();
+      const restrict=() => {
+        ['flag-edit','flag-picker','quick-link','link-card','combined-export','prepare-export','show-delete','delete-panel']
+          .forEach(id => { if ($(id)) $(id).hidden=true; });
+        status(m('fresh_login_required'));
+      };
+      if (me.read_only) restrict();
+      else if (me.elevated_until) setTimeout(restrict,Math.max(0,Date.parse(me.elevated_until)-Date.now()));
+      if ($('deletion-policy')) {
+        const seconds=me.deletion_grace_seconds;
+        if (!seconds) $('show-delete').hidden=true;
+        else {
+          const scale=seconds%86400===0 ? 86400 : seconds%3600===0 ? 3600 : 60;
+          const unit=scale===86400 ? 'days' : scale===3600 ? 'hours' : 'minutes';
+          const key='grace_'+unit;
+          $('deletion-policy').textContent=$('deletion-policy').textContent.replace('{duration}',m(key,{n:number(seconds/scale)}));
+        }
+      }
       // Both buttons use the same authenticated request and in-flight guard.
       if ($('quick-link')) $('quick-link').addEventListener('click', () => $('link-discord').click());
       wire('link-discord',async () => {
@@ -299,7 +316,18 @@
       wire('cancel-delete',() => { $('delete-panel').hidden=true; $('confirm-pvid').value=''; status(''); });
       wire('confirm-delete',async () => {
         if ($('confirm-pvid').value!==String(me.pvid)) throw new Error(m('confirm_error'));
-        await api('/delete',{confirm_pvid:me.pvid}); $('account-content').hidden=true; status(m('account_deleted'));
+        const receipt=await api('/delete',{confirm_pvid:me.pvid});
+        $('account-content').hidden=true;
+        status('');
+        $('deadline').textContent=m('scheduled',{date:new Date(receipt.delete_at).toLocaleString(locale)});
+        $('discord-cancel').hidden=!!receipt.cancel_code;
+        $('guest-code').hidden=!receipt.cancel_code;
+        $('recovery-code').value=receipt.cancel_code || '';
+        $('deletion-receipt').hidden=false;
+        $('deletion-receipt').scrollIntoView();
+      });
+      wire('leave-account',() => {
+        $('recovery-code').value='';
         closeBridge({result_code:1,action_type:7,ret_data:{}});
       });
       wire('sign-out',async () => { await api('/logout',{}); $('account-content').hidden=true; status(m('web_closed')); });
@@ -330,6 +358,16 @@
       });
     }
     if (page==='support') {
+      wire('recover-guest',async () => {
+        const input=$('cancel-code'), result=$('recover-result');
+        try {
+          await api('/cancel-deletion',{code:input.value.trim()});
+          input.value='';
+          result.textContent=m('cancelled_deletion');
+        } catch (e) {
+          result.textContent=e.code==='invalid_request' ? m('cancellation_unavailable') : failure(e);
+        }
+      });
       const response=await fetch(config.apiBase+'/support',{credentials:'omit',cache:'no-store'});
       if (response.ok) {
         const info=await response.json(); const target=new URL(info.support_contact);

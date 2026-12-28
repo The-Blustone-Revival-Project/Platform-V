@@ -56,7 +56,7 @@ Disable caching for user images so cleanup is not defeated by stale copies.
 
 The portable static frontend is implemented in `web/site`, with an optional Caddy container. See [web hosting and browser API](web-hosting.md) for same-origin routing, Docker deployment, CDN hosting and maintenance configuration. PV serves browser APIs/redirects rather than account HTML.
 
-The Discord sign-in landing page explains the native **Email Sign In** label and offers **Continue with Discord**. My Info displays the authenticated name, profile picture and account statistics, offers guest-to-Discord linking, PV-only export, and explicitly confirmed deletion. `/web/account` consumes a one-use native web ticket, establishes a ten-minute browser session and redirects to `/{locale}/account.html` without credentials in the URL.
+The Discord sign-in landing page explains the native **Email Sign In** label and offers **Continue with Discord**. My Info displays the authenticated name, profile picture and account statistics, offers guest-to-Discord linking, PV-only export, and explicitly confirmed deletion. `/web/account` validates the native launch, establishes a ten-minute browser session and redirects to `/{locale}/account.html` without credentials in the URL.
 
 `/v2/account/BindSNS` and `/account/Unbind` remain intentionally unimplemented and omitted from transport's bundled account group. Guest linking uses the authenticated hosted OAuth flow instead. Remove any explicit custom copies of those routes from existing deployments too.
 
@@ -70,7 +70,7 @@ For new installations, discovery must advertise `sns_list: [0]` and an `email_lo
 
 PV discovery advertises the configured web entry. The client still labels this entry **Email Sign In**. On verified Discord completion, PV atomically creates or resolves the linked PVID and returns a native bridge completion. The subsequent encrypted `/v2/account/Login` performs ordinary credential validation and OTP rotation. Frozen accounts cannot complete login. Account creation is linked directly; a guest need not be created first.
 
-For an existing guest, the existing authenticated `/pv_account/get_token` logical backend validates PVID/OTP and issues a one-use, ten-minute account-page ticket. Login responses supply a `my_info` URL record for `/web/account` with `?web_token=%s&sns=%s&lang=%s`. Opening that path consumes the ticket and opens the static My Info page. Its explicit Link to Discord action starts authorization. The ticket is bound to the guest's credential epoch; freeze/revocation makes it unusable. Linking keeps the guest PVID/history and rotates its vs_token once, invalidating its old OTP. A Discord identity cannot link to a second PVID and a PVID cannot link to a second Discord identity. Account merging/unlinking is not implemented.
+For My Info, `/pv_account/get_token` validates PVID/OTP. With [Transport browser sessions](web-hosting.md#transport-browser-sessions), PV also requires the current login family. Login responses supply a `my_info` URL record for `/web/account` with `?web_token=%s&sns=%s&lang=%s`. Opening that path opens the static My Info page. Its explicit Link to Discord action starts authorization. The ticket is bound to the guest's credential epoch; freeze/revocation makes it unusable. Linking keeps the guest PVID/history and rotates its vs_token once, invalidating its old OTP. A Discord identity cannot link to a second PVID and a PVID cannot link to a second Discord identity. Account merging/unlinking is not implemented.
 
 The native **guest linking through My Info** path still needs a full client test: server-side ownership/ticket/link behavior is covered, but the My Info callback/UI can differ from the tested title-screen Email Sign In callback. No manual collection of guest credentials in Discord messages is provided. If that UI path needs adaptation, operators must not substitute an unverified Discord-ID/PVID binding.
 
@@ -88,6 +88,7 @@ Player mutations do **not** use registry `If-Match`: they have account-specific 
 | POST | `me/nickname/availability` | Check normal filters and availability; this does not reserve the name. |
 | PUT | `me/nickname` | Assign a Natara-approved name; also requires `nickname_approve` certificate scope and approval metadata. Mandatory reserved names and uniqueness still apply. |
 | POST | `me/revoke` | Linked player, `{}`. Revokes vs_token and OTP; next Discord login supplies a new vs_token. |
+| POST | `me/cancel-deletion` | Send `{}` as the linked Discord user before the deadline. Use a new idempotency key for each confirmation. |
 | POST | `me/requests` | Linked player, `{"kind":"export"}` or `{"kind":"deletion","confirm_pvid":123}`. Deletion must confirm the same player's PVID. |
 | GET | `me/requests/{request_id}` | One owned request's PV progress. |
 | GET | `me/requests/{request_id}/export` | Owned ZIP through the [JSON bridge](signed-exports.md). Download is mTLS-only for Natara to deliver privately. |
@@ -140,7 +141,7 @@ Account deletion removes credentials, the Discord link, visit history and previo
 
 The web export contains PV data only. Natara's combined export includes the same PV snapshot and any contributions received from participating services. The PV snapshot includes current owned servers (including disabled records) and observed server history. It excludes login credentials and keys.
 
-The lifecycle worker retries pending PV deletion cleanup once per minute, schedules Natara notifications every 15 seconds, and runs retention/photo cleanup hourly. Logs use structured stdout events for service startup, account requests, Natara player requests and worker failures; secret values and request bodies are not logged. Use Docker log rotation from the base Compose file. Set proxy logging accordingly; application logging cannot redact an independent CDN's logs.
+The lifecycle worker consumes delayed account deletion jobs, schedules Natara notifications every 15 seconds, and runs retention/photo cleanup hourly. Logs use structured stdout events for service startup, account requests, Natara player requests and worker failures; secret values and request bodies are not logged. Use Docker log rotation from the base Compose file. Set proxy logging accordingly; application logging cannot redact an independent CDN's logs.
 
 
 ## Owned server records in export and deletion
@@ -149,7 +150,7 @@ Exports include `owned_servers`, containing the requester's current registry rec
 
 Deletion anonymizes owned operational records rather than deleting their rows. The ID and resource-version reservation remain; owner Discord ID, ownership history, localized text and URLs are removed. The server becomes `disabled: true, erased: true`. Erased reservations cannot be re-enabled or reassigned as normal server configurations. References in preferred/fallback/order settings are removed; the PV Owner may need to choose a new preference. Identifying entries in other servers' ownership history and cached administrative mutation replies are also removed. Shared resource locations still used by another owner's row remain operational.
 
-The request is durable across the account and registry stores. Account credentials/linkage are removed first, registry erasure is retried idempotently, and `pv_status` remains Pending until registry and file cleanup finish. Pending owners' worlds are hidden from catalog/admission while cleanup is incomplete. Pending deletion work is retried by the minute worker and is not silently aged out by ordinary request retention. Deleting the last PV Owner requires transferring/elevating another PV Owner first, preventing an ownerless platform.
+The request is durable across the account and registry stores. Account credentials/linkage are removed first, registry erasure is retried idempotently, and `pv_status` remains Pending until registry and file cleanup finish. Pending owners' worlds are hidden from catalog/admission while cleanup is incomplete. Both scheduled and pending deletions survive request retention. Review broker dead letters for failed jobs. Deleting the last PV Owner requires transferring/elevating another PV Owner first, preventing an ownerless platform.
 
 Service/server audit logs are not erased with operational rows: they follow the applicable retention policy. Docker service-log rotation remains configured in Compose; registry audit-log retention is operator-managed. Backups, retained case records and external logs retain their documented boundaries. Preserving an ID does not claim that every retained log has been anonymized.
 
@@ -208,9 +209,16 @@ PV signs every new ZIP. See [signed exports](signed-exports.md) for service cove
 
 With player services enabled, protected transport forwards `POST /account/Unregister` to the decoded account backend. The recovered client submits form fields `app_code`, `app_ver`, `market`, `platform`, `pvid`, and `otp`; authorization uses the configured app code and current PVID/OTP. Both guests and Discord-linked accounts are supported. The initiating My Info UI must obtain explicit confirmation; the native form has no separate confirmation field. Do not expose this decoded backend directly as a browser endpoint; the static My Info page uses an authenticated browser flow with CSRF protection.
 
-The response is `{ "result_code": 1, "ret_data": {} }` after credential/account erasure and a durable deletion job commit. Invalid or expired/replaced credentials and frozen accounts return code `3`; malformed forms return `2`; registry/storage failures and a last-PV-owner deletion block return `14`. All logical responses use HTTP 200 with an object `ret_data`. Unsupported methods return 405. No credentials are logged or returned. The native success callback clears local account information and returns to launch. A repeated call after deletion returns `3`; this route has no replay guard by default.
+Success returns code 1 and `ret_data.delete_at` after the freeze and durable request commit. For a guest, `ret_data.cancel_code` is returned once. Invalid or expired/replaced credentials and frozen accounts return code `3`; malformed forms return `2`; registry/storage failures and a last-PV-owner deletion block return `14`. All logical responses use HTTP 200 with an object `ret_data`. Unsupported methods return 405. Never log recovery codes. The native success callback clears local account information and returns to launch. A repeated call after deletion returns `3`; this route has no replay guard by default.
 
-Deletion preserves the permanent PVID reservation, removes account credentials/history/linkage, invalidates linking attempts, clears prior export payloads and notifications, and performs only PV-owned cleanup. No partner deletion request is dispatched. Linked owners' server records are anonymized while their numeric IDs remain reserved; profile cleanup and registry erasure finish through the existing durable worker. Success means local account access is removed and remaining PV cleanup is queued. Game-server data is hosted separately and is not deleted by this operation. The last PV Owner must transfer platform ownership first. Server logs remain governed by retention policy. Real-client unregister acceptance remains pending.
+### Deletion grace period
+
+`ACCOUNT_DELETION_GRACE` defaults to `168h`. Choose whole minutes from one minute to 31 days. Every request carries its own absolute deadline. Access stops immediately, owned worlds become unavailable and browser sessions, game OTPs, export snapshots and linking attempts are invalidated. Existing external copies and backups follow their own retention policies.
+
+- During `scheduled`, a linked player can use Natara’s **Cancel deletion**. PV queues a private safety notice subject to global mute. The notification uses the existing `resume_at` time field for the cancellation deadline. A delivery failure never extends the deadline.
+- Guests must save the single-use code shown in My Info. Enter it on the same service’s account support page. Only a digest is retained. The stock native Unregister callback may discard the response and clear local credentials. Prefer My Info, and keep local guest data. Cancellation restores eligibility subject to prior suspensions. It does not sign the user in or replace lost credentials.
+- At or after the deadline, the worker checks the same request ID, current ownership, last-owner restriction and freeze before erasing PV data and recording recipient work atomically. A cancelled or duplicate job is harmless. Permanent PVID reservations remain. Registry and photo cleanup continue under `pending`. Completion is local and downstream progress is separate. Standalone workers without Queue check due local requests once per minute and retain the recipient outbox.
+- The native login verifier for a frozen guest is preserved solely to allow the original installation back in after cancellation. Linked accounts rotate their login credential and must authenticate again.
 
 ## My Info statistics
 
@@ -227,7 +235,7 @@ Activity updates commit in the same SQLite transaction as registration or OTP ro
 
 ## Independent localized static pages
 
-All account pages and maintenance have independent English, Korean, Japanese, Simplified Chinese and Traditional Chinese HTML documents. GetBaseInfo expands `{locale}` in configured URL-list addresses; native language codes `zh`/`zh-hant` map to `zh-CN`/`zh-TW`. My Info consumes its ticket at `/web/account?lang=...` and redirects to the localized page. The browser session and OAuth attempt preserve this selection through linking, completion and export. Page headings and maintenance explanations are not rewritten by JavaScript. Runtime account data/errors use messages already present in each page's HTML. See [web hosting](web-hosting.md) for paths and editing guidance.
+All account pages and maintenance have independent English, Korean, Japanese, Simplified Chinese and Traditional Chinese HTML documents. GetBaseInfo expands `{locale}` in configured URL-list addresses; native language codes `zh`/`zh-hant` map to `zh-CN`/`zh-TW`. My Info validates its ticket at `/web/account?lang=...` and redirects to the localized page. The browser session and OAuth attempt preserve this selection through linking, completion and export. Page headings and maintenance explanations are not rewritten by JavaScript. Runtime account data/errors use messages already present in each page's HTML. See [web hosting](web-hosting.md) for paths and editing guidance.
 
 New PV export snapshots include nickname confirmation, normalized uniqueness key, assignment time/source and structured Natara approval metadata, plus retained Discord discriminator and profile photo revision. Both guest browser exports and linked-account exports use this snapshot builder. Credentials and browser capabilities remain excluded; existing signed snapshots are unchanged.
 
@@ -266,7 +274,7 @@ The encrypted snapshot records request-time PV data. The worker signs it once.
 Deletion invalidates pending and completed snapshots immediately. One-use browser
 exports remain synchronous. Browser exports cover PV only. Natara can collect Chat and game data as described below.
 
-Deletion revokes access and records recipient work in one local transaction.
+The request revokes access immediately. At the deadline PV records recipient work in the local erasure transaction.
 The parent worker finishes registry and photo cleanup. The relay sends Chat the
 Discord ID, immutable event ID and original UTC cutoff, and each visited world
 only its PVID. PV reports recipient completion after observing a done receipt.

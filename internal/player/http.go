@@ -30,6 +30,9 @@ func failure(w http.ResponseWriter, e error) {
 	status := 503
 	code := "service_unavailable"
 	switch e.Error() {
+	case errDeletionPending.Error(), errCancel.Error():
+		status = 409
+		code = e.Error()
 	case "invalid_notification_preferences", "invalid_request_kind", "confirmation_required", "resume_requires_freeze", "resume_must_be_future", "invalid_avatar", "invalid_avatar_image", "avatar_too_large":
 		status = 422
 		code = "invalid_request"
@@ -81,7 +84,7 @@ func cleanRequest(r Request) any {
 	for _, v := range r.External {
 		ext = append(ext, map[string]any{"server_id": v.ServerID, "status": v.Status})
 	}
-	return map[string]any{"id": r.ID, "pvid": r.PVID, "kind": r.Kind, "created_at": r.CreatedAt, "pv_status": r.PVStatus, "external": ext, "service_messages": services}
+	return map[string]any{"id": r.ID, "pvid": r.PVID, "kind": r.Kind, "created_at": r.CreatedAt, "pv_status": r.PVStatus, "delete_at": r.DeleteAt, "external": ext, "service_messages": services}
 }
 
 type Handler struct {
@@ -131,6 +134,18 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !registry.ValidJSON(body) {
 		send(w, 400, map[string]string{"error": "invalid_json"})
 		return
+	}
+	// Keep cancellation and idempotent request replay available while frozen.
+	if strings.HasPrefix(path, "me/") && path != "me/cancel-deletion" && path != "me/requests" {
+		if err := h.Service.change(r.Context(), func(st *State, _ *sql.Tx) error {
+			if _, pending := scheduled(st.Requests, st.Links[actor].PVID); pending {
+				return errDeletionPending
+			}
+			return nil
+		}); err != nil {
+			failure(w, err)
+			return
+		}
 	}
 	if path == "me/photo" && r.Method == "PUT" {
 		var v struct {
@@ -343,6 +358,14 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fn = func(st *State, tx *sql.Tx) (any, error) {
 			e := h.Service.Revoke(r.Context(), tx, st, actor)
 			return map[string]bool{"revoked": true}, e
+		}
+	case path == "me/cancel-deletion" && r.Method == "POST":
+		if decode(body, &struct{}{}) != nil {
+			send(w, 400, map[string]string{"error": "invalid_json"})
+			return
+		}
+		fn = func(st *State, tx *sql.Tx) (any, error) {
+			return map[string]bool{"cancelled": true}, h.Service.cancelDeletion(r.Context(), tx, st, actor, "")
 		}
 	case path == "me/requests" && r.Method == "POST":
 		var v struct {
@@ -604,6 +627,9 @@ func (s *Service) TokenHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	observability.Result(r.Context(), 1)
+	if s.Web.Enabled {
+		w.Header().Set("X-Blustone-Web-TTL", strconv.Itoa(int(s.Web.Lifetime/time.Second)))
+	}
 	send(w, 200, map[string]any{"result_code": 1, "ret_data": map[string]string{"token": t}})
 }
 

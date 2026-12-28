@@ -82,6 +82,13 @@ func (s *Service) RunWorkers(ctx context.Context, log *slog.Logger, concurrency 
 	}
 	if s.Privacy == nil {
 		log.Warn("account_broker_unconfigured_outbox_pending")
+		// Standalone PV installations still honor the local erasure deadline.
+		// Downstream work remains in the durable outbox until a broker is configured.
+		every(time.Minute, func() {
+			if err := s.finishLocalDeletions(ctx); err != nil {
+				log.Warn("local_deletion_pending")
+			}
+		})
 	}
 	if s.Publisher == nil {
 		log.Warn("notification_broker_unconfigured")

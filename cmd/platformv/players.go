@@ -68,6 +68,9 @@ func playerRuntime(log *slog.Logger, store *storage.SQLite, account accounts.Ser
 		return nil, nil, bad
 	}
 	service := &player.Service{Store: store, Accounts: account, Registry: reg, PublicURL: origin, LoginURL: loginOrigin, SupportContact: contact, PhotoDir: dir, AppCode: app, Retention: retention}
+	if err := service.ConfigureWeb(os.Getenv); err != nil {
+		return nil, nil, err
+	}
 	if err := service.ConfigureVisitorWeights(os.Getenv("VILLAGE_VISITOR_WEIGHTS")); err != nil {
 		return nil, nil, err
 	}

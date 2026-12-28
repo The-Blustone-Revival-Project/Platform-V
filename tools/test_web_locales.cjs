@@ -26,7 +26,7 @@ const stats={records:[{name:'Test',server_id:1,chat:{Social:372,Guild:88,Days:26
    let meLocale;
    await page.route('**/web-api/**',route=>{
     const name=new URL(route.request().url()).pathname;let data={};
-    if(name.endsWith('/me')){meLocale=route.request().headers()['x-page-language'];data={pvid:123456789,display_name:'Aster',profile_url:'',discord_linked:false,statistics:stats,csrf_token:'test-csrf'};}
+    if(name.endsWith('/me')){meLocale=route.request().headers()['x-page-language'];data={deletion_grace_seconds:604800,pvid:123456789,display_name:'Aster',profile_url:'',discord_linked:false,statistics:stats,csrf_token:'test-csrf'};}
     if(name.endsWith('/support'))data={support_contact:'mailto:support@example.invalid'};
     if(name.endsWith('/complete'))data={result_code:1,action_type:1,ret_data:{pvid:123456789,vs_token:'synthetic'}};
     return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});

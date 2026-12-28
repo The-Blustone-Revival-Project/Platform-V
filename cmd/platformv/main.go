@@ -214,7 +214,21 @@ func main() {
 			if strings.HasPrefix(r.URL.Path, "/relation/") || r.URL.Path == "/v2/purchase/ReqIAPRef" {
 				players.Relations(w, r)
 			} else if r.URL.Path == "/pv_account/get_token" {
+				if players.Web.Enabled {
+					ctx, e := httpapi.WebLaunchContext(r, config.TransportIdentities)
+					if e != nil {
+						w.WriteHeader(403)
+						return
+					}
+					r = r.WithContext(ctx)
+				}
 				players.TokenHandler(w, r)
+			} else if players.Web.Enabled && (r.URL.Path == "/web/account" || strings.HasPrefix(r.URL.Path, "/web-api/")) {
+				if !httpapi.TransportIdentity(r, config.TransportIdentities) {
+					w.WriteHeader(403)
+					return
+				}
+				players.ForwardWeb(public.Handler, w, r)
 			} else if r.URL.Path == "/account/Unregister" {
 				players.UnregisterHandler(w, r)
 			} else {

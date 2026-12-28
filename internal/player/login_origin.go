@@ -99,6 +99,6 @@ func (p Public) returnAccount(w http.ResponseWriter, r *http.Request) {
 		webFailure(w, r, "expired")
 		return
 	}
-	setBrowserCookie(w, raw)
+	setBrowserCookie(w, raw, p.Service.Web.Enabled)
 	http.Redirect(w, r, webpages.Page(locale, "complete")+"#linked", http.StatusSeeOther)
 }

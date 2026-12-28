@@ -23,6 +23,7 @@ const browserCookie = "__Host-pv_web"
 const browserLifetime = 10 * time.Minute
 
 type browserSession struct {
+	Alias      string          `json:"web_alias,omitempty"`
 	Origin     string          `json:"origin,omitempty"`
 	Locale     string          `json:"locale,omitempty"`
 	PVID       uint32          `json:"pvid"`
@@ -112,6 +113,10 @@ func (p Public) putBrowser(ctx context.Context, tx *sql.Tx, b *browserState, id 
 		return errors.New("too many browser sessions")
 	}
 	v := browserSession{Origin: origin, Locale: webpages.Locale(locale), PVID: id, Epoch: epoch, Expires: p.Service.now().Add(browserLifetime), CSRF: csrf}
+	if alias := webAlias(ctx); alias != "" {
+		v.Alias = alias
+		v.Expires = p.Service.now().Add(p.Service.Web.Browser)
+	}
 	if payload != nil {
 		var err error
 		v.Completion, err = json.Marshal(payload)
@@ -122,8 +127,16 @@ func (p Public) putBrowser(ctx context.Context, tx *sql.Tx, b *browserState, id 
 	b.Sessions[digest(rawToken)] = v
 	return nil
 }
-func setBrowserCookie(w http.ResponseWriter, value string) {
-	http.SetCookie(w, &http.Cookie{Name: browserCookie, Value: value, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode, MaxAge: 600})
+func setBrowserCookie(w http.ResponseWriter, value string, clearAlias bool) {
+	// Independent OAuth completions need their own session even if the same
+	// browser used My Info before. Keep the long-lived device proof intact.
+	if clearAlias {
+		http.SetCookie(w, &http.Cookie{Name: "__Host-blustone_grant", Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: -1})
+	}
+	setAccountCookie(w, value, 600)
+}
+func setAccountCookie(w http.ResponseWriter, value string, seconds int) {
+	http.SetCookie(w, &http.Cookie{Name: browserCookie, Value: value, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode, MaxAge: seconds})
 }
 func (p Public) newBrowserSession(w http.ResponseWriter, r *http.Request, id uint32, payload any, locale string) error {
 	raw, err := token()
@@ -138,14 +151,15 @@ func (p Public) newBrowserSession(w http.ResponseWriter, r *http.Request, id uin
 		return p.putBrowser(r.Context(), tx, b, id, payload, raw, csrf, locale, p.browserOrigin(r))
 	})
 	if err == nil {
-		setBrowserCookie(w, raw)
+		setBrowserCookie(w, raw, p.Service.Web.Enabled)
 	}
 	return err
 }
 
 func (p Public) openAccount(w http.ResponseWriter, r *http.Request) {
 	values := r.URL.Query()["web_token"]
-	if len(values) != 1 || len(values[0]) != 43 {
+	alias := webAlias(r.Context())
+	if p.Service.Web.Enabled && alias == "" || !p.Service.Web.Enabled && (len(values) != 1 || len(values[0]) != 43) {
 		webFailure(w, r, "expired")
 		return
 	}
@@ -160,6 +174,18 @@ func (p Public) openAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err = p.browserChange(r.Context(), func(st *State, tx *sql.Tx, b *browserState) error {
+		if p.Service.Web.Enabled {
+			g, e := p.Service.checkWeb(r.Context(), tx, st, alias)
+			if e != nil {
+				return e
+			}
+			for key, v := range b.Sessions {
+				if v.Alias == alias {
+					delete(b.Sessions, key)
+				}
+			}
+			return p.putBrowser(r.Context(), tx, b, g.PVID, nil, raw, csrf, r.URL.Query().Get("lang"), p.Service.PublicURL)
+		}
 		key := "link:" + digest(values[0])
 		ticket, ok := st.Attempts[key]
 		if !ok || !p.Service.now().Before(ticket.Expires) {
@@ -178,7 +204,11 @@ func (p Public) openAccount(w http.ResponseWriter, r *http.Request) {
 		webFailure(w, r, "expired")
 		return
 	}
-	setBrowserCookie(w, raw)
+	seconds := 600
+	if p.Service.Web.Enabled {
+		seconds = int(p.Service.Web.Browser / time.Second)
+	}
+	setAccountCookie(w, raw, seconds)
 	http.Redirect(w, r, webpages.Page(r.URL.Query().Get("lang"), "account"), http.StatusSeeOther)
 }
 
@@ -193,6 +223,10 @@ func (p Public) browserAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/web-api/support" && r.Method == "GET" {
 		send(w, 200, map[string]string{"support_contact": p.Service.SupportContact})
+		return
+	}
+	if r.URL.Path == "/web-api/cancel-deletion" {
+		p.guestCancellation(w, r)
 		return
 	}
 	if r.URL.Path == "/web-api/export/redeem" {
@@ -234,6 +268,28 @@ func (p Public) browserAPI(w http.ResponseWriter, r *http.Request) {
 		if lang := r.Header.Get("X-Page-Language"); lang != "" {
 			session.Locale = webpages.Locale(lang)
 			b.Sessions[key] = session
+		}
+		var grant webLogin
+		readOnly := false
+		if session.Alias != "" {
+			if !p.Service.Web.Enabled || session.Alias != webAlias(r.Context()) {
+				return errBrowserAuth
+			}
+			var checkErr error
+			grant, checkErr = p.Service.checkWeb(r.Context(), tx, st, session.Alias)
+			if checkErr != nil || grant.PVID != session.PVID {
+				return errBrowserAuth
+			}
+			readOnly = !p.Service.now().Before(grant.ElevatedUntil)
+			if readOnly && r.URL.Path != "/web-api/me" && r.URL.Path != "/web-api/logout" {
+				return errWebReadOnly
+			}
+		} else if p.Service.Web.Enabled {
+			// An OAuth completion cookie must never become a My Info credential.
+			if webAlias(r.Context()) != "" || r.URL.Path != "/web-api/me" && r.URL.Path != "/web-api/complete" && r.URL.Path != "/web-api/logout" {
+				return errBrowserAuth
+			}
+			readOnly = true
 		}
 		switch r.URL.Path {
 		case "/web-api/me":
@@ -278,6 +334,11 @@ func (p Public) browserAPI(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			details := map[string]any{"pvid": session.PVID, "display_name": displayName(identity, nickname), "profile_url": profile, "profile_origin": p.Service.ProfileOrigin, "discord_linked": linked, "statistics": stats, "world_names": worldNames, "csrf_token": session.CSRF, "expires_at": session.Expires, "support_contact": p.Service.SupportContact}
+			details["deletion_grace_seconds"] = int(p.Service.DeletionGrace / time.Second)
+			details["read_only"] = readOnly
+			if session.Alias != "" {
+				details["elevated_until"] = grant.ElevatedUntil
+			}
 			if p.browserOrigin(r) == p.Service.PublicURL {
 				prefs, err := region.Load(r.Context(), tx, session.PVID, p.Service.now())
 				if err != nil {
@@ -322,7 +383,7 @@ func (p Public) browserAPI(w http.ResponseWriter, r *http.Request) {
 					return errBrowserGone
 				}
 			}
-			begin = &Attempt{Locale: session.Locale, LinkPVID: session.PVID, LinkEpoch: session.Epoch, ReturnBrowser: digest(cookie.Value)}
+			begin = &Attempt{WebAlias: session.Alias, Locale: session.Locale, LinkPVID: session.PVID, LinkEpoch: session.Epoch, ReturnBrowser: digest(cookie.Value)}
 		case "/web-api/delete":
 			observability.Operation(r.Context(), "account_deletion")
 			if r.Method != "POST" {
@@ -352,7 +413,8 @@ func (p Public) browserAPI(w http.ResponseWriter, r *http.Request) {
 					return err
 				}
 			}
-			if _, err = p.Service.dataRequestIdentity(r.Context(), tx, st, actor, identity, "deletion", session.PVID, servers); err != nil {
+			deletion, err := p.Service.dataRequestIdentity(r.Context(), tx, st, actor, identity, "deletion", session.PVID, servers)
+			if err != nil {
 				return err
 			}
 			for k, v := range b.Sessions {
@@ -366,6 +428,9 @@ func (p Public) browserAPI(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			result = map[string]bool{"deleted": true}
+			if deletion.DeleteAt != nil {
+				result = map[string]any{"delete_at": deletion.DeleteAt, "cancel_code": deletion.CancelCode}
+			}
 		case "/web-api/export":
 			observability.Operation(r.Context(), "pv_export")
 			if r.Method != "POST" {
@@ -410,6 +475,7 @@ func (p Public) browserAPI(w http.ResponseWriter, r *http.Request) {
 				return errBrowserMethod
 			}
 			delete(b.Sessions, key)
+			delete(st.Web, session.Alias)
 			result = map[string]bool{"signed_out": true}
 		default:
 			return errBrowserNotFound
@@ -436,6 +502,15 @@ func (p Public) browserAPI(w http.ResponseWriter, r *http.Request) {
 				return errors.New("too many pending logins")
 			}
 			begin.Expires = p.Service.now().Add(browserLifetime)
+			if begin.WebAlias != "" {
+				g, e := p.Service.checkWeb(r.Context(), tx, st, begin.WebAlias)
+				if e != nil || !p.Service.now().Before(g.ElevatedUntil) {
+					return errWebReadOnly
+				}
+				if begin.Expires.After(g.ElevatedUntil) {
+					begin.Expires = g.ElevatedUntil
+				}
+			}
 			st.Attempts["link:"+digest(ticket)] = *begin
 			return nil
 		})
@@ -452,6 +527,7 @@ func (p Public) browserAPI(w http.ResponseWriter, r *http.Request) {
 	send(w, 200, result)
 }
 
+var errWebReadOnly = errors.New("fresh_login_required")
 var errBrowserAuth = errors.New("session_expired")
 var errBrowserCSRF = errors.New("csrf_required")
 var errBrowserInput = errors.New("invalid_request")
@@ -470,11 +546,11 @@ func browserError(w http.ResponseWriter, err error) {
 		code, name = 409, err.Error()
 	case errBrowserAuth:
 		code, name = 401, err.Error()
-	case errBrowserCSRF:
+	case errBrowserCSRF, errWebReadOnly:
 		code, name = 403, err.Error()
 	case errBrowserInput:
 		code, name = 400, err.Error()
-	case errBrowserGone:
+	case errBrowserGone, errCancel:
 		code, name = 410, err.Error()
 	case errBrowserMethod:
 		code, name = 405, err.Error()

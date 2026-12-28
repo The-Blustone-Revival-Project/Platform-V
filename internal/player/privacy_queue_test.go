@@ -189,3 +189,50 @@ func runDeletionJobs(ctx context.Context, s *Service) error {
 	}
 	return nil
 }
+
+// Run against a fresh, isolated workflow broker. The short interval is
+// test-only. Production configuration uses a seven-day grace by default.
+func TestDelayedErasureBroker(t *testing.T) {
+	root := os.Getenv("TEST_PRIVACY_QUEUE_DIR")
+	if root == "" {
+		t.Skip("requires a disposable workflow broker")
+	}
+	s := fixture(t)
+	s.Now = time.Now
+	s.DeletionGrace = 2 * time.Second
+	ctx := t.Context()
+	var e error
+	s.Privacy, e = NewPrivacyQueues("https://127.0.0.1:19443", filepath.Join(root, "pv", "ca.crt"), func(k string) string {
+		role, kind, _ := strings.Cut(strings.TrimPrefix(k, "ACCOUNT_QUEUE_"), "_")
+		return filepath.Join(root, strings.ToLower(role), map[string]string{"CERT": "client.crt", "KEY": "client.key"}[kind])
+	})
+	if e != nil {
+		t.Fatal(e)
+	}
+	g, e := s.Accounts.Register(ctx, "_SR")
+	if e != nil {
+		t.Fatal(e)
+	}
+	r, e := s.unregister(ctx, g.Account.PVID, g.OTP)
+	if e != nil {
+		t.Fatal(e)
+	}
+	check := func(status string) {
+		t.Helper()
+		if e := s.privacyTick(ctx); e != nil {
+			t.Fatal(e)
+		}
+		if e := s.change(ctx, func(st *State, _ *sql.Tx) error {
+			v := st.Requests[r.ID]
+			if v.PVStatus != status || v.Job == "" {
+				t.Errorf("unexpected status %s", v.PVStatus)
+			}
+			return nil
+		}); e != nil {
+			t.Fatal(e)
+		}
+	}
+	check("scheduled")
+	time.Sleep(time.Until(*r.DeleteAt) + 100*time.Millisecond)
+	check("completed")
+}

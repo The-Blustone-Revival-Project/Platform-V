@@ -89,7 +89,7 @@ func (s *Service) privacyTick(ctx context.Context) error {
 	var events []serviceMessage
 	err := s.change(ctx, func(st *State, tx *sql.Tx) error {
 		for _, r := range st.Requests {
-			if (r.Kind == "deletion" || r.Kind == "export") && r.PVStatus == "pending" && r.Job == "" {
+			if (r.Kind == "deletion" || r.Kind == "export") && (r.PVStatus == "pending" || r.PVStatus == "scheduled") && r.Job == "" {
 				requests = append(requests, r)
 			}
 		}
@@ -117,7 +117,12 @@ func (s *Service) privacyTick(ctx context.Context) error {
 		if r.Kind == "deletion" {
 			action = "delete"
 		}
-		id, e := s.Privacy.producer.submit(ctx, "account-"+action, r.ID, map[string]string{"type": "account." + action + ".v1", "request_id": r.ID})
+		body := map[string]any{"payload": map[string]string{"type": "account." + action + ".v1", "request_id": r.ID}, "max_attempts": 30}
+		if r.DeleteAt != nil {
+			body["at"] = r.DeleteAt.UTC()
+		}
+		receipt, e := s.Privacy.producer.call(ctx, "account-"+action+"/submit", r.ID, body)
+		id := receipt.ID
 		if e == nil {
 			e = s.change(ctx, func(st *State, _ *sql.Tx) error {
 				current, ok := st.Requests[r.ID]

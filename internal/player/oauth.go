@@ -102,7 +102,7 @@ func (p Public) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if p.Log != nil {
 			route := "unmatched"
 			switch r.URL.Path {
-			case "/web/login", "/web/account", "/web/return", "/oauth/discord/start", "/oauth/discord/callback", "/web-api/me", "/web-api/country", "/web-api/complete", "/web-api/link", "/web-api/delete", "/web-api/export", "/web-api/export/redeem", "/web-api/logout", "/web-api/support", "/exports/signing-key", "/support":
+			case "/web/login", "/web/account", "/web/return", "/oauth/discord/start", "/oauth/discord/callback", "/web-api/me", "/web-api/country", "/web-api/complete", "/web-api/link", "/web-api/delete", "/web-api/cancel-deletion", "/web-api/export", "/web-api/export/redeem", "/web-api/logout", "/web-api/support", "/exports/signing-key", "/support":
 				route = r.URL.Path
 			}
 			if strings.HasPrefix(r.URL.Path, "/profiles/") {
@@ -217,6 +217,10 @@ func (p Public) beginOAuth(w http.ResponseWriter, r *http.Request, initial Attem
 			if !ok || !p.Service.now().Before(ticket.Expires) {
 				return errors.New("invalid link ticket")
 			}
+			a.WebAlias = ticket.WebAlias
+			if a.Expires.After(ticket.Expires) {
+				a.Expires = ticket.Expires
+			}
 			a.LinkPVID = ticket.LinkPVID
 			a.LinkEpoch = ticket.LinkEpoch
 			a.ReturnBrowser = ticket.ReturnBrowser
@@ -326,6 +330,12 @@ func (s *Service) Complete(ctx context.Context, a Attempt, user DiscordUser) (Id
 		v, exists := st.Links[user.ID]
 		firstLink = !exists
 		if a.LinkPVID != 0 {
+			if a.WebAlias != "" {
+				g, e := s.checkWeb(ctx, tx, st, a.WebAlias)
+				if e != nil || g.PVID != a.LinkPVID || !s.now().Before(g.ElevatedUntil) {
+					return errBrowserAuth
+				}
+			}
 			if exists && v.PVID != a.LinkPVID {
 				return errors.New("already linked")
 			}
@@ -443,8 +453,7 @@ func (s *Service) AccountsApp() string {
 }
 
 // WebToken implements the existing authenticated get_token logical backend.
-// The resulting bearer is single-use, scoped only to proving guest ownership
-// for authenticated My Info operations, and cannot be exchanged as a game credential.
+// Transport launches are distinct from single-use Discord link tickets.
 func (s *Service) WebToken(ctx context.Context, id uint32, otp string) (string, error) {
 	t, e := token()
 	if e != nil {
@@ -454,6 +463,9 @@ func (s *Service) WebToken(ctx context.Context, id uint32, otp string) (string, 
 		epoch, e := s.Store.VerifyOTPTx(ctx, tx, s.requestApp(ctx), id, otp, s.now())
 		if e != nil {
 			return e
+		}
+		if s.Web.Enabled {
+			return s.issueWeb(ctx, tx, st, digest(t), id, epoch)
 		}
 		st.Attempts["link:"+digest(t)] = Attempt{LinkPVID: id, LinkEpoch: epoch, Expires: s.now().Add(10 * time.Minute)}
 		return nil

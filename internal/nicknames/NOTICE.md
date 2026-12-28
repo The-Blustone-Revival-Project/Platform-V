@@ -18,7 +18,7 @@ bundled here.
 come from named base-character dialogue records and their localized speaker
 aliases, the recovered UI labels for Midgard, Midgard Market, Midgard Ice Fishing
 Area and Mirage Ruins, the attested Midgard Snowfields name, game-name variants,
-and the operator's Stinger/nickstinger aliases. Upgrade-item labels, unresolved
+and the operator's nickstinger alias. Upgrade-item labels, unresolved
 placeholders and awakened title-only records are excluded. This is an initial
 catalog, not a guarantee that every location or future character is covered.
 `NICKNAME_RESERVED_FILE` adds operator-reviewed entries without weakening this

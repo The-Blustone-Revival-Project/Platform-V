@@ -90,7 +90,9 @@ func (p *Policy) Check(name string, approved bool) (string, error) {
 		return "", ErrLength
 	}
 	key := Key(name)
-	if p.reserved[key] {
+	// Staff tags reserve a prefix. Other bracketed names follow the usual rules.
+	if p.reserved[key] || strings.HasPrefix(key, "[dev]") ||
+		strings.HasPrefix(key, "[admin]") || strings.HasPrefix(key, "[mod]") {
 		return "", ErrReserved
 	}
 	if !approved {

@@ -70,10 +70,14 @@ apply to every account. Empty entries never match. Literal matching does not
 add regex, transliteration or fuzzy rules. Natara may override this content
 filter after its own contextual review.
 
+The staff prefixes `[DEV]`, `[ADMIN]` and `[MOD]` are reserved at the start
+of a nickname regardless of case. Natara cannot override them. Other square
+brackets are allowed by PV. `Stinger` follows the ordinary availability rules.
+
 The separately maintained reserved list matches **exactly** after normalization.
 It is mandatory even for approved Natara assignments. The initial bundled list
 contains named character aliases, selected localized locations, game-name
-variants and Stinger/nickstinger. See the source [notice](../internal/nicknames/NOTICE.md).
+variants and nickstinger. See the source [notice](../internal/nicknames/NOTICE.md).
 It is an initial catalog, not exhaustive coverage of every future game resource.
 
 To add reviewed names, set `NICKNAME_RESERVED_FILE` to a UTF-8 JSON array, for

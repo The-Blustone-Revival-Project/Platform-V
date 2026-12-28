@@ -78,3 +78,19 @@ func TestNewNicknameBounds(t *testing.T) {
 		}
 	}
 }
+
+func TestStaffPrefixesAndReleasedAlias(t *testing.T) {
+	p := Default(nil)
+	for _, approved := range []bool{false, true} {
+		for _, name := range []string{"[DEV]", "[dev]Aster", "[AdMiN]Fox", "[mOd]雪", "nickstinger"} {
+			if _, err := p.Check(name, approved); err != ErrReserved {
+				t.Errorf("%q approved=%v: %v", name, approved, err)
+			}
+		}
+		for _, name := range []string{"Stinger", "STINGER", "[XYZ]雪", "A[DEV]", "[Devon]"} {
+			if got, err := p.Check(name, approved); err != nil || got != name {
+				t.Errorf("%q approved=%v: %v", name, approved, err)
+			}
+		}
+	}
+}

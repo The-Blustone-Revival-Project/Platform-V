@@ -90,7 +90,7 @@ Existing guests must start linking from authenticated in-game My Info. Linking p
 
 Discord names are not imported as authoritative game names. Natara may suggest the user's Discord name, but the player chooses. Compare using PV's trim + NFC + full case-fold + NFC strategy; PV enforces uniqueness atomically. Canonically equivalent accents/case collide; cross-alphabet confusables are not automatically equivalent. Availability checks do not reserve names. Existing placeholders also hold claims. Renaming/deletion releases old nickname claims; PVIDs remain reserved.
 
-POST `me/nickname/availability` with `{"nickname":"MoonRider"}` to apply normal filtering and check availability. A bad-word rejection may be contextually reviewed. Natara can override both the recovered and Google substring lists; it cannot override the exact curated reserved list, format limits or uniqueness. Reserved names include game characters/locations, game variants, Stinger/nickstinger, Natara and shaharms. Use the actual current list and operator additions, not a hardcoded copy in the bot.
+POST `me/nickname/availability` with `{"nickname":"MoonRider"}` to apply normal filtering and check availability. A bad-word rejection may be contextually reviewed. Natara can override both the recovered and Google substring lists; it cannot override the exact curated reserved list, format limits or uniqueness. Reserved names include game characters/locations, game variants, nickstinger, Natara and shaharms. The prefixes `[DEV]`, `[ADMIN]` and `[MOD]` are reserved regardless of case, even with approval. Use the actual current list and operator additions, not a hardcoded copy in the bot.
 
 Only an explicitly reviewed decision may call PUT `me/nickname`:
 

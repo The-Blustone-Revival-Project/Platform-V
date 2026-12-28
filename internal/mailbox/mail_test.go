@@ -153,6 +153,16 @@ func (w *lostReply) Apply(_ context.Context, g Grant) error {
 	return nil
 }
 
+// Seed a letter from before the switch to text-only publishing.
+func (s *Service) seedLegacyMail(ctx context.Context, world int32, owner string, p Publish) error {
+	if err := s.Publish(ctx, world, owner, p); !errors.Is(err, Invalid) {
+		return errors.New("new attachments must be rejected")
+	}
+	return s.Store.Transaction(ctx, func(tx *sql.Tx) error {
+		_, err := s.insert(ctx, tx, letter{World: world, To: p.PVID, Created: time.Now().Unix(), Expires: p.Expires, Body: body{p.Content, p.Attachment, owner}}, p.Event)
+		return err
+	})
+}
 func TestLostReceiptAcrossRestart(t *testing.T) {
 	s, u, path := setup(t)
 	w := &lostReply{keys: map[string]bool{}}
@@ -161,7 +171,7 @@ func TestLostReceiptAcrossRestart(t *testing.T) {
 	if err := s.Publish(t.Context(), 0, "", p); !errors.Is(err, Invalid) {
 		t.Fatal("platform reward")
 	}
-	must(t, s.Publish(t.Context(), 4, "owner", p))
+	must(t, s.seedLegacyMail(t.Context(), 4, "owner", p))
 	f := url.Values{"message_id": {"1"}}
 	if _, err := s.Native(t.Context(), p.PVID, u.OTP, "TakeAttachment", f); !errors.Is(err, Unavailable) {
 		t.Fatal(err)
@@ -190,7 +200,7 @@ func TestReadRedeemsOnceAfterLostResponse(t *testing.T) {
 	w := &lostReply{keys: map[string]bool{}}
 	s.Worlds[4] = w
 	p := Publish{PVID: u.Account.PVID, Event: "reward", Content: "gift", Attachment: &Attachment{"Free Manda", []Item{{Code: "FMD1", Quantity: 300}}}}
-	must(t, s.Publish(t.Context(), 4, "owner", p))
+	must(t, s.seedLegacyMail(t.Context(), 4, "owner", p))
 	f := url.Values{"target_list": {"1"}}
 	if _, err := s.Native(t.Context(), p.PVID, "bad", "Read", f); err == nil || w.calls != 0 {
 		t.Fatal("unauthorized delivery")
@@ -222,7 +232,7 @@ func TestRecoveryOnlyCollectsPreviouslyOpenedRewards(t *testing.T) {
 	w := &lostReply{keys: map[string]bool{}}
 	s.Worlds[4] = w
 	for _, event := range []string{"legacy", "unseen"} {
-		must(t, s.Publish(t.Context(), 4, "owner", Publish{PVID: u.Account.PVID, Event: event, Content: "gift", Attachment: &Attachment{"Fuel", []Item{{Code: "coupon", Quantity: 1}}}}))
+		must(t, s.seedLegacyMail(t.Context(), 4, "owner", Publish{PVID: u.Account.PVID, Event: event, Content: "gift", Attachment: &Attachment{"Fuel", []Item{{Code: "coupon", Quantity: 1}}}}))
 	}
 	must(t, s.Store.Transaction(t.Context(), func(tx *sql.Tx) error {
 		_, err := tx.Exec("UPDATE mail_delivery SET opened=1 WHERE id=1")

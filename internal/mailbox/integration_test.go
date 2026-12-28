@@ -113,7 +113,7 @@ func TestMutualTLSWorldGrant(t *testing.T) {
 	if _, err = s.Summary(t.Context(), 4, u.Account.PVID+1); !errors.Is(err, Unavailable) {
 		t.Fatal("accepted another player balance")
 	}
-	must(t, s.Publish(t.Context(), 4, "1234", Publish{PVID: u.Account.PVID, Event: "one", Content: "reward", Attachment: &Attachment{"Fuel", []Item{{Code: "fuel", Quantity: 7}}}}))
+	must(t, s.seedLegacyMail(t.Context(), 4, "1234", Publish{PVID: u.Account.PVID, Event: "one", Content: "reward", Attachment: &Attachment{"Fuel", []Item{{Code: "fuel", Quantity: 7}}}}))
 	for i, want := range []int{0, 7, 7, 7} {
 		_, err = s.Native(t.Context(), u.Account.PVID, u.OTP, "TakeAttachment", url.Values{"message_id": {"1"}})
 		if (i < 2) != errors.Is(err, Unavailable) || i >= 2 && err != nil {

@@ -145,7 +145,7 @@ func (h Validator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body, e := io.ReadAll(http.MaxBytesReader(w, r.Body, 16<<10))
 	if r.URL.Path == "/internal/accounts/v1/mail" || r.URL.Path == "/internal/platform/v1/mail" {
 		var req mailbox.Publish
-		if e != nil || !registry.ValidJSON(body) || decode(body, &req) != nil {
+		if e != nil || !registry.ValidJSON(body) || decode(body, &req) != nil || req.Attachment != nil {
 			w.WriteHeader(400)
 			return
 		}
@@ -197,7 +197,7 @@ func (h Validator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					w.WriteHeader(503)
 					return
 				}
-				send(w, 200, map[string]int32{"world_id": b.ServerID, "validation_version": 3})
+				send(w, 200, map[string]any{"world_id": b.ServerID, "validation_version": 3, "supply_authority": supplyAuthority(b.ServerID, b.Owner)})
 				return
 			}
 		}

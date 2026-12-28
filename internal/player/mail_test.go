@@ -37,6 +37,7 @@ func TestMailPublisherBoundaries(t *testing.T) {
 	submit(testGameIdentity, "platform", "", 403)
 	submit(platform, "accounts", "", 403)
 	submit(testGameIdentity, "accounts", `,"world_id":7`, 400)
+	submit(testGameIdentity, "accounts", `,"attachment":{"description":"Fuel","item_list":[{"code":"AP1","quantity":1}]}`, 400)
 	submit(testGameIdentity, "accounts", "", 202)
 	submit(platform, "platform", "", 202)
 	rows, err := s.Mail.Native(t.Context(), u.Account.PVID, u.OTP, "GetUnreadCount", nil)

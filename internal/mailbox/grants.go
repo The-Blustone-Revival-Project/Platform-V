@@ -260,3 +260,41 @@ func (s *Service) Visitors(ctx context.Context, world int32, ids []uint32) ([]ui
 	}
 	return body.IDs, nil
 }
+
+// SupplyPreview checks the world's live worker configuration and (optionally)
+// save existence. Reuse the configured mTLS summary channel, never public URLs.
+func (s *Service) SupplyPreview(ctx context.Context, world int32, owner string, id uint32) (bool, error) {
+	e, ok := s.Worlds[world].(interface {
+		Destination
+		CheckSupply(context.Context, int32, uint32) (bool, error)
+	})
+	if !ok || e.OwnerID() != owner || s.Authorize == nil || s.Authorize(ctx, world, owner) != nil {
+		return false, Unavailable
+	}
+	return e.CheckSupply(ctx, world, id)
+}
+func (e endpoint) CheckSupply(ctx context.Context, world int32, id uint32) (bool, error) {
+	if e.summary == "" {
+		return false, Unavailable
+	}
+	data, _ := json.Marshal(map[string]any{"world_id": world, "pvid": id, "supply_preview": true})
+	req, err := http.NewRequestWithContext(ctx, "POST", e.summary, bytes.NewReader(data))
+	if err != nil {
+		return false, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := e.client.Do(req)
+	if err != nil {
+		return false, Unavailable
+	}
+	defer res.Body.Close()
+	var v struct {
+		World   int32 `json:"world_id"`
+		Enabled bool  `json:"enabled"`
+		Exists  bool  `json:"exists"`
+	}
+	if res.StatusCode != 200 || json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&v) != nil || v.World != world || !v.Enabled {
+		return false, Unavailable
+	}
+	return v.Exists, nil
+}

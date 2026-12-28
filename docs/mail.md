@@ -47,23 +47,14 @@ units. Optional expires_at is UTC Unix time in seconds. Omit for no expiry.
 {"pvid":123456,"event_id":"news-1","content":"Welcome to the new season."}
 ~~~
 
-A configured world can attach up to 32 item entries. Item codes follow the
-event ID syntax. Quantities are positive uint32 values. Mail does not modify
-VIP experience or the platform wallet.
+New mail is text only. Both publishing routes reject attachments. World
+owners can distribute Fuel and Free Manda through the
+[Supply Inbox](natara-api.md#world-supplies) instead.
 
-~~~json
-{
-  "pvid": 123456,
-  "event_id": "winter-compensation-1",
-  "content": "Thank you for your patience.",
-  "attachment": {
-    "description": "Fuel coupons",
-    "item_list": [{"code":"local_ap_coupon","quantity":2}]
-  }
-}
-~~~
+## Redeeming existing attachments
 
-## Synchronous inventory delivery
+Only letters issued before the switch can contain items. Leave the receiver
+available until those grants settle or expire.
 
 The recovered TakeAttachment success handler marks the cached item collected
 immediately. A Queue acknowledgement cannot confirm inventory delivery.

@@ -500,3 +500,30 @@ idempotency rules. The field `supports_platform_manda` defaults to false.
 Ownership transfer clears this permission. Export and erasure capabilities
 survive transfer. This is a future eligibility flag only. Keep it off for
 Fixture World. There is no paid balance, checkout or spending operation.
+
+## World supplies
+
+In a private DM use /servers → List worlds → Details → Send supplies.
+Only the current registered owner of an enabled world with an accepted
+agreement can submit. A PV owner with a different Discord ID cannot override it.
+
+POST /internal/natara/v1/players/me/world-supplies through the management
+identity with the acting owner and an Idempotency-Key.
+
+~~~json
+{"server_id":4,"audience":"player","nickname":"Example","fuel":45,"free_manda":20}
+~~~
+
+For everyone use audience "all" and omit nickname. Each amount is a whole
+number from 0 to 100000 and at least one must be positive. The first response
+contains data.confirm. Show the world, audience and per-player amounts.
+After explicit confirmation repeat the POST with that value in confirm and
+a fresh key. Preserve this second key for any transport retry. PV resolves
+the name again and checks the same account, world, quantities and owner.
+A 409 needs a new preview. A 503 may mean submission is uncertain.
+
+A successful submission returns data.job_id and data.state "submitted".
+The worker must install the offer within five minutes. Players have seven
+days from submission to claim once in the Supply Inbox. There is no recall.
+The world needs a matching owner and summary_url in MAIL_GRANTS_FILE,
+the PV queue producer and a configured supply-world-<id> consumer.

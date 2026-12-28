@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package player
+
+import (
+	"blustone-platformv/internal/mailbox"
+	"blustone-platformv/internal/registry"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+type supplyTestWorld struct{ mailbox.Destination }
+
+func (supplyTestWorld) OwnerID() string                                          { return "2001" }
+func (supplyTestWorld) CheckSupply(context.Context, int32, uint32) (bool, error) { return true, nil }
+func TestOwnerSupplies(t *testing.T) {
+	s := fixture(t)
+	ctx := context.Background()
+	v := link(t, s, "3001")
+	configureTestValidator(t, s, true)
+	command(t, s, "3001", "name", func(st *State, tx *sql.Tx) (any, error) {
+		if _, err := tx.Exec("INSERT INTO account_visits(pvid,server_id,first_at,last_at) VALUES(?,4,1,1)", v.PVID); err != nil {
+			return nil, err
+		}
+		return nil, s.Store.AssignNicknameTx(ctx, tx, v.PVID, "MoonRider", false, "natara", `{"decision_id":"ok","model":"test","policy_version":"1"}`, s.now())
+	})
+	s.Mail = &mailbox.Service{Worlds: map[int32]mailbox.Destination{4: supplyTestWorld{}}, Authorize: s.Registry.AuthorizeValidator}
+	jobs := 0
+	broker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var b struct {
+			Payload map[string]string
+			TTL     int `json:"ttl_seconds"`
+		}
+		if json.NewDecoder(r.Body).Decode(&b) != nil || r.URL.Path != "/supply-world-4/submit" || len(b.Payload) != 7 || b.Payload["pvid"] != fmt.Sprint(v.PVID) || b.Payload["authority"] != supplyAuthority(4, "2001") || b.TTL != 300 {
+			t.Error(b)
+		}
+		jobs++
+		fmt.Fprint(w, `{"id":"abc"}`)
+	}))
+	defer broker.Close()
+	s.Privacy = &PrivacyQueues{producer: &privacyClient{broker.Client(), broker.URL + "/"}}
+	h := Handler{Service: s, Identities: registry.Identities{"spiffe://blustone.local/natara": {"manage"}}}
+	call := func(actor, body string, want int) string {
+		r := trustedRequest("POST", "me/world-supplies", body, actor)
+		r.Header.Set("Idempotency-Key", "supply-key")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%d want %d: %s", w.Code, want, w.Body.String())
+		}
+		var out struct{ Data map[string]string }
+		json.Unmarshal(w.Body.Bytes(), &out)
+		return out.Data["confirm"]
+	}
+	body := `{"server_id":4,"audience":"player","nickname":"moonrider","fuel":45,"free_manda":20}`
+	call("1001", body, 403)
+	call("3001", body, 403)
+	call("2001", `{"server_id":4,"audience":"logins","fuel":1}`, 422)
+	call("2001", `{"server_id":4,"audience":"all","fuel":1,"iap":10}`, 422)
+	call("2001", `{"server_id":4,"audience":"all","fuel":1}`, 200)
+	proof := call("2001", body, 200)
+	confirmed := strings.TrimSuffix(body, "}") + `,"confirm":"` + proof + `"}`
+	call("2001", strings.Replace(confirmed, "45", "46", 1), 409)
+	call("2001", confirmed, 200)
+	if jobs != 1 {
+		t.Fatal(jobs)
+	}
+}

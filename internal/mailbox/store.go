@@ -132,21 +132,8 @@ func scan(store *storage.SQLite, row interface{ Scan(...any) error }) (letter, e
 // binding, never the request body. Event IDs are private to one recipient.
 func (s *Service) Publish(ctx context.Context, world int32, owner string, p Publish) error {
 	now := time.Now().Unix()
-	if world < 0 || p.PVID == 0 || !token.MatchString(p.Event) || !validText(p.Content, 2000) || p.Expires < 0 {
+	if p.Attachment != nil || world < 0 || p.PVID == 0 || !token.MatchString(p.Event) || !validText(p.Content, 2000) || p.Expires < 0 {
 		return Invalid
-	}
-	if a := p.Attachment; a != nil {
-		if world == 0 || !validText(a.Description, 200) || len(a.Items) == 0 || len(a.Items) > 32 {
-			return Invalid
-		}
-		for _, item := range a.Items {
-			if !token.MatchString(item.Code) || item.Quantity == 0 {
-				return Invalid
-			}
-		}
-		if dest := s.Worlds[world]; dest == nil || dest.OwnerID() != owner {
-			return Unavailable
-		}
 	}
 	key := fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%d:%s:%d:%s", world, owner, p.PVID, p.Event))))
 	return s.Store.Transaction(ctx, func(tx *sql.Tx) error {
@@ -159,7 +146,7 @@ func (s *Service) Publish(ctx context.Context, world int32, owner string, p Publ
 			return nil
 		} // Avoid exposing player membership to operators.
 		old, err := scan(s.Store, tx.QueryRowContext(ctx, selectMail+"d.event=?", key))
-		msg := body{p.Content, p.Attachment, owner}
+		msg := body{p.Content, nil, owner}
 		if err == nil {
 			a, _ := json.Marshal(old.Body)
 			b, _ := json.Marshal(msg)

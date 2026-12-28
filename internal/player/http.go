@@ -172,6 +172,10 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		send(w, 400, map[string]string{"error": "idempotency_key_required"})
 		return
 	}
+	if path == "me/world-mail" && r.Method == "POST" {
+		h.worldMail(w, r, actor, key, body)
+		return
+	}
 	if path == "me/world-supplies" && r.Method == "POST" {
 		h.worldSupplies(w, r, actor, key, body)
 		return

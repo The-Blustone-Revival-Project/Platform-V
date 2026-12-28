@@ -55,6 +55,13 @@ func (s *Service) RunWorkers(ctx context.Context, log *slog.Logger, concurrency 
 			}
 		}
 	})
+	if s.Mail != nil && s.Registry != nil {
+		every(2*time.Second, func() {
+			if err := s.Mail.DeliverBatch(ctx, s.now().Unix(), s.authorizeMail); err != nil && ctx.Err() == nil {
+				log.Warn("world_mail_pending")
+			}
+		})
+	}
 	// Sweep old outbox entries even if intake or the broker was disabled.
 	every(15*time.Second, func() {
 		if err := s.relaySupport(ctx); err != nil && ctx.Err() == nil {

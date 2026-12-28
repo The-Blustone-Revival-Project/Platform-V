@@ -67,10 +67,8 @@ func (h Handler) worldSupplies(w http.ResponseWriter, r *http.Request, actor, ke
 	}
 	var pid uint32
 	if v.Audience == "player" {
-		err := s.Store.Transaction(ctx, func(tx *sql.Tx) error {
-			return tx.QueryRowContext(ctx, `SELECT a.pvid FROM nickname_claims n JOIN accounts a USING(pvid)
- JOIN account_visits v USING(pvid) WHERE n.name_key=? AND a.nickname_confirmed=1 AND a.account_kind='player' AND v.server_id=?`, nicknames.Key(v.Name), v.World).Scan(&pid)
-		})
+		var err error
+		pid, err = s.worldRecipient(ctx, v.World, v.Name)
 		if err == sql.ErrNoRows {
 			fail(404, "save_unavailable")
 			return
@@ -135,4 +133,13 @@ func validSupplyMessage(text string) bool {
 		}
 	}
 	return true
+}
+
+func (s *Service) worldRecipient(ctx context.Context, world int32, name string) (uint32, error) {
+	var pid uint32
+	err := s.Store.Transaction(ctx, func(tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, `SELECT a.pvid FROM nickname_claims n JOIN accounts a USING(pvid)
+ JOIN account_visits v USING(pvid) WHERE n.name_key=? AND a.nickname_confirmed=1 AND a.account_kind='player' AND v.server_id=?`, nicknames.Key(name), world).Scan(&pid)
+	})
+	return pid, err
 }

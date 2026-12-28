@@ -501,6 +501,37 @@ Ownership transfer clears this permission. Export and erasure capabilities
 survive transfer. This is a future eligibility flag only. Keep it off for
 Fixture World. There is no paid balance, checkout or spending operation.
 
+## World mail
+
+In a DM, use /servers → List worlds → Details → Send game mail. Only the
+current owner of an enabled world with an accepted agreement can send.
+The sender is the owner's linked, active PV player with a confirmed name.
+Natara provides the controls and never chooses a sender ID.
+
+POST `/internal/natara/v1/players/me/world-mail` with the same management
+identity, actor header and idempotency key requirements as world supplies.
+
+```json
+{"server_id":4,"audience":"player","nickname":"MoonRider","content":"Thanks for testing!"}
+```
+
+- `player` requires one exact nickname under PV's normal comparison rules
+  and a visit to that world. `all` covers players who visited by the start.
+- `login` requires a future exclusive `ends_at`. Only new PV logins to this
+  world during the window qualify. Repeated logins deliver at most once.
+- All modes allow a future `starts_at`. Times are Unix seconds. Omit the
+  start for immediate processing. The end controls eligibility only.
+- Plain text supports line breaks, up to 2,000 UTF-16 units in PV or 1,950
+  in the modal. Angle brackets and other control characters are rejected.
+  Send Fuel or Free Manda separately through supplies.
+- Show the returned `data.sender`, `data.content`, audience and schedule
+  before sending the same request with `confirm` set to `data.confirm`.
+  The confirmation binds the sender, resolved recipient, content and timing.
+  Preserve the submission key on retries. A submitted job ID acknowledges
+  scheduling only. No read receipts or recipient lists are returned.
+
+See [mail storage and delivery](mail.md) for worker behavior.
+
 ## World supplies
 
 In a private DM use /servers → List worlds → Details → Send supplies.

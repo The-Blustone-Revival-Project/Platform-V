@@ -66,6 +66,13 @@ func recordVisit(ctx context.Context, tx *sql.Tx, id uint32, at time.Time) error
 		return nil
 	}
 	_, e := tx.ExecContext(ctx, `INSERT INTO account_visits VALUES(?,?,?,?) ON CONFLICT(pvid,server_id) DO UPDATE SET last_at=excluded.last_at`, id, server, at.Unix(), at.Unix())
+	if e != nil {
+		return e
+	}
+	_, e = tx.ExecContext(ctx, `INSERT OR IGNORE INTO world_mail_logins(job,pvid)
+ SELECT j.id,? FROM world_mail_jobs j WHERE j.world=? AND j.ends>0 AND j.ends>? AND j.starts<=? AND j.body IS NOT NULL
+ AND EXISTS(SELECT 1 FROM accounts WHERE pvid=? AND account_kind='player')
+ AND NOT EXISTS(SELECT 1 FROM mail_delivery WHERE event=j.id||':'||?)`, id, server, at.Unix(), at.Unix(), id, id)
 	return e
 }
 

@@ -45,6 +45,23 @@ func (s *SQLite) ensureSocialSchema() error {
           event TEXT UNIQUE, grant_id TEXT UNIQUE, state TEXT NOT NULL,
           opened INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0,
           hide_sender INTEGER NOT NULL DEFAULT 0, hide_recipient INTEGER NOT NULL DEFAULT 0)`,
+		// One encrypted job per owner send. Login events capture only matching
+		// visits, including logins between worker ticks.
+		`CREATE TABLE IF NOT EXISTS world_mail_jobs(
+ id TEXT PRIMARY KEY, proof TEXT NOT NULL, world INTEGER NOT NULL,
+ sender INTEGER NOT NULL REFERENCES accounts(pvid) ON DELETE CASCADE,
+ recipient INTEGER REFERENCES accounts(pvid) ON DELETE CASCADE,
+ starts INTEGER NOT NULL, ends INTEGER NOT NULL, cursor INTEGER NOT NULL DEFAULT 0,
+ due INTEGER NOT NULL, body BLOB)`,
+		`CREATE INDEX IF NOT EXISTS world_mail_due ON world_mail_jobs(due) WHERE body IS NOT NULL`,
+		`CREATE INDEX IF NOT EXISTS world_mail_login ON world_mail_jobs(world,ends) WHERE ends>0 AND body IS NOT NULL`,
+		`CREATE INDEX IF NOT EXISTS world_mail_sender ON world_mail_jobs(sender)`,
+		`CREATE INDEX IF NOT EXISTS world_mail_target ON world_mail_jobs(recipient)`,
+		`CREATE TABLE IF NOT EXISTS world_mail_logins(
+ job TEXT REFERENCES world_mail_jobs(id) ON DELETE CASCADE,
+ pvid INTEGER REFERENCES accounts(pvid) ON DELETE CASCADE, PRIMARY KEY(job,pvid))`,
+		`CREATE INDEX IF NOT EXISTS world_mail_visitor ON world_mail_logins(pvid)`,
+		`CREATE INDEX IF NOT EXISTS visits_by_server ON account_visits(server_id,pvid)`,
 		`CREATE TABLE IF NOT EXISTS social_ids(
  id INTEGER PRIMARY KEY AUTOINCREMENT,
  low INTEGER NOT NULL REFERENCES accounts(pvid) ON DELETE CASCADE,

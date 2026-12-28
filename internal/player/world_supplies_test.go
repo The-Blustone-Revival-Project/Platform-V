@@ -82,3 +82,64 @@ func TestOwnerSupplies(t *testing.T) {
 		t.Fatal(jobs)
 	}
 }
+
+func TestOwnerWorldMail(t *testing.T) {
+	s := fixture(t)
+	ctx := context.Background()
+	v := link(t, s, "3001")
+	configureTestValidator(t, s, true)
+	command(t, s, "3001", "name", func(st *State, tx *sql.Tx) (any, error) {
+		if _, err := tx.Exec("INSERT INTO account_visits(pvid,server_id,first_at,last_at) VALUES(?,4,1,1)", v.PVID); err != nil {
+			return nil, err
+		}
+		return nil, s.Store.AssignNicknameTx(ctx, tx, v.PVID, "MoonRider", false, "natara", `{"decision_id":"ok","model":"test","policy_version":"1"}`, s.now())
+	})
+	s.Mail = &mailbox.Service{Store: s.Store, App: "_SR"}
+	h := Handler{Service: s, Identities: registry.Identities{"spiffe://blustone.local/natara": {"manage"}}}
+	call := func(actor, body string, want int) string {
+		r := trustedRequest("POST", "me/world-mail", body, actor)
+		r.Header.Set("Idempotency-Key", "supply-key")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%d want %d: %s", w.Code, want, w.Body.String())
+		}
+		var out struct{ Data map[string]any }
+		json.Unmarshal(w.Body.Bytes(), &out)
+		proof, _ := out.Data["confirm"].(string)
+		return proof
+	}
+	body := `{"server_id":4,"audience":"player","nickname":"MoonRider","content":"Welcome!"}`
+	call("1001", body, 403)
+	call("3001", body, 403)
+
+	call("2001", strings.Replace(body, "Welcome!", "<bad>", 1), 422)
+	call("2001", strings.Replace(body, "}", `,"attachment":{}}`, 1), 422)
+	call("2001", body, 403)
+	owner := link(t, s, "2001")
+	command(t, s, "2001", "nickname", func(st *State, tx *sql.Tx) (any, error) {
+		return nil, s.Store.AssignNicknameTx(ctx, tx, owner.PVID, "Windy", false, "natara", "", s.now())
+	})
+	call("2001", strings.Replace(body, "MoonRider", "other", 1), 404)
+	proof := call("2001", body, 200)
+	if proof == "" {
+		t.Fatal("missing preview")
+	}
+	confirmed := strings.TrimSuffix(body, "}") + `,"confirm":"` + proof + `"}`
+	call("2001", strings.Replace(confirmed, "Welcome!", "Changed", 1), 409)
+	call("2001", confirmed, 200)
+	call("2001", confirmed, 200)
+	if err := s.Mail.DeliverBatch(ctx, s.now().Unix(), s.authorizeMail); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Store.Transaction(ctx, func(tx *sql.Tx) error {
+		var n int
+		err := tx.QueryRow("SELECT count(*) FROM player_mail WHERE recipient_pvid=? AND sender_pvid=?", v.PVID, owner.PVID).Scan(&n)
+		if n != 1 {
+			t.Fatal(n, err)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -51,6 +51,26 @@ New mail is text only. Both publishing routes reject attachments. World
 owners can distribute Fuel and Free Manda through the
 [Supply Inbox](natara-api.md#world-supplies) instead.
 
+## Owner mail through Natara
+
+[World mail](natara-api.md#world-mail) uses the owner's actual player identity.
+The privileged send does not require friendship. Blocks in either direction
+suppress delivery. Ordinary player replies still require friendship and
+a world visit. The game uses the sender's current nickname when reading mail.
+
+PV stores one encrypted job in its own database. Its periodic worker checks
+ownership, agreement and the same active Discord link before each batch.
+A change of owner or loss of authorization stops remaining deliveries.
+Each batch commits up to 64 ordinary world letters and its cursor together.
+An eligible login creates a pending recipient in the same transaction as OTP
+issuance. Closing a login window still allows already eligible recipients
+to be processed. The worker discards the completed job body and keeps an
+idempotency receipt. No external queue or Game Server update is required.
+
+Each recipient has a separate letter. Sent mail and the sender's export can
+therefore grow with audience size. Deleting either account removes the
+shared letter, and deleting the sender cancels pending jobs.
+
 ## Redeeming existing attachments
 
 Only letters issued before the switch can contain items. Leave the receiver

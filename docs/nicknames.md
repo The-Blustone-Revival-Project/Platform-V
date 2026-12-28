@@ -70,7 +70,7 @@ apply to every account. Empty entries never match. Literal matching does not
 add regex, transliteration or fuzzy rules. Natara may override this content
 filter after its own contextual review.
 
-The staff prefixes `[DEV]`, `[ADMIN]` and `[MOD]` are reserved at the start
+The staff prefixes `[DEV]`, `[ADMIN]`, `[MOD]` and `[GM]` are reserved at the start
 of a nickname regardless of case. Natara cannot override them. Other square
 brackets are allowed by PV. `Stinger` follows the ordinary availability rules.
 

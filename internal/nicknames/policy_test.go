@@ -82,7 +82,7 @@ func TestNewNicknameBounds(t *testing.T) {
 func TestStaffPrefixesAndReleasedAlias(t *testing.T) {
 	p := Default(nil)
 	for _, approved := range []bool{false, true} {
-		for _, name := range []string{"[DEV]", "[dev]Aster", "[AdMiN]Fox", "[mOd]雪", "nickstinger"} {
+		for _, name := range []string{"[DEV]", "[dev]Aster", "[AdMiN]Fox", "[mOd]雪", "[GM]", "[gM]Fox", "nickstinger"} {
 			if _, err := p.Check(name, approved); err != ErrReserved {
 				t.Errorf("%q approved=%v: %v", name, approved, err)
 			}

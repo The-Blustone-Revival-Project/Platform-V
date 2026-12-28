@@ -30,7 +30,16 @@ type recordBody struct {
 	Run      recordTotals      `json:"run"`
 	Resets   int64             `json:"resets"`
 }
+type clubRecord struct {
+	Rank int    `json:"rank"`
+	Date string `json:"date"`
+	Team struct {
+		Refs  []string `json:"refs"`
+		Power int      `json:"power"`
+	} `json:"team"`
+}
 type recordTotals struct {
+	Best    *clubRecord       `json:"club_best,omitempty"`
 	Counts  map[string]int64  `json:"counts"`
 	Hunters map[string]string `json:"hunters"`
 	LastDay string            `json:"last_day"`
@@ -50,6 +59,18 @@ func (b recordBody) valid() bool {
 		return false
 	}
 	for _, t := range []recordTotals{b.Lifetime, b.Run} {
+		if best := t.Best; best != nil {
+			if best.Rank < 1 || best.Rank > 2147483647 || best.Date == "" || !validDay(best.Date) || best.Team.Power <= 0 || best.Team.Power > 9e15 || len(best.Team.Refs) < 1 || len(best.Team.Refs) > 5 {
+				return false
+			}
+			seen := map[string]bool{}
+			for _, ref := range best.Team.Refs {
+				if _, ok := t.Hunters[ref]; !ok || seen[ref] || !hunterRef.MatchString(ref) {
+					return false
+				}
+				seen[ref] = true
+			}
+		}
 		if !validDay(t.LastDay) || len(t.Hunters) > 1000 || len(t.Counts) > 100 || t.Counts["rare"] > t.Counts["random"] {
 			return false
 		}

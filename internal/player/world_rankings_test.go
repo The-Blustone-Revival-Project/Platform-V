@@ -155,3 +155,24 @@ func TestNetWealthAndProgress(t *testing.T) {
 		t.Fatal(top)
 	}
 }
+
+func TestClubPlacement(t *testing.T) {
+	group := standings{scores: map[string][]score{}}
+	for i := 1; i <= 10; i++ {
+		best := &clubRecord{Rank: i, Date: "2027-01-15"}
+		best.Team.Refs = []string{"009"}
+		best.Team.Power = i * 1000
+		r := recordBody{Lifetime: recordTotals{Best: best, Hunters: map[string]string{"009": ""}}}
+		if !r.valid() {
+			t.Fatal("valid team rejected")
+		}
+		group.add(uint32(i), r, false)
+		best.Team.Refs = []string{"010"}
+		if r.valid() {
+			t.Fatal("undiscovered team accepted")
+		}
+	}
+	if top := group.badges(); top[1]["club_best"] != 10 || top[9]["club_best"] != 90 {
+		t.Fatal(top)
+	}
+}

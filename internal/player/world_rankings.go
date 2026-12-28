@@ -59,6 +59,10 @@ func (t *standings) add(id uint32, record recordBody, honor bool) {
 	if honor {
 		add("resets", record.Resets, 1)
 	}
+	if best := record.Lifetime.Best; best != nil {
+		// Lower placement wins. Never break a shared rank by power or date.
+		add("club_best", 1, int64(best.Rank))
+	}
 	add("hunters", int64(len(record.Lifetime.Hunters)), 1)
 	c := record.Lifetime.Counts
 	for k, n := range c {

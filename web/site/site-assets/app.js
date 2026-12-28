@@ -87,6 +87,29 @@
       }
       for (const mode of ['club','blitz']) {
         add('h3', labels[mode]);
+        if (mode === 'club') {
+          const best = totals.club_best;
+          row('club_best', best ? '#' + number(best.rank) : '—');
+          if (best) {
+            const card = add('div', '');
+            card.className = 'club-record';
+            const day = new Date(best.date + 'T00:00:00Z').toLocaleDateString(locale, {timeZone:'UTC'});
+            add('div', day + ' UTC · ' + labels.teamPower + ' ' + number(best.team.power), card);
+            const team = add('div', '', card);
+            team.className = 'club-team';
+            team.setAttribute('role', 'group');
+            team.setAttribute('aria-label', labels.attackTeam);
+            for (const ref of best.team.refs) {
+              // Awakened variants share their base hunter's portrait.
+              const match = /^([0-9]{3})(?:_[0-9]+)?$/.exec(ref);
+              if (!match) continue;
+              const face = add('img', '', team);
+              face.alt = names[ref] || '';
+              face.onerror = () => face.remove();
+              face.src = new URL('site-assets/hunters/C' + match[1] + '.png', publicConfigUrl);
+            }
+          }
+        }
         for (const side of ['attack','defense']) {
           for (const outcome of ['wins','losses']) {
             const key = mode + '_' + side + '_' + outcome;

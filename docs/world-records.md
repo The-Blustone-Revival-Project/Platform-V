@@ -59,7 +59,12 @@ also removed. Backups follow their own retention period.
   finished before cancellation. New event counters start at rollout.
 - Discovery names come from the world's hunter catalog with the next
   gameplay snapshot. Only discovered references have dates or names.
-- Fight Club defense includes unranked practice. A Blitz attack wins by
+- Fight Club excludes practice results. The first ranked attack to achieve
+  a better numerical place (lower is better) saves its UTC completion date,
+  attack lineup and combined server power at battle start. Equal placements
+  keep the original record. The local league has three positions. Rank
+  leaders share placement only, never another player's team or power.
+- A Blitz attack wins by
   clearing the camp. Incoming Blitz combat is not simulated. Leave defense
   counters absent until actual outcomes exist. Placing defenders earns points
   but does not count as a victory.
@@ -107,3 +112,12 @@ on a page request. Numbers may change before the badges refresh.
 Use one ranking worker per PV database. Daily refreshes use short read and
 write batches. A derived ranking may reflect changes during the scan. Retain
 the last published results if a refresh fails and monitor world_rankings_pending.
+
+## Fight Club faces
+
+Before packaging the static site, run
+`python tools/stage_hunter_faces.py PATH_TO_PORTRAITS` with your own
+portrait directory. Use `--site PATH` for a separate release tree.
+The 98 base PNGs live under `site-assets/hunters/` and are excluded from
+version control. Awakened forms use the base face. No trainer can join an
+attack team. Browsers load the faces from the same origin as My Page.

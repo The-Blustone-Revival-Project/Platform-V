@@ -54,14 +54,14 @@ func TestValidationIncludesDisplayIdentityAndRequiresOwnScope(t *testing.T) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	natara := Handler{Service: s, Identities: registry.Identities{"spiffe://blustone.local/natara": {"manage", "nickname_approve"}}}
-	rename := trustedRequest("PUT", "me/nickname", `{"nickname":"Chosen Name","approval":{"decision_id":"chosen_name","model":"test","policy_version":"v1"}}`, "2001")
+	rename := trustedRequest("PUT", "me/nickname", `{"nickname":"ChosenName","approval":{"decision_id":"chosen_name","model":"test","policy_version":"v1"}}`, "2001")
 	w = httptest.NewRecorder()
 	natara.ServeHTTP(w, rename)
 	if w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	result, e := s.ResolvePlayerContext(ctx, v.PVID, login.OTP, 4, "", true)
-	if e != nil || result.DisplayName != "Chosen Name" {
+	if e != nil || result.DisplayName != "ChosenName" {
 		t.Fatal(result, e)
 	}
 	// A later Discord login updates the source name but preserves the selected nickname.
@@ -70,7 +70,7 @@ func TestValidationIncludesDisplayIdentityAndRequiresOwnScope(t *testing.T) {
 		t.Fatal(e)
 	}
 	result, _ = s.ResolvePlayerContext(ctx, v.PVID, login.OTP, 4, "", true)
-	if result.DisplayName != "Chosen Name" {
+	if result.DisplayName != "ChosenName" {
 		t.Fatal(result)
 	}
 	reset := trustedRequest("PUT", "me/nickname", `{"nickname":null,"approval":{"decision_id":"null_name","model":"test","policy_version":"v1"}}`, "2001")
@@ -81,7 +81,7 @@ func TestValidationIncludesDisplayIdentityAndRequiresOwnScope(t *testing.T) {
 		t.Fatal(w.Body.String())
 	}
 	result, _ = s.ResolvePlayerContext(ctx, v.PVID, login.OTP, 4, "", true)
-	if result.DisplayName != "Chosen Name" {
+	if result.DisplayName != "ChosenName" {
 		t.Fatal(result)
 	}
 	command(t, s, "1001", "freeze", func(_ *State, tx *sql.Tx) (any, error) { return nil, s.Freeze(ctx, tx, v.PVID, true, nil) })

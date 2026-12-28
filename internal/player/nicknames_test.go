@@ -30,6 +30,14 @@ func TestNataraApprovalCannotBypassReservationOrUniqueness(t *testing.T) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	h.Identities["spiffe://blustone.local/natara"] = []string{"manage", "nickname_approve"}
+	for key, name := range map[string]string{"short": "X", "long": "abcdefghijklm", "space": "Two Names"} {
+		if w := post("2001", "me/nickname", "PUT", strings.ReplaceAll(body, "BoneHunter", name), key); w.Code != 422 {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		if w := post("2001", "me/nickname/availability", "POST", `{"nickname":"`+name+`"}`, key+"_check"); w.Code != 422 {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
 	if w := post("2001", "me/nickname/availability", "POST", `{"nickname":"BoneHunter"}`, "check_normal_filter"); w.Code != 422 {
 		t.Fatal(w.Code, w.Body.String())
 	}

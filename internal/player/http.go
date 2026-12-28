@@ -57,7 +57,7 @@ func failure(w http.ResponseWriter, e error) {
 		status = 409
 		code = "idempotency_conflict"
 	}
-	for _, ne := range []error{nicknames.ErrInvalid, nicknames.ErrLength, nicknames.ErrBlocked, nicknames.ErrReserved, nicknames.ErrTaken, nicknames.ErrConfirmed} {
+	for _, ne := range []error{nicknames.ErrInvalid, nicknames.ErrSpace, nicknames.ErrLength, nicknames.ErrBlocked, nicknames.ErrReserved, nicknames.ErrTaken, nicknames.ErrConfirmed} {
 		if errors.Is(e, ne) {
 			status = 422
 			code = ne.Error()

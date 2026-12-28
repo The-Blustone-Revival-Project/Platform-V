@@ -6,6 +6,7 @@ import (
 	"blustone-platformv/internal/nicknames"
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"path/filepath"
 	"sync"
@@ -79,7 +80,7 @@ func TestAtomicNicknameClaimsAndOTP(t *testing.T) {
 		wg.Add(1)
 		go func(i int, l accounts.Login) {
 			defer wg.Done()
-			name := []string{"Café", " CAFE\u0301 "}[i]
+			name := []string{"Café", "CAFE\u0301"}[i]
 			_, e := s.ConfirmNickname(ctx, "_SR", l.Account.PVID, l.OTP, name, p, time.Now())
 			results <- e
 		}(i, l)
@@ -125,5 +126,30 @@ func TestAtomicNicknameClaimsAndOTP(t *testing.T) {
 	named, e := s.NicknameConfirmed(ctx, owner)
 	if e != nil || !named {
 		t.Fatal(named, e)
+	}
+}
+
+func TestGrandfatheredNicknameRetry(t *testing.T) {
+	ctx := context.Background()
+	s, e := Open(filepath.Join(t.TempDir(), "legacy.db"), bytes.Repeat([]byte{4}, 32))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer s.Close()
+	svc := accounts.Service{Repo: s}
+	for _, old := range []string{"Z", "Old Name", "LongerThanTwelve"} {
+		a, e := svc.Register(ctx, "_SR")
+		if e != nil {
+			t.Fatal(e)
+		}
+		id := a.Account.PVID
+		e = s.Transaction(ctx, func(tx *sql.Tx) error { return s.AssignNicknameTx(ctx, tx, id, old, true, "native", "", time.Now()) })
+		if e != nil {
+			t.Fatal(e)
+		}
+		got, e := s.ConfirmNickname(ctx, "_SR", id, a.OTP, old, nicknames.New(nil, nil), time.Now())
+		if e != nil || got != old {
+			t.Fatal(got, e)
+		}
 	}
 }

@@ -88,7 +88,7 @@ def player_op(method,path,summary,response,request=None,admin=False,receipt=True
  if request is not None:item['requestBody']={'required':True,'content':{'application/json':{'schema':request}}}
  paths.setdefault('/internal/natara/v1/players/'+path,{})[method]=item
 player_op('get','me','Read linked player summary',ref('PlayerSummary'))
-nickname={'type':'string','minLength':1,'maxLength':64,'description':'Trimmed Unicode nickname, maximum 254 UTF-8 bytes; no control, formatting, or replacement characters. Full Unicode case-folded NFC key must be unique.'}
+nickname={'type':'string','minLength':2,'maxLength':12,'description':'New nickname with 2 to 12 Unicode code points. No whitespace, control, formatting, or replacement characters. Full Unicode case-folded NFC key must be unique.'}
 name_result=obj({'nickname':string,'display_name':string,'nickname_confirmed':boolean},['nickname','display_name','nickname_confirmed'])
 player_op('put','me/display-name','Assign nickname with normal content filtering (legacy route)',name_result,obj({'display_name':nickname},['display_name']))
 player_op('post','me/nickname/availability','Check a nickname against normal filters and existing claims',obj({'nickname':string,'available':boolean},['nickname','available']),obj({'nickname':nickname},['nickname']))

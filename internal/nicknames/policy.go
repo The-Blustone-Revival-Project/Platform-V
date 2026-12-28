@@ -16,7 +16,13 @@ import (
 //go:embed badwords.json reserved.json
 var data embed.FS
 
+const (
+	MinLength = 2
+	MaxLength = 12
+)
+
 var (
+	ErrSpace     = errors.New("nickname_space")
 	ErrInvalid   = errors.New("invalid_nickname")
 	ErrLength    = errors.New("nickname_length")
 	ErrBlocked   = errors.New("nickname_blocked")
@@ -67,19 +73,21 @@ func Default(extra []string) *Policy {
 }
 
 // Check never lets a trusted moderator bypass reservations or native-format bounds.
-// The 64-codepoint bound retains the existing service display-name limit.
+// Count Unicode code points in the submitted spelling before case folding.
 func (p *Policy) Check(name string, approved bool) (string, error) {
 	if !utf8.ValidString(name) {
 		return "", ErrInvalid
 	}
-	name = strings.TrimSpace(name)
-	if len(name) == 0 || utf8.RuneCountInString(name) > 64 || len(name) > 254 {
-		return "", ErrLength
-	}
 	for _, r := range name {
+		if unicode.IsSpace(r) {
+			return "", ErrSpace
+		}
 		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == utf8.RuneError {
 			return "", ErrInvalid
 		}
+	}
+	if n := utf8.RuneCountInString(name); n < MinLength || n > MaxLength {
+		return "", ErrLength
 	}
 	key := Key(name)
 	if p.reserved[key] {

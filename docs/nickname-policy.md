@@ -9,17 +9,17 @@ Nicknames are unique across the account service. Preserve the player's chosen sp
 ## Account flows
 
 - A guest reaches the game's existing nickname-selection flow before SNS linking. ConfirmNickname must validate the name and reject an already reserved comparison key. Linking Discord retains the confirmed nickname.
-- Natara's account-creation flow must require the player to choose an available nickname. Availability checks may help the UI; the final account/name write must recheck and reserve atomically.
+- Natara can change a linked player's nickname. Availability checks may help the UI; the final account/name write must recheck and reserve atomically.
 - Natara may recommend the player's Discord display name when it is valid and its comparison key is available. This is a suggestion for the player to choose, not an automatic import. The final confirmation must recheck and reserve the name atomically; a preliminary availability check does not reserve it. Conflicts return the player to name selection; do not invent a suffix or silently rename them.
 - Later Discord display-name changes do not change the confirmed Blustone nickname. Explicit nickname changes, if exposed, require the same uniqueness enforcement.
-- The hosted Discord login/OAuth flow authenticates the player and does not select, import or manage nicknames. Do not add a nickname-selection page or conflict-resolution step to that flow. Nickname selection belongs to the existing game flow or Natara account creation.
+- The hosted Discord login/OAuth flow authenticates the player and does not select, import or manage nicknames. Do not add a nickname-selection page or conflict-resolution step to that flow. Nickname selection belongs to the existing game flow or an explicit Natara rename.
 - The identity returned to game services, My Info and native account responses must use the same confirmed nickname. Remove automatic fallback/reset behavior that could replace it with a duplicate Discord name.
 
 ## Implementation requirements
 
 The recovered native builder sends PVID/OTP/nick_name; its success callback consumes ret_data.nick_name and marks confirmation. The service requires current PVID/OTP and returns code 2017 for duplicate names. Per-account confirmation replaces the global setting. Existing spellings are reserved during transactional migration without automatically confirming them. A normalized collision stops migration for explicit resolution rather than silently renaming players. Native UI acceptance of the new handler remains a later client test.
 
-The implementation retains the previous display-name bound of 1–64 codepoints, additionally limited to 254 UTF-8 bytes, excluding controls, formatting characters and replacement characters. This is a restoration service bound, not a claim about the native UI input limit. Deletion erases the account claim and releases its name; PVID reservations remain permanent.
+New names and changes require 2 to 12 Unicode code points with no whitespace, controls, formatting characters or replacement characters. Existing names remain valid until changed. Deletion erases the account claim and releases its name; PVID reservations remain permanent.
 
 ## Content filtering and trusted Natara assignment
 

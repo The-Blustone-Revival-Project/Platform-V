@@ -16,14 +16,14 @@ func TestMatchingAndMandatoryReservations(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	for _, name := range []string{"LANTERN", " Cafe\u0301 "} {
+	for _, name := range []string{"LANTERN", "Cafe\u0301"} {
 		for _, approved := range []bool{false, true} {
 			if _, e := p.Check(name, approved); !errors.Is(e, ErrReserved) {
 				t.Fatal(name, e)
 			}
 		}
 	}
-	if _, e := p.Check("LanternHunter", false); e != nil {
+	if _, e := p.Check("LanternFox", false); e != nil {
 		t.Fatal(e)
 	}
 	if Key(" Straße ") != Key("STRASSE") || Key("Café") != Key("Cafe\u0301") {
@@ -49,10 +49,31 @@ func TestBundledLists(t *testing.T) {
 
 func TestNataraReservedEvenWithApproval(t *testing.T) {
 	p := Default(nil)
-	for _, name := range []string{"Natara", "NATARA", " natara "} {
+	for _, name := range []string{"Natara", "NATARA"} {
 		for _, approved := range []bool{false, true} {
 			if _, e := p.Check(name, approved); !errors.Is(e, ErrReserved) {
 				t.Fatal(name, approved, e)
+			}
+		}
+	}
+}
+
+func TestNewNicknameBounds(t *testing.T) {
+	p := New(nil, nil)
+	for _, approved := range []bool{true, false} {
+		for _, n := range []string{"ab", "abcdefghijkl", "雪山", "雪山雪山雪山雪山雪山雪山"} {
+			if got, e := p.Check(n, approved); e != nil || got != n {
+				t.Fatal(n, e)
+			}
+		}
+		for _, n := range []string{"", "雪", "abcdefghijklm", "雪山雪山雪山雪山雪山雪山雪"} {
+			if _, e := p.Check(n, approved); e != ErrLength {
+				t.Fatal(n, e)
+			}
+		}
+		for _, n := range []string{" a", "ab ", "a b", "a\tb", "a\u3000b", "a\u00a0b"} {
+			if _, e := p.Check(n, approved); e != ErrSpace {
+				t.Fatal(n, e)
 			}
 		}
 	}

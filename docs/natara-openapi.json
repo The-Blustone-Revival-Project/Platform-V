@@ -2826,9 +2826,9 @@
                 "properties": {
                   "nickname": {
                     "type": "string",
-                    "minLength": 1,
-                    "maxLength": 64,
-                    "description": "Trimmed Unicode nickname, maximum 254 UTF-8 bytes; no control, formatting, or replacement characters. Full Unicode case-folded NFC key must be unique."
+                    "minLength": 2,
+                    "maxLength": 12,
+                    "description": "New nickname with 2 to 12 Unicode code points. No whitespace, control, formatting, or replacement characters. Full Unicode case-folded NFC key must be unique."
                   }
                 },
                 "required": [
@@ -2944,9 +2944,9 @@
                 "properties": {
                   "nickname": {
                     "type": "string",
-                    "minLength": 1,
-                    "maxLength": 64,
-                    "description": "Trimmed Unicode nickname, maximum 254 UTF-8 bytes; no control, formatting, or replacement characters. Full Unicode case-folded NFC key must be unique."
+                    "minLength": 2,
+                    "maxLength": 12,
+                    "description": "New nickname with 2 to 12 Unicode code points. No whitespace, control, formatting, or replacement characters. Full Unicode case-folded NFC key must be unique."
                   },
                   "approval": {
                     "type": "object",

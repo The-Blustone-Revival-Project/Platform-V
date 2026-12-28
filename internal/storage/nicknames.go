@@ -127,23 +127,21 @@ func (s *SQLite) ConfirmNickname(ctx context.Context, app string, id uint32, otp
 		if _, e := s.VerifyOTPTx(ctx, tx, app, id, otp, at); e != nil {
 			return e
 		}
-		clean, e := p.Check(name, true)
-		if e != nil {
-			return e
-		}
 		var existing, key string
 		var confirmed bool
-		if e = tx.QueryRowContext(ctx, "SELECT nickname,name_key,nickname_confirmed FROM accounts JOIN nickname_claims USING(pvid) WHERE pvid=?", id).Scan(&existing, &key, &confirmed); e != nil {
+		if e := tx.QueryRowContext(ctx, "SELECT nickname,name_key,nickname_confirmed FROM accounts JOIN nickname_claims USING(pvid) WHERE pvid=?", id).Scan(&existing, &key, &confirmed); e != nil {
 			return e
 		}
 		if confirmed {
-			if key == nicknames.Key(clean) {
+			// A retry can only return the stored spelling, including a grandfathered name.
+			if key == nicknames.Key(name) {
 				result = existing
 				return nil
 			}
 			return nicknames.ErrConfirmed
 		}
-		if _, e = p.Check(clean, false); e != nil {
+		clean, e := p.Check(name, false)
+		if e != nil {
 			return e
 		}
 		if e = s.AssignNicknameTx(ctx, tx, id, clean, true, "native", "", at); e != nil {

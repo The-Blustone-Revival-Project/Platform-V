@@ -2,8 +2,7 @@
 
 One account nickname is authoritative for native Login, My Info, data export and
 PVID/OTP validation. Discord OAuth does not import or manage nicknames. Guests
-choose through the existing game flow; Natara can collect a choice during its
-account-creation workflow. The separate bot implements its own LLM review/UI.
+choose through the existing game flow; Natara can rename linked accounts. The separate bot implements its own LLM review/UI.
 
 ## Native confirmation
 
@@ -28,15 +27,22 @@ Success is one envelope:
 | 2 | Malformed request/application/platform fields. |
 | 3 | Missing, invalid, expired, revoked or frozen PVID/OTP. |
 | 14 | Storage/configuration unavailable; no successful assignment claimed. |
-| 2011 | Invalid characters, bad-word substring or exact reserved name. |
-| 2012 | Empty or over-limit name. |
-| 2017 | Another account already owns the normalized name. |
+| 2011 | Missing, too short or blocked. The client prompts for a name. |
+| 2012 | Too long. |
+| 2017 | Taken or reserved. The client reports that the name is in use. |
+| 2025 | Whitespace. |
+| 2026 | Invalid characters. |
 | 2027 | This account already confirmed a different name. |
 
 Failures use object `ret_data`, without echoing credentials or the rejected
-nickname. These restoration error choices follow the recovered result-code
-catalog. The recovered callback consumes the nickname and sets confirmation on
-success; live native UI acceptance of this new handler has not yet been run.
+nickname. The Android nickname callback (ELF 0x115debc) selects its own localized toast
+from the result code and returns to entry on these name errors. Only 1 and
+2027 advance the tutorial. There is no custom message field, too-short toast
+or server-side word-filter toast. A local word check may stop input before
+PV sees it. The popup requests a standard toast (ELF 0x16c0fa0), which
+passes 1.8 seconds to the scene. Visibility during the tutorial still needs
+live client verification. Test a taken name, a reserved name, a space and
+a 13-character name, then confirm a valid name without restarting.
 
 Login/RegisterGuest now return `nickname_confirm` from account state, not the
 legacy global JSON flag. New accounts and migrated legacy spellings remain
@@ -52,11 +58,11 @@ normalize NFC again for comparison. Store the trimmed player spelling for
 display. Canonically equivalent accents and case variants collide. Different
 alphabets' lookalike characters are not equated.
 
-Names must be 1–64 Unicode codepoints and at most 254 UTF-8 bytes. Invalid UTF-8,
-controls, Unicode formatting characters (including invisible/bidi controls) and
-replacement characters are rejected. Internal ordinary spaces are allowed.
-These are explicit restoration bounds retaining the prior service display-name
-limit, not a claim about the original client input limit.
+New names and changes require 2 to 12 Unicode code points in the submitted
+spelling. Whitespace anywhere, invalid UTF-8, controls, formatting characters
+and replacement characters are rejected. Existing names remain unchanged.
+Authenticated retries of confirmed names return the original spelling.
+Renaming releases the old name and ends the exception.
 
 The combined recovered/Google bad-word lists match **substrings** without word
 boundaries after normalization; `bone` blocks `BoneHunter`. All source languages
@@ -131,7 +137,7 @@ Handle 403 `nickname_approval_scope_required` by fixing the service certificate
 scope; do not fall back to a public override. Handle 409 `nickname_taken` by
 asking the player for another name. Handle 422 `nickname_reserved` by choosing
 another name: LLM approval cannot override it. Other name errors include
-`invalid_nickname`, `nickname_length` and `nickname_blocked`. Missing/invalid
+`invalid_nickname`, `nickname_length`, `nickname_space` and `nickname_blocked`. Missing/invalid
 approval metadata is rejected. A lost reply is retried with the same operation
 ID; changed bytes with an old key return an idempotency conflict. Normal player
 authorization, linkage, size and JSON validation still apply.

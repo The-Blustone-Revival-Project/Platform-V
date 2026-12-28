@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 type Server struct {
@@ -237,13 +238,21 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			switch {
 			case errors.Is(e, accounts.ErrCredentials), errors.Is(e, accounts.ErrFrozen):
 				code = 3
-			case errors.Is(e, nicknames.ErrTaken):
+			case errors.Is(e, nicknames.ErrTaken), errors.Is(e, nicknames.ErrReserved):
 				code = 2017
 			case errors.Is(e, nicknames.ErrConfirmed):
 				code = 2027
 			case errors.Is(e, nicknames.ErrLength):
+				// The stock popup has a too-long toast but no too-short toast.
 				code = 2012
-			case errors.Is(e, nicknames.ErrInvalid), errors.Is(e, nicknames.ErrBlocked), errors.Is(e, nicknames.ErrReserved):
+				if utf8.RuneCountInString(r.PostForm.Get("nick_name")) < nicknames.MinLength {
+					code = 2011
+				}
+			case errors.Is(e, nicknames.ErrSpace):
+				code = 2025
+			case errors.Is(e, nicknames.ErrInvalid):
+				code = 2026
+			case errors.Is(e, nicknames.ErrBlocked):
 				code = 2011
 			default:
 				code = 14

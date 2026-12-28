@@ -221,6 +221,10 @@ func (p Public) browserAPI(w http.ResponseWriter, r *http.Request) {
 		send(w, 400, map[string]string{"error": "invalid_request"})
 		return
 	}
+	if r.URL.Path == "/web-api/contact" {
+		p.contact(w, r)
+		return
+	}
 	if r.URL.Path == "/web-api/support" && r.Method == "GET" {
 		send(w, 200, map[string]string{"support_contact": p.Service.SupportContact})
 		return

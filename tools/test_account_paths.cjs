@@ -27,6 +27,12 @@ const pages=fs.readdirSync(site,{recursive:true}).filter(p=>p.endsWith('.html')&
    await page.route('**/web-api/**',route=>{
     assert(new URL(route.request().url()).pathname.startsWith('/web-api/'),'API must retain same-origin root');
     const name=new URL(route.request().url()).pathname;
+    if(name==='/web-api/contact'){
+     assert.equal(route.request().method(),'POST');
+     assert.match(route.request().headers()['idempotency-key'],/^[a-f0-9]{32}$/);
+     assert.deepEqual(route.request().postDataJSON(),{email:'test@example.org',message:'Test support'});
+     return route.fulfill({status:202,json:{status:'queued',reference:'ABCDEF0123456789'}});
+    }
     const statistics={joined_at:'2026-12-01T00:00:00Z',account_age_days:15,days_adventuring:2,worlds_visited:0,world_timeline:[],world_history_since_creation:true};
     const data=name.endsWith('/me')?{pvid:123456789,display_name:'Aster',profile_url:'https://profiles.example.invalid/profiles/default-v1.png',profile_origin:'https://profiles.example.invalid',discord_linked:false,statistics,csrf_token:'synthetic'}:name.endsWith('/support')?{support_contact:'mailto:support@example.invalid'}:{result_code:1,action_type:1,ret_data:{pvid:123456789,vs_token:'synthetic'}};
     return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});
@@ -37,13 +43,23 @@ const pages=fs.readdirSync(site,{recursive:true}).filter(p=>p.endsWith('.html')&
      const u=new URL(ref);if(u.origin===base&&!u.hash)assert(u.pathname.startsWith(prefix),'static link escaped prefix: '+ref);
     }
     assert(await page.locator('.brand img').evaluate(i=>i.complete&&i.naturalWidth>0),filename+' icon');
+    if(filename.endsWith('contact.html')){
+     await page.setViewportSize({width:360,height:740});
+     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'contact mobile width');
+     await page.fill('#email','test@example.org');
+     await page.fill('#message','Test support');
+     await page.click('#contact button');
+     await page.locator('#result[data-state="done"]').waitFor({timeout:3000});
+     assert.match(await page.textContent('#result'),/ABCDEF0123456789/);
+     await page.setViewportSize({width:1280,height:720});
+    }
     if(await page.locator('body').getAttribute('data-page')==='account'){
      await page.locator('#account-content').waitFor({state:'visible'});
      assert.equal(await page.locator('#avatar').getAttribute('src'),'https://profiles.example.invalid/profiles/default-v1.png');
      assert(await page.locator('#avatar').evaluate(i=>i.complete&&i.naturalWidth>0),'external profile image');
     }
    }
-   assert.equal(configs.length,pages.length);assert(configs.every(u=>u===base+prefix+'config.json'));
+   assert.equal(configs.length,pages.filter(p=>!p.endsWith("contact.html")).length);assert(configs.every(u=>u===base+prefix+'config.json'));
    assert.deepEqual(errors,[]);console.log('PASS '+prefix+': '+pages.length+' account pages; assets, config, navigation and synthetic My Info.');
   }finally{await context.close();await new Promise(r=>server.close(r));}
  }}finally{await browser.close();}

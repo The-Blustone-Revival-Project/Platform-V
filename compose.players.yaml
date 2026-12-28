@@ -33,6 +33,7 @@ services:
       PUBLIC_LISTEN_ADDR: :8092
       PLAYER_PUBLIC_URL: ${PLAYER_PUBLIC_URL:?Set the HTTPS account-service origin}
       LOGIN_PUBLIC_URL: ${LOGIN_PUBLIC_URL:-${PLAYER_PUBLIC_URL}}
+      PV_SUPPORT_DISCORD_IDS: ${PV_SUPPORT_DISCORD_IDS:-}
       SUPPORT_CONTACT: ${SUPPORT_CONTACT:?Set a mailto or HTTPS support contact}
       DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID:?Set the Discord application ID}
       DISCORD_CLIENT_SECRET_FILE: /run/secrets/discord_client_secret

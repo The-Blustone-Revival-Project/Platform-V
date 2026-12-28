@@ -166,3 +166,5 @@ Game-notification settings are documented in [the native/Natara preference guide
 ### Mail
 
 See [world and platform mail](docs/mail.md) for native routes, publisher permissions, SQLite storage and the synchronous inventory grant contract.
+
+See [Player support](docs/contact.md) for contact form setup, retention and the pending email worker contract.

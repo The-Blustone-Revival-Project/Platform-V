@@ -42,6 +42,9 @@ func NewNoticePublisher(origin, ca, cert, key string) (*NoticePublisher, error) 
 
 func brokerPayload(n Notice) map[string]string {
 	p := map[string]string{"notice_id": n.ID, "type": "notification.dm.v1", "recipient_discord_id": n.Recipient, "kind": n.Kind}
+	if n.Kind == supportKind {
+		p["reference"] = n.Incident
+	}
 	if n.ServerID > 0 {
 		p["server_id"] = strconv.Itoa(int(n.ServerID))
 	}

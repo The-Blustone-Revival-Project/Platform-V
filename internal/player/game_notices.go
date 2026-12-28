@@ -22,6 +22,10 @@ func gameKind(kind string) bool {
 // All sources use the same transaction for the consent decision and queue write.
 // Account suspension is independently opt-in and exempt only from world mute.
 func (s *Service) preferenceAllows(ctx context.Context, tx *sql.Tx, st *noticeState, n Notice) (bool, error) {
+	// Support is an independent operator assignment, never a player permission.
+	if n.Kind == supportKind {
+		return s.PVSupportRecipients[n.Recipient], nil
+	}
 	players, err := s.linkedTx(ctx, tx)
 	if err != nil {
 		return false, err

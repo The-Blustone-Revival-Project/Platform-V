@@ -108,6 +108,7 @@ type State struct {
 // erasure and filesystem cleanup have separate durability boundaries; pending
 // deletion requests bridge those boundaries and survive process restarts.
 type Service struct {
+	PVSupportRecipients    map[string]bool
 	Web                  WebPolicy
 	DeletionGrace        time.Duration
 	Chat                 *GameChat

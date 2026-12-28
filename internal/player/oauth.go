@@ -102,7 +102,7 @@ func (p Public) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if p.Log != nil {
 			route := "unmatched"
 			switch r.URL.Path {
-			case "/web/login", "/web/account", "/web/return", "/oauth/discord/start", "/oauth/discord/callback", "/web-api/me", "/web-api/country", "/web-api/complete", "/web-api/link", "/web-api/delete", "/web-api/cancel-deletion", "/web-api/export", "/web-api/export/redeem", "/web-api/logout", "/web-api/support", "/exports/signing-key", "/support":
+			case "/web/login", "/web/account", "/web/return", "/oauth/discord/start", "/oauth/discord/callback", "/web-api/me", "/web-api/country", "/web-api/complete", "/web-api/link", "/web-api/delete", "/web-api/cancel-deletion", "/web-api/export", "/web-api/export/redeem", "/web-api/logout", "/web-api/support", "/web-api/contact", "/contact", "/exports/signing-key", "/support":
 				route = r.URL.Path
 			}
 			if strings.HasPrefix(r.URL.Path, "/profiles/") {
@@ -140,6 +140,8 @@ func (p Public) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(p.Service.ExportSigner.PublicPEM())
 	case "/web/return":
 		p.returnAccount(w, r)
+	case "/contact":
+		http.Redirect(w, r, p.Service.PublicURL+webpages.Page(r.URL.Query().Get("lang"), "contact"), http.StatusSeeOther)
 	case "/support":
 		target := webpages.Page(r.URL.Query().Get("lang"), "support")
 		if p.browserOrigin(r) != p.Service.PublicURL {

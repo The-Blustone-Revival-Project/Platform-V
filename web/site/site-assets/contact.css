@@ -1,0 +1,28 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+main { max-width: 960px; margin: 0 auto; }
+@media (min-width: 850px) {
+  main { display: grid; grid-template-columns: 1fr 1.16fr; gap: 3rem; align-items: start; }
+  .intro.compact { text-align: left; margin: 0; padding-top: 2rem; }
+  .intro.compact .lede { margin-left: 0; }
+}
+#contact textarea:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+main > section { min-width: 0; }
+.intro h1 { font-size: clamp(2rem, 5vw, 3.5rem); }
+#contact label { display: block; font-weight: 700; margin-bottom: 1rem; }
+#contact input, #contact textarea {
+  display: block; width: 100%; min-width: 0; margin-top: .35rem; padding: .7rem;
+  border: 1px solid #95acd5; border-radius: .75rem; background: white;
+  color: var(--text); font: 400 1rem/1.5 system-ui,sans-serif;
+}
+#contact textarea { resize: vertical; }
+#contact button { width: 100%; }
+#contact p { font-size: .9rem; }
+#result { overflow-wrap: anywhere; font-weight: 700; }
+#result:empty { display: none; }
+#result[data-state="done"] { color: var(--mint); }
+#result[data-state="error"] { color: var(--danger); }
+@media (max-width: 720px) {
+  .intro.compact { padding: 0; }
+  .intro.compact h1 { margin: .4rem 0; }
+  .intro.compact .lede { font-size: 1rem; }
+}

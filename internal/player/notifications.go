@@ -306,6 +306,9 @@ func noticeAllowed(st *noticeState, n Notice) bool {
 
 // Recheck cancellation and administrative changes before publishing a notice.
 func (s *Service) noticeCurrent(ctx context.Context, tx *sql.Tx, n Notice, worlds registry.State) bool {
+	if n.Kind == supportKind {
+		return s.PVSupportRecipients[n.Recipient]
+	}
 	if n.Kind == "account_deletion_scheduled" {
 		players, e := s.linkedTx(ctx, tx)
 		r, ok := players.Requests[n.Incident]

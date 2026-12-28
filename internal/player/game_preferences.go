@@ -28,7 +28,7 @@ func gamePreferenceView(ctx context.Context, tx *sql.Tx, id uint32, p pushoption
 // player who subsequently chose to receive messages again.
 func cancelPersonal(st *noticeState, actor string) {
 	for id, n := range st.Events {
-		if n.Recipient == actor {
+		if n.Recipient == actor && n.Kind != supportKind {
 			n.Status = "cancelled"
 			st.Events[id] = n
 		}

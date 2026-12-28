@@ -55,6 +55,12 @@ func (s *Service) RunWorkers(ctx context.Context, log *slog.Logger, concurrency 
 			}
 		}
 	})
+	// Sweep old outbox entries even if intake or the broker was disabled.
+	every(15*time.Second, func() {
+		if err := s.relaySupport(ctx); err != nil && ctx.Err() == nil {
+			log.Warn("support_email_pending")
+		}
+	})
 	if s.Privacy != nil {
 		// One pass at a time bounds memory across worlds. The durable UTC
 		// date makes restarts and the frequent catch-up check inexpensive.

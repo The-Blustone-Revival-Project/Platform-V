@@ -200,6 +200,9 @@ func playerRuntime(log *slog.Logger, store *storage.SQLite, account accounts.Ser
 		}
 		service.Publisher = publisher
 	}
+	if err := service.ConfigurePVSupport(os.Getenv("PV_SUPPORT_DISCORD_IDS")); err != nil {
+		return nil, nil, err
+	}
 	if origin := os.Getenv("BROADCAST_QUEUE_ORIGIN"); origin != "" {
 		publisher, err := player.NewNoticePublisher(origin, os.Getenv("BROADCAST_QUEUE_CA"), os.Getenv("BROADCAST_QUEUE_CERT"), os.Getenv("BROADCAST_QUEUE_KEY"))
 		if err != nil {

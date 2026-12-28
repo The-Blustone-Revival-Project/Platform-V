@@ -3,6 +3,11 @@
 These items record requested future work, not authorization to implement every
 item immediately.
 
+- [ ] Reserve both square brackets (`[` and `]`) anywhere in a player-chosen
+  nickname, including a single unmatched bracket. Cover new names and renames,
+  preserve existing names and authorized staff naming, and update the policy
+  tests, documentation and Natara's guidance.
+
 - [ ] Revisit and rework digitally signed player exports with the operator.
   Agree the requirements before changing the implementation. Review issuer trust,
   independently operated services, long-term public-key availability and key

@@ -145,6 +145,7 @@
     $('pvid').textContent=String(me.pvid);
     $('account-kind').textContent=m(me.discord_linked ? 'kind_linked' : 'kind_guest');
     $('link-card').hidden=me.discord_linked;
+    if ($('combined-export')) $('combined-export').hidden=!me.discord_linked;
     if ($('quick-link')) $('quick-link').hidden=me.discord_linked;
     if (me.profile_url) {
       const photo=new URL(me.profile_url,location.origin);
@@ -199,11 +200,18 @@
         if (next.origin!==(result.authorize_origin || location.origin) || next.protocol!=='https:' && next.origin!==location.origin) throw new Error(m('authorization_error'));
         location.assign(next.href);
       });
-      wire('prepare-export',async () => {
-        const result=await api('/export',{}); const link=new URL(result.download_url,location.origin);
+      async function prepareExport(selection) {
+        const result=await api('/export',selection); const link=new URL(result.download_url,location.origin);
         if (link.origin!==location.origin) throw new Error(m('export_destination_error'));
         $('export-ready').hidden=false; $('export-link').href=link.href; $('export-url').value=link.href;
         status(m('export_ready'));
+      }
+      wire('prepare-export',() => prepareExport({}));
+      wire('retrieve-export',async () => {
+        const input=$('export-code');
+        if (!input.reportValidity()) return;
+        await prepareExport({request_id:input.value.trim()});
+        input.value='';
       });
       wire('copy-export',async () => {
         if (navigator.clipboard) { await navigator.clipboard.writeText($('export-url').value); status(m('link_copied')); }
@@ -239,7 +247,7 @@
         const response=await fetch(config.apiBase+'/export/redeem',{method:'POST',credentials:'omit',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({ticket:exportTicket})});
         if (!response.ok) throw new Error(m(response.status===410 ? 'export_expired' : 'export_failed'));
         const blob=await response.blob(); const href=URL.createObjectURL(blob); const a=document.createElement('a');
-        a.href=href; a.download='platform-v-export.json'; a.click(); setTimeout(() => URL.revokeObjectURL(href),60000);
+        a.href=href; a.download='Blustone-Export.zip'; a.click(); setTimeout(() => URL.revokeObjectURL(href),60000);
         exportTicket=''; status(m('export_downloaded')); $('download-export').hidden=true;
       });
     }

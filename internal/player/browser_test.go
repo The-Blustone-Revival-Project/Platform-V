@@ -3,7 +3,7 @@ package player
 
 import (
 	"blustone-platformv/internal/accounts"
-	"blustone-platformv/internal/exportsign"
+
 	"blustone-platformv/internal/webpages"
 	"context"
 	"database/sql"
@@ -123,16 +123,16 @@ func TestBrowserOwnershipCSRFAndPVOnlyExport(t *testing.T) {
 			r := browserRequest(h, "POST", "/web-api/export/redeem", map[string]string{"ticket": u.Fragment}, nil, "", s.PublicURL)
 			statuses <- r.Code
 			if r.Code == 200 {
-				var pkg exportsign.Package
-				if json.Unmarshal(r.Body.Bytes(), &pkg) != nil {
-					t.Error("not a signed export")
+				if r.Header().Get("Content-Type") != "application/zip" {
+					t.Error("wrong file type")
 				}
-				_, data, err := exportsign.Verify(r.Body.Bytes(), pub, s.PublicURL)
+				_, _, err := verifyDelivery(r.Body.Bytes(), pub, s.PublicURL)
+				data := member(t, r.Body.Bytes(), "Platform/Account.json")
 				if err != nil {
 					t.Error(err)
 					return
 				}
-				if !strings.Contains(string(data), `"game_data_included":false`) || strings.Contains(string(data), guest.VSToken) || strings.Contains(string(data), guest.OTP) {
+				if !strings.Contains(string(data), `"game_data_included": false`) || strings.Contains(string(data), guest.VSToken) || strings.Contains(string(data), guest.OTP) {
 					t.Error("incorrect export scope or credential leak")
 				}
 			}
@@ -276,5 +276,59 @@ func TestLegacyUnsignedBrowserTicketIsNotDelivered(t *testing.T) {
 	reply := browserRequest(h, "POST", "/web-api/export/redeem", map[string]string{"ticket": u.Fragment}, nil, "", h.Service.PublicURL)
 	if reply.Code != 410 || strings.Contains(reply.Body.String(), "must not be sent") {
 		t.Fatal("unsigned legacy data delivered", reply.Code, reply.Body.String())
+	}
+}
+
+func TestRetrieveCombinedExport(t *testing.T) {
+	h, a, cookie, csrf := browserGuest(t)
+	s := h.Service
+	id := a.Account.PVID
+	const actor = "2001"
+	code := strings.Repeat("a", 43)
+	s.ExportSigner, _ = exportSigner(t)
+	now := s.now()
+	snapshot, err := s.ExportSigner.Archive(s.PublicURL, code, now, now, json.RawMessage(`{"platform":{"nickname":"Demo"},"complete":true,"server_history_complete":true,"contributions":[]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.change(t.Context(), func(st *State, _ *sql.Tx) error {
+		st.Links[actor] = Identity{PVID: id, DiscordID: actor}
+		st.Requests[code] = Request{ID: code, PVID: id, Kind: "export", Owner: actor, CreatedAt: now, PVStatus: "completed", SignedExport: snapshot}
+		if _, err := s.completedArchive(st, id+1, code); err == nil {
+			t.Error("foreign player")
+		}
+		v := st.Requests[code]
+		v.CreatedAt = now.Add(-24 * time.Hour)
+		st.Requests["expired"] = v
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	prepare := func(code string) *httptest.ResponseRecorder {
+		return browserRequest(h, "POST", "/web-api/export", map[string]string{"request_id": code}, cookie, csrf, s.PublicURL)
+	}
+	for _, bad := range []string{"unknown", "expired"} {
+		if prepare(bad).Code != 410 {
+			t.Fatal("invalid request accepted")
+		}
+	}
+	w := prepare(code)
+	var prepared struct {
+		URL   string `json:"download_url"`
+		Scope string
+	}
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &prepared) != nil || prepared.Scope != "combined" {
+		t.Fatal(w.Code)
+	}
+	u, err := url.Parse(prepared.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	redeem := func() *httptest.ResponseRecorder {
+		return browserRequest(h, "POST", "/web-api/export/redeem", map[string]string{"ticket": u.Fragment}, nil, "", s.PublicURL)
+	}
+	download := redeem()
+	if download.Code != 200 || download.Body.String() != string(archiveBytes(snapshot)) || redeem().Code != 410 {
+		t.Fatal("wrong download or reused ticket")
 	}
 }

@@ -81,8 +81,13 @@ func run() error {
 		return fmt.Errorf("PV request failed (check trust, identity, host and hybrid TLS support)")
 	}
 	defer r.Body.Close()
-	data, e := io.ReadAll(io.LimitReader(r.Body, 8<<20))
-	if e != nil || !json.Valid(data) {
+	limit := int64(8 << 20)
+	// 32 MiB ZIP plus base64 expansion and the JSON envelope.
+	if *method == "GET" && strings.HasSuffix(p.Path, "/export") {
+		limit = 44 << 20
+	}
+	data, e := io.ReadAll(io.LimitReader(r.Body, limit+1))
+	if e != nil || int64(len(data)) > limit || !json.Valid(data) {
 		return fmt.Errorf("invalid PV response")
 	}
 	return json.NewEncoder(os.Stdout).Encode(map[string]any{"status": r.StatusCode, "etag": r.Header.Get("ETag"), "idempotency_replayed": r.Header.Get("Idempotency-Replayed") == "true", "body": json.RawMessage(data)})

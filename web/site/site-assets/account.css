@@ -142,3 +142,8 @@ body[data-page="account"] input { background: #fff; }
   body[data-page="account"] .page-heading .lede { display:none; }
   body[data-page="account"] .page-heading h1 { margin:0; font-size:30px; }
 }
+
+#combined-export { margin:18px 0; }
+#combined-export summary { cursor:pointer; font-weight:600; color:#3955a8; }
+#combined-export label { display:block; margin:14px 0; }
+#export-code { display:block; width:100%; max-width:32rem; font-family:monospace; }

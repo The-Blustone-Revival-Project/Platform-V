@@ -156,7 +156,7 @@ If the operator offers email, complete `SUPPORT_MAILBOX_ACCESS_AND_RETENTION`,
 including who may read it and whether expiry is based on message date or case
 closure. Keep deployment-specific addresses and periods out of the reusable
 edition. See [the manual procedure](../support-mailbox.md). No Outlook integration
-is required or implemented. Do not present the PV JSON export as a complete
+is required or implemented. Do not present the platform-only ZIP export as a complete
 mailbox/Chat export. Check effective mailbox/provider retention before publishing
 claims about automated or permanent deletion.
 

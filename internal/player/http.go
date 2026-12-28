@@ -545,7 +545,7 @@ func (h Handler) get(w http.ResponseWriter, r *http.Request, actor, path string)
 			return nil
 		}
 		if len(parts) == 4 && parts[3] == "export" && v.Kind == "export" {
-			if len(v.Export) == 0 {
+			if len(v.Export) == 0 && len(v.SignedExport) == 0 {
 				return sql.ErrNoRows
 			}
 			if v.PVStatus == "pending" {

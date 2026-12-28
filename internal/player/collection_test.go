@@ -122,7 +122,7 @@ func TestExportCollection(t *testing.T) {
 			}
 			result := read()
 			key, _ := exportsign.LoadPublic(s.ExportSigner.PublicPEM())
-			_, raw, e := exportsign.Verify(result.SignedExport, key, s.PublicURL)
+			_, raw, e := verifyDelivery(result.SignedExport, key, s.PublicURL)
 			if e != nil {
 				t.Fatal(e)
 			}

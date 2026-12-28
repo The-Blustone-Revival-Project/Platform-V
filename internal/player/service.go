@@ -528,7 +528,7 @@ func (s *Service) dataRequestIdentity(ctx context.Context, tx *sql.Tx, st *State
 			}
 			r.PVStatus = "pending"
 		} else {
-			r.SignedExport, e = s.ExportSigner.Sign(s.PublicURL, r.ID, r.CreatedAt, r.Export)
+			r.SignedExport, e = s.ExportSigner.Archive(s.PublicURL, r.ID, r.CreatedAt, s.now(), r.Export)
 			if e != nil {
 				return r, e
 			}
@@ -581,7 +581,11 @@ func (s *Service) dataRequestIdentity(ctx context.Context, tx *sql.Tx, st *State
 		}
 	}
 	if !snapshotOnly {
-		st.Requests[r.ID] = r
+		stored := r
+		if len(stored.SignedExport) != 0 {
+			stored.Export = nil
+		}
+		st.Requests[r.ID] = stored
 	}
 	return r, nil
 }

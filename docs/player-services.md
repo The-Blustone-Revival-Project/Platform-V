@@ -90,7 +90,7 @@ Player mutations do **not** use registry `If-Match`: they have account-specific 
 | POST | `me/revoke` | Linked player, `{}`. Revokes vs_token and OTP; next Discord login supplies a new vs_token. |
 | POST | `me/requests` | Linked player, `{"kind":"export"}` or `{"kind":"deletion","confirm_pvid":123}`. Deletion must confirm the same player's PVID. |
 | GET | `me/requests/{request_id}` | One owned request's PV progress. |
-| GET | `me/requests/{request_id}/export` | Owned PV export as JSON, including base64 PNG when present; never credentials. Download is mTLS-only for Natara to deliver privately. |
+| GET | `me/requests/{request_id}/export` | Owned ZIP through the [JSON bridge](signed-exports.md). Download is mTLS-only for Natara to deliver privately. |
 | PUT | `me/photo` | Linked player, `{"avatar_hash":"<fresh global Discord avatar hash>"}`. An explicit empty string copies the player's default Discord avatar. Uses natural PUT refresh semantics, not durable command receipts. |
 | PUT | `{pvid}/freeze` | PV Owner only, `{"frozen":true,"resume_at":null}` or future RFC3339 timestamp; `{"frozen":false,"resume_at":null}` clears. |
 
@@ -128,7 +128,7 @@ PV normalizes the download to a square 512×512 PNG and derives the 100×100 PNG
 | --- | --- |
 | Native login, relationships, private game validation and Natara | `profile_url` stays at exactly 100×100. Build 28010 leaves other dimensions blank. |
 | My Info | `GET /web-api/me` returns the 512×512 URL in `profile_url` when available, falling back to the smaller image. |
-| Signed export | `profile_url` and `profile_photo_png_base64` keep the small copy. When present, `profile_url_512` and `profile_photo_512_png_base64` carry the larger copy. |
+| Signed export | Available portraits are PNG files in `Platform/Profile/`. |
 
 Existing accounts keep their current 100×100 image until the next explicit sync. The same custom avatar hash skips a download only when both files are present. Sync also repairs a missing copy. The shared guest default remains a separate, read-only 100×100 asset.
 
@@ -202,7 +202,7 @@ The implemented guest export flow provides **PV-held data only**, authorized thr
 
 Guest export must not require Discord linking or introduce email collection/delivery. Partner-server export support for guests is deferred to a future iteration. Linked players may request a combined package through Natara. The guest PV-only export flow is implemented through the My Info page and a five-minute, one-use browser download handoff. Real-client download compatibility remains untested; the private link can be opened in a normal browser.
 
-PV signs every new export on completion and retains the signed package unchanged. Natara retrieves the owner-only `/players/me/requests/{request_id}/export` endpoint and delivers its `data` object as an attachment, with readable JSON in `payload`. The separate `/signed-export` route is removed. Configure the export key and Docker overlay described in [signed exports](signed-exports.md); missing signing configuration makes export creation fail with 503. Historical unsigned snapshots return 409 `export_signature_unavailable` rather than being re-signed or delivered unsigned. Authenticated browser exports also require signing. No import capability is added.
+PV signs every new ZIP. See [signed exports](signed-exports.md) for service coverage, the bridge format, private delivery, oversized files and verification.
 
 ## Native account unregistration
 

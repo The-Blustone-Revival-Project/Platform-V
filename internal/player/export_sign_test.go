@@ -2,6 +2,7 @@
 package player
 
 import (
+	"archive/zip"
 	"blustone-platformv/internal/exportsign"
 	"blustone-platformv/internal/registry"
 	"bytes"
@@ -12,6 +13,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"encoding/pem"
+	"io"
 	"net/http/httptest"
 	"testing"
 )
@@ -64,8 +66,8 @@ func TestSignedExportLifecycleAndRotation(t *testing.T) {
 	signer, public := exportSigner(t)
 	s.ExportSigner = signer
 	signed := create("signed")
-	meta, original, e := exportsign.Verify(signed.SignedExport, public, s.PublicURL)
-	if e != nil || !bytes.Contains(original, signed.Export) || meta.ExportID != signed.ID {
+	meta, original, e := verifyDelivery(signed.SignedExport, public, s.PublicURL)
+	if e != nil || !bytes.Contains(original, []byte("Platform/Account.json")) || meta.ExportID != signed.ID {
 		t.Fatal("stored signature mismatch", e)
 	}
 	newSigner, newPublic := exportSigner(t)
@@ -86,10 +88,10 @@ func TestSignedExportLifecycleAndRotation(t *testing.T) {
 		Data json.RawMessage `json:"data"`
 	}
 	_ = json.Unmarshal(w.Body.Bytes(), &response)
-	if _, _, e = exportsign.Verify(response.Data, public, s.PublicURL); e != nil {
+	if _, _, e = verifyDelivery(response.Data, public, s.PublicURL); e != nil {
 		t.Fatal("old signature lost", e)
 	}
-	if _, _, e = exportsign.Verify(response.Data, newPublic, s.PublicURL); e == nil {
+	if _, _, e = verifyDelivery(response.Data, newPublic, s.PublicURL); e == nil {
 		t.Fatal("rotation used wrong key")
 	}
 	if fetch("2002", signed.ID).Code != 404 {
@@ -104,7 +106,7 @@ func TestSignedExportLifecycleAndRotation(t *testing.T) {
 		t.Fatal("retired signed-export route still exposed", removed.Code)
 	}
 	newExport := create("new-key")
-	if _, _, e = exportsign.Verify(newExport.SignedExport, newPublic, s.PublicURL); e != nil {
+	if _, _, e = verifyDelivery(newExport.SignedExport, newPublic, s.PublicURL); e != nil {
 		t.Fatal(e)
 	}
 	pub := Public{Service: s}
@@ -158,4 +160,33 @@ func TestExportRequiresSigningWithoutPersistingUnsignedRequest(t *testing.T) {
 	if w.Code != 503 {
 		t.Fatal("missing signing key must fail closed", w.Code, w.Body.String())
 	}
+}
+
+func archiveBytes(delivery []byte) []byte {
+	var v exportsign.ArchiveEnvelope
+	if json.Unmarshal(delivery, &v) == nil && v.Format == exportsign.ArchiveFormat {
+		return v.Archive
+	}
+	return delivery
+}
+func verifyDelivery(delivery []byte, key ed25519.PublicKey, issuer string) (exportsign.Manifest, []byte, error) {
+	return exportsign.VerifyArchive(archiveBytes(delivery), key, issuer)
+}
+func member(t *testing.T, delivery []byte, name string) []byte {
+	t.Helper()
+	b := archiveBytes(delivery)
+	z, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := z.Open(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	data, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
 }

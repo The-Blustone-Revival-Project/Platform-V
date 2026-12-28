@@ -99,10 +99,10 @@ func run(args []string) error {
 		return nil
 	case "verify":
 		flags := flag.NewFlagSet("verify", flag.ContinueOnError)
-		input := flags.String("in", "", "signed package JSON file")
+		input := flags.String("in", "", "signed ZIP or legacy JSON file")
 		keyPath := flags.String("public-key", "", "separately trusted public PEM")
 		issuer := flags.String("issuer", "", "optional expected PV issuer origin")
-		output := flags.String("out", "", "optional new file for verified original JSON")
+		output := flags.String("out", "", "optional new file for verified manifest or legacy JSON payload")
 		if e := flags.Parse(args[1:]); e != nil {
 			return e
 		}
@@ -121,7 +121,15 @@ func run(args []string) error {
 		if e != nil {
 			return e
 		}
-		metadata, payload, e := exportsign.Verify(data, public, *issuer)
+		var metadata exportsign.Metadata
+		var payload []byte
+		if len(data) >= 4 && string(data[:2]) == "PK" {
+			var m exportsign.Manifest
+			m, payload, e = exportsign.VerifyArchive(data, public, *issuer)
+			metadata = m.Metadata
+		} else {
+			metadata, payload, e = exportsign.Verify(data, public, *issuer)
+		}
 		if e != nil {
 			return e
 		}

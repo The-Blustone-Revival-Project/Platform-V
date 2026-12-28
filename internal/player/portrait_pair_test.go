@@ -3,7 +3,7 @@ package player
 
 import (
 	"blustone-platformv/internal/accounts"
-	"blustone-platformv/internal/exportsign"
+
 	"bytes"
 	"context"
 	"database/sql"
@@ -133,7 +133,8 @@ func TestPortraitPairFromLegacySyncThroughSignedExport(t *testing.T) {
 		if e != nil {
 			return e
 		}
-		_, data, e := exportsign.Verify(signed, pub, s.PublicURL)
+		_, _, e = verifyDelivery(signed, pub, s.PublicURL)
+		data := member(t, signed, "Platform/Account.json")
 		if e != nil {
 			return e
 		}
@@ -146,7 +147,7 @@ func TestPortraitPairFromLegacySyncThroughSignedExport(t *testing.T) {
 		if e = json.Unmarshal(data, &payload); e != nil {
 			return e
 		}
-		if payload.SmallURL != small || payload.LargeURL != large || !bytes.Equal(payload.Small, smallPNG) || !bytes.Equal(payload.Large, largePNG) {
+		if payload.SmallURL != small || payload.LargeURL != large || len(payload.Small)+len(payload.Large) != 0 || !bytes.Equal(member(t, signed, "Platform/Profile/Avatar.png"), smallPNG) || !bytes.Equal(member(t, signed, "Platform/Profile/Avatar-512.png"), largePNG) {
 			t.Error("signed export does not match delivered images")
 		}
 		return nil

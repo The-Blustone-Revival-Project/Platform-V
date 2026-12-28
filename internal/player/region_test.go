@@ -98,16 +98,14 @@ func TestRegionalPreferences(t *testing.T) {
 			return e
 		}
 		var doc struct {
-			Payload struct {
-				Code string         `json:"country_code"`
-				Used bool           `json:"country_change_used"`
-				Time map[string]any `json:"supply_time"`
-			} `json:"payload"`
+			Code string         `json:"country_code"`
+			Used bool           `json:"country_change_used"`
+			Time map[string]any `json:"supply_time"`
 		}
-		if e = json.Unmarshal(raw, &doc); e != nil {
+		if e = json.Unmarshal(member(t, raw, "Platform/Preferences.json"), &doc); e != nil {
 			return e
 		}
-		if doc.Payload.Code != "CA" || !doc.Payload.Used || doc.Payload.Time["offset_minutes"] != float64(0) {
+		if doc.Code != "CA" || !doc.Used || doc.Time["offset_minutes"] != float64(0) {
 			t.Fatal("missing regional settings in export")
 		}
 		return nil

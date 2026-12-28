@@ -631,6 +631,13 @@ paths.update({'/internal/natara/v1/servers/{id}': {'get': {'summary': 'Read an o
                                                                                      'empty. No template '
                                                                                      'fallback.'}}}}})
 
+download = paths['/internal/natara/v1/players/me/requests/{request_id}/export']['get']
+download['summary']='Download an owned signed ZIP through the JSON bridge'
+download['description']='Decode archive_base64 once. Preserve the exact ZIP bytes. For oversized files give the owner the request ID to redeem in authenticated My Info within 24 hours.'
+archive=obj({'format':{'const':'blustone-zip-v2'},'complete':{'type':'boolean'},'archive_base64':{'type':'string','contentEncoding':'base64','contentMediaType':'application/zip'}},['format','complete','archive_base64'])
+download['responses']['200']={'description':'Signed ZIP archive','content':{'application/json':{'schema':obj({'data':archive},['data'])}}}
+download['responses']['202']={'description':'Waiting for service contributions.'}
+
 # Operator agreement is platform policy, independent of client discovery URLs.
 schemas['OperatorAgreement']=obj({'url':https,'version':{'type':'string','minLength':1,'maxLength':128},'sha256':{'type':'string','pattern':'^[a-f0-9]{64}$'}},['url','version','sha256'])
 schemas['AgreementAcceptance']=obj({**schemas['OperatorAgreement']['properties'],'owner_discord_id':snowflake,'accepted_at':time},['url','version','sha256','owner_discord_id','accepted_at'])

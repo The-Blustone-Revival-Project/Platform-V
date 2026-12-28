@@ -14,7 +14,6 @@ import (
 	"io"
 	"mime"
 	"net/http"
-	"strconv"
 	"time"
 )
 
@@ -353,7 +352,22 @@ func (p Public) browserAPI(w http.ResponseWriter, r *http.Request) {
 			if len(b.Exports) >= 100 {
 				return errBrowserGone
 			}
-			payload, err := p.Service.pvBrowserExport(r.Context(), tx, st, session.PVID)
+			var selection struct {
+				Request string `json:"request_id"`
+			}
+			if err := readBrowserJSON(w, r, &selection); err != nil {
+				return err
+			}
+			scope := "platform-v"
+			var payload json.RawMessage
+			var err error
+			if selection.Request == "" {
+				payload, err = p.Service.pvBrowserExport(r.Context(), tx, st, session.PVID)
+			} else {
+				// An ID supplied by DM never authorizes access on its own.
+				scope = "combined"
+				payload, err = p.Service.completedArchive(st, session.PVID, selection.Request)
+			}
 			if err != nil {
 				return err
 			}
@@ -363,7 +377,7 @@ func (p Public) browserAPI(w http.ResponseWriter, r *http.Request) {
 			}
 			expires := p.Service.now().Add(5 * time.Minute)
 			b.Exports[digest(ticket)] = browserExport{PVID: session.PVID, Epoch: session.Epoch, Expires: expires, Payload: payload}
-			result = map[string]any{"download_url": p.Service.PublicURL + webpages.Page(session.Locale, "export") + "#" + ticket, "expires_at": expires, "scope": "platform-v"}
+			result = map[string]any{"download_url": p.Service.PublicURL + webpages.Page(session.Locale, "export") + "#" + ticket, "expires_at": expires, "scope": scope}
 		case "/web-api/logout":
 			if r.Method != "POST" {
 				return errBrowserMethod
@@ -497,8 +511,7 @@ func (p Public) redeemExport(w http.ResponseWriter, r *http.Request) {
 		browserError(w, errBrowserInput)
 		return
 	}
-	var data json.RawMessage
-	var id uint32
+	var data []byte
 	err := p.browserChange(r.Context(), func(_ *State, tx *sql.Tx, b *browserState) error {
 		key := digest(body.Ticket)
 		v, ok := b.Exports[key]
@@ -508,12 +521,11 @@ func (p Public) redeemExport(w http.ResponseWriter, r *http.Request) {
 		if err := browserEpoch(r.Context(), tx, v.PVID, v.Epoch, p.Service.now()); err != nil {
 			return errBrowserGone
 		}
-		// Discard legacy unsigned tickets instead of delivering unauthenticated data.
-		var signed exportsign.Package
-		if json.Unmarshal(v.Payload, &signed) != nil || signed.Protected == "" || signed.Signature == "" || len(signed.Payload) == 0 {
+		var archive exportsign.ArchiveEnvelope
+		if json.Unmarshal(v.Payload, &archive) != nil || archive.Format != exportsign.ArchiveFormat || len(archive.Archive) == 0 {
 			return errBrowserGone
 		}
-		data, id = v.Payload, v.PVID
+		data = archive.Archive
 		delete(b.Exports, key)
 		return nil
 	})
@@ -521,9 +533,19 @@ func (p Public) redeemExport(w http.ResponseWriter, r *http.Request) {
 		browserError(w, err)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Content-Disposition", `attachment; filename="pv-export-`+strconv.FormatUint(uint64(id), 10)+`.json"`)
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", `attachment; filename="Blustone-Export.zip"`)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(200)
 	_, _ = w.Write(data)
+}
+
+// The normal My Info export remains PV-only. For a large combined export,
+// reuse the immutable archive for up to 24 hours without queuing another job.
+func (s *Service) completedArchive(st *State, id uint32, request string) (json.RawMessage, error) {
+	v, ok := st.Requests[request]
+	if !ok || v.Kind != "export" || v.PVID != id || v.Owner == "" || st.Links[v.Owner].PVID != id || v.PVStatus != "completed" || len(v.SignedExport) == 0 || !s.now().Before(v.CreatedAt.Add(24*time.Hour)) {
+		return nil, errBrowserGone
+	}
+	return v.SignedExport, nil
 }

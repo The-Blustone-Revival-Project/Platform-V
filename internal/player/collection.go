@@ -119,11 +119,12 @@ func (s *Service) finalizeExport(st *State, r *Request) error {
 			return err
 		}
 	}
-	signed, err := s.ExportSigner.Sign(s.PublicURL, r.ID, r.CreatedAt, data)
+	signed, err := s.ExportSigner.Archive(s.PublicURL, r.ID, r.CreatedAt, s.now(), data)
 	if err != nil {
 		return err
 	}
 	r.SignedExport = signed
+	r.Export = nil // Only pending requests need the uncompressed platform snapshot.
 	r.PVStatus = "completed"
 	if r.Collection != nil {
 		for i := range r.Collection.Parts {

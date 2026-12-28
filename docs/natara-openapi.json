@@ -3285,8 +3285,8 @@
     },
     "/internal/natara/v1/players/me/requests/{request_id}/export": {
       "get": {
-        "summary": "Download the signed readable PV export",
-        "description": "Own linked Discord identity, or own retained requests after deletion. No registry If-Match header. See player-services.md.",
+        "summary": "Download an owned signed ZIP through the JSON bridge",
+        "description": "Decode archive_base64 once. Preserve the exact ZIP bytes. For oversized files give the owner the request ID to redeem in authenticated My Info within 24 hours.",
         "security": [
           {
             "mutualTLS": []
@@ -3315,7 +3315,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Stored signed export package; data.payload contains the readable PV snapshot.",
+            "description": "Signed ZIP archive",
             "content": {
               "application/json": {
                 "schema": {
@@ -3324,28 +3324,22 @@
                     "data": {
                       "type": "object",
                       "properties": {
-                        "protected": {
-                          "type": "string"
+                        "format": {
+                          "const": "blustone-zip-v2"
                         },
-                        "payload": {
-                          "description": "Readable JSON export object for new packages; Base64url string in historical packages. Preserve object field order and numeric precision.",
-                          "oneOf": [
-                            {
-                              "type": "object"
-                            },
-                            {
-                              "type": "string"
-                            }
-                          ]
+                        "complete": {
+                          "type": "boolean"
                         },
-                        "signature": {
-                          "type": "string"
+                        "archive_base64": {
+                          "type": "string",
+                          "contentEncoding": "base64",
+                          "contentMediaType": "application/zip"
                         }
                       },
                       "required": [
-                        "protected",
-                        "payload",
-                        "signature"
+                        "format",
+                        "complete",
+                        "archive_base64"
                       ],
                       "additionalProperties": false
                     }
@@ -3381,6 +3375,9 @@
           },
           "503": {
             "description": "Request refused or unavailable; see player-services.md."
+          },
+          "202": {
+            "description": "Waiting for service contributions."
           }
         }
       }

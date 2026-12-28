@@ -15,7 +15,7 @@ import (
 func TestGlobalFriendsWorldContextAndPermanentLike(t *testing.T) {
 	s := fixture(t)
 	ctx := accounts.WithServerSelection(t.Context(), 4)
-	a, e := s.Accounts.Register(region.WithLogin(ctx, &region.Login{Country: "CA"}), "_SR")
+	a, e := s.Accounts.Register(region.WithLogin(ctx, &region.Login{}), "_SR")
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -50,13 +50,16 @@ func TestGlobalFriendsWorldContextAndPermanentLike(t *testing.T) {
 		t.Fatal(e)
 	}
 	if e = s.Store.Transaction(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.Exec("UPDATE account_region SET country='CA' WHERE pvid=?", x); err != nil {
+			return err
+		}
 		_, err := tx.Exec("INSERT INTO account_vip(pvid,vip_exp) VALUES(?,99)", x)
 		return err
 	}); e != nil {
 		t.Fatal(e)
 	}
 	c, e := s.ResolvePlayerContext(ctx, x, a.OTP, 4, "", false)
-	if e != nil || c.WorldContext["vip_exp"] != uint32(99) {
+	if e != nil || c.WorldContext["vip_exp"] != uint32(99) || c.WorldContext["country_code"] != "CA" {
 		t.Fatal(c, e)
 	}
 	if _, ok := c.WorldContext["friend_vip"].(map[uint32]uint32)[y]; !ok {

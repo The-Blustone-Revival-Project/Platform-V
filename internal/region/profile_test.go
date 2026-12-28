@@ -6,13 +6,8 @@ import (
 	"time"
 )
 
-func TestLocaleRequiresExplicitSupportedTerritory(t *testing.T) {
-	for input, want := range map[string]string{"en_US": "US", "ja-JP": "JP", "zh_TW_#Hant": "TW", "zh-Hant-TW": "TW", "en": "", "es-419": "", "ja": "", "bogus": "", "en_VS": "", "": ""} {
-		if got := Country(`{"locale":"` + input + `"}`); got != want {
-			t.Errorf("%s: got %q want %q", input, got, want)
-		}
-	}
-	if Country("malformed") != "" || Supported("VS") || len(Codes()) != 246 {
+func TestFlagCatalog(t *testing.T) {
+	if Supported("") || Supported("NONE") || Supported("VS") || !Supported("CA") || len(Codes()) != 246 {
 		t.Error("flag catalog")
 	}
 }

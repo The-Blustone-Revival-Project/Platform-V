@@ -49,24 +49,13 @@ changing devices, signing in again and switching worlds. Existing accounts
 without a real saved country start unset. The old login response's constant
 `US` is a placeholder and gives no evidence of the player's country.
 
-On successful guest registration or authenticated account login, including
-`vs_token` login, take the first supported explicit region from
-`extra_data.locale` while the country is still unset. The Android client
-uses the first configured locale's `Locale.toString()` value. Parse the
-region field, including Android's script suffix convention. Accept equivalent
-language tags as well. Never derive a region from language alone.
-
-| Input | Initial flag |
-| --- | --- |
-| `en_US`, `en-US` | United States (US) |
-| `zh_TW_#Hant`, `zh-Hant-TW` | Taiwan (TW) |
-| `ja`, `en`, `es-419`, missing, invalid or unsupported region | Unset |
-
-An unset account may receive a later valid locale or the player's first
-manual selection, whichever commits first. Neither consumes the one change.
-A device locale can never overwrite an existing selection. Ignore unauthenticated
-discovery calls for this purpose. Retain only the chosen code and change-used
-bit for this feature. Include both in account export and erase both on deletion.
+New accounts keep the neutral white and blue banner until the player
+explicitly chooses a country. Registration and subsequent sign-ins, including
+`vs_token` logins, never infer the public flag from device locale or IP.
+IP-based automatic time-zone estimation continues independently. Existing
+stored country codes are preserved. The first manual selection leaves one
+later change available. Export the code and change-used bit and erase both
+on account deletion.
 
 Supply the same `country_code` in account and social profile responses.
 Map unset to the native empty string for the default flag. The client draws a
@@ -123,7 +112,7 @@ link and expected country, then conditionally write the new value.
 
 Use a conditional insert or update so concurrent initializations and edits
 cannot both succeed against the same prior state. Reject a stale preview
-even when a locale filled an empty country during confirmation. Otherwise
+even when another picker set the first country during confirmation. Otherwise
 a free first selection could silently become a permanent change.
 
 | Response | Recovery |
@@ -272,8 +261,8 @@ client may show an old gauge until it requests GetExtra again.
 
 - Exercise guest registration, a linked guest, a Discord-first account and
   an existing account signing in with a saved token. Check that different
-  devices and worlds cannot replace the first flag.
-- Race initial selection against a login with a valid region. Race two
+  devices and worlds cannot set or replace the flag.
+- Check that a locale and automatic time offset leave the flag neutral. Race two
   different final choices. Only one write can win in each case.
 - Check a repeated button click, a lost response, a relink during a preview,
   a stale menu, an unsupported code and a final change after receipt expiry.

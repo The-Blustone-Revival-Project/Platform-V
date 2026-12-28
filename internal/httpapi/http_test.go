@@ -77,12 +77,12 @@ func TestRegistrationLoginFormsAndCredentialRedaction(t *testing.T) {
 	form.Set("res_ver", "123")
 	form.Set("extra_data", "{\"locale\":\"en_US\"}")
 	logged := post("/v2/account/Login", form)
-	if data["country_code"] != "CA" || logged["ret_data"].(map[string]any)["country_code"] != "CA" {
-		t.Fatal("stored flag overwritten")
+	if data["country_code"] != "" || logged["ret_data"].(map[string]any)["country_code"] != "" {
+		t.Fatal("registration or token login exposed a country")
 	}
 	if err := s.Transaction(t.Context(), func(tx *sql.Tx) error {
 		p, e := region.Load(t.Context(), tx, id, now)
-		if p.Active.Offset.V != 540 || p.Pending.Offset.V != 60 || p.Pending.ChangeAt == 0 || p.Mode != "automatic" || !p.Started {
+		if p.Country != "" || p.Changed || p.Active.Offset.V != 540 || p.Pending.Offset.V != 60 || p.Pending.ChangeAt == 0 || p.Mode != "automatic" || !p.Started {
 			t.Fatalf("unexpected guest schedule %+v", p)
 		}
 		return e

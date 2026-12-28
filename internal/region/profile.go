@@ -7,13 +7,10 @@ package region
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"strings"
 	"time"
 	_ "time/tzdata" // the production image is built FROM scratch
-
-	"golang.org/x/text/language"
 )
 
 // Stock FL_XX sprites with standard country/territory codes. FL_NONE and
@@ -22,27 +19,6 @@ const codes = " AD AE AF AG AI AL AM AO AR AS AT AU AW AX AZ BA BB BD BE BF BG B
 
 func Codes() []string            { return strings.Fields(codes) }
 func Supported(code string) bool { return len(code) == 2 && strings.Contains(codes, " "+code+" ") }
-
-// Android uses Locale.toString (e.g. zh_TW_#Hant). Raw avoids a likely
-// territory inferred from a language-only tag. Forget the rest of extra_data.
-func Country(extra string) string {
-	var data struct {
-		Locale string `json:"locale"`
-	}
-	if json.Unmarshal([]byte(extra), &data) != nil || len(data.Locale) > 80 {
-		return ""
-	}
-	raw, _, _ := strings.Cut(data.Locale, "_#")
-	tag, err := language.Parse(strings.ReplaceAll(raw, "_", "-"))
-	if err != nil {
-		return ""
-	}
-	_, _, r := tag.Raw()
-	if code := r.String(); Supported(code) {
-		return code
-	}
-	return ""
-}
 
 type Profile struct {
 	Country         string
@@ -107,7 +83,8 @@ func location(name string) *time.Location {
 	return loc
 }
 
-// The native HTTP handler passes only a seed country and a lazy lookup.
+// Country is output only. Neither device locale nor the private time-zone
+// estimate may choose a public flag for the player.
 // The SQLite login transaction fills in the committed flag for its reply.
 type Login struct {
 	Country  string
@@ -129,9 +106,6 @@ func ApplyLogin(ctx context.Context, tx *sql.Tx, id uint32, now time.Time) error
 		return err
 	}
 	old := p
-	if p.Country == "" && Supported(l.Country) {
-		p.Country = l.Country
-	}
 	if p.Mode == "automatic" && l.Estimate != nil {
 		p.Estimate(l.Estimate(), now)
 	}

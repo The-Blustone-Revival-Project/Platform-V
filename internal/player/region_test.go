@@ -71,11 +71,12 @@ func TestRegionalPreferences(t *testing.T) {
 	request("time-zone", "extra", `"mode":"automatic","revision":0,"offset_minutes":null`, 422)
 	request("time-zone", "manual", req, 200)
 	request("time-zone", "stale", req, 409)
-	ctx := region.WithLogin(t.Context(), &region.Login{Country: "US", Estimate: func() string { t.Error("manual lookup"); return "Europe/Oslo" }})
+	login := &region.Login{Estimate: func() string { t.Error("manual lookup"); return "Europe/Oslo" }}
+	ctx := region.WithLogin(t.Context(), login)
 	if e := s.Store.Transaction(ctx, func(tx *sql.Tx) error { return region.ApplyLogin(ctx, tx, id, now) }); e != nil {
 		t.Fatal(e)
 	}
-	if request("country", "", "", 200)["country_code"] != "CA" {
+	if login.Country != "CA" || request("country", "", "", 200)["country_code"] != "CA" {
 		t.Fatal("overwrote flag")
 	}
 	pending := request("time-zone", "move", `"mode":"manual","revision":1,"offset_minutes":0`, 200)
@@ -128,7 +129,7 @@ func TestUpgradeKeepsCurrentUTCSupplyDay(t *testing.T) {
 	id := old.Account.PVID
 	login := func(estimate string) {
 		t.Helper()
-		hints := &region.Login{Country: "US", Estimate: func() string { return estimate }}
+		hints := &region.Login{Estimate: func() string { return estimate }}
 		if _, e := s.Accounts.Authenticate(region.WithLogin(ctx, hints), "_SR", id, old.VSToken); e != nil {
 			t.Fatal(e)
 		}

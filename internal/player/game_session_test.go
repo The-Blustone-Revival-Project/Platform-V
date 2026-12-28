@@ -31,7 +31,7 @@ func familyContext(ctx context.Context, world int32) context.Context {
 func TestLoginBoundEquipmentProof(t *testing.T) {
 	s := fixture(t)
 	h := configureTestValidator(t, s, true)
-	ctx := region.WithLogin(familyContext(t.Context(), 4), &region.Login{Country: "JP", Estimate: func() string { return "Asia/Tokyo" }})
+	ctx := region.WithLogin(familyContext(t.Context(), 4), &region.Login{Estimate: func() string { return "Asia/Tokyo" }})
 	a, err := s.Accounts.Register(ctx, "_SR")
 	if err != nil {
 		t.Fatal(err)
@@ -66,7 +66,7 @@ func TestLoginBoundEquipmentProof(t *testing.T) {
 	out := request(200, "resolve-player-context", proof+`,"omit_friends":true`)
 	data := out["world_context"].(map[string]any)
 	clock := data["activity_clock"].(map[string]any)
-	if data["country_code"] != "JP" || clock["offset_seconds"] != float64(32400) || len(clock["boundaries_utc"].([]any)) != 5 || len(clock) != 2 {
+	if data["country_code"] != "" || clock["offset_seconds"] != float64(32400) || len(clock["boundaries_utc"].([]any)) != 5 || len(clock) != 2 {
 		t.Fatal("missing or overshared scheduling data")
 	}
 	if out["valid"] != true || data["world_id"] != float64(4) || data["vip_exp"] == nil || data["friend_vip"] != nil {

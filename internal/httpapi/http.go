@@ -353,7 +353,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	// Only loginContext's pinned mTLS identity can supply this private hint.
 	// Resolve lazily inside the login transaction after credential checks.
-	hints := &region.Login{Country: region.Country(r.PostForm.Get("extra_data"))}
+	hints := &region.Login{}
 	if values := r.Header.Values("X-Blustone-Client-IP"); h.EstimateZone != nil && len(values) == 1 {
 		if addr, e := netip.ParseAddr(values[0]); e == nil && addr.Zone() == "" && addr.Unmap().IsGlobalUnicast() && !addr.Unmap().IsPrivate() {
 			hints.Estimate = func() string { return h.EstimateZone(addr.Unmap()) }

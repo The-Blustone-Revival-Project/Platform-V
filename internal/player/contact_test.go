@@ -77,7 +77,21 @@ func TestSupportDelivery(t *testing.T) {
 		t.Fatal(e, events)
 	}
 	for _, n := range events {
-		p := brokerPayload(n)
+		var wire struct {
+			Payload map[string]string `json:"payload"`
+		}
+		received := make(chan bool, 1)
+		broker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			received <- json.NewDecoder(r.Body).Decode(&wire) == nil && r.Header.Get("Idempotency-Key") == n.ID
+			io.WriteString(w, `{"id":"job"}`)
+		}))
+		publisher := NoticePublisher{client: broker.Client(), endpoint: broker.URL}
+		err := publisher.submit(ctx, n)
+		broker.Close()
+		if err != nil || !<-received {
+			t.Fatal("invalid support submission", err)
+		}
+		p := wire.Payload
 		if len(p) != 5 || p["kind"] != "pv_support_received" || p["reference"] != receipt["reference"] || p["recipient_discord_id"] != n.Recipient {
 			t.Fatal("unexpected DM fields")
 		}

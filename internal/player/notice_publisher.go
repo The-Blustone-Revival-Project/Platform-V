@@ -60,7 +60,7 @@ func brokerPayload(n Notice) map[string]string {
 // Anchor expiry and idempotency to the original PV event on every retry.
 // No SQLite transaction stays open during network I/O.
 func (p *NoticePublisher) submit(ctx context.Context, d Notice) error {
-	payload := brokerPayload(Notice{ID: d.ID, Recipient: d.Recipient, Kind: d.Kind, ServerID: d.ServerID, StartsAt: d.StartsAt, ResumeAt: d.ResumeAt})
+	payload := brokerPayload(d)
 	ttl := (d.Expires.Sub(d.Created) + time.Second - 1) / time.Second
 	data, err := json.Marshal(map[string]any{"payload": payload, "at": d.Created.UTC(), "ttl_seconds": ttl})
 	if err != nil {

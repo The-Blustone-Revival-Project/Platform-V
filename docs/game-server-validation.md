@@ -292,10 +292,16 @@ not call PV recursively. Client-facing routes remain unchanged.
 
 After checking the calendar and inventory for a daily sign-in claim, send
 `POST /internal/accounts/v1/daily-veteran` with the same world mTLS identity,
-JSON fields `pvid`, `otp` and `utc_day` (YYYY-MM-DD). Equipment session proofs
+JSON fields `pvid`, `otp` and `reward_day` (YYYY-MM-DD, the local date of the most recent 08:00 reset, using the PV activity clock or UTC when unset). Equipment session proofs
 are ineligible. PV checks the active world and OTP again. It accepts no amount
-or world ID from the caller. Every participating world shares the same daily
-limit. Only the latest credited day and accumulated XP are needed.
+or world ID from the caller.
+
+Omit `source` for daily sign-in. After validating completion of the daily
+goals bonus, send the same request with `"source":"goals"`. Choose the
+source from the validated transaction on the server. Each source grants
+20 XP once per account per local reward day across all participating worlds, for
+a combined maximum of 40 XP. PV tracks the latest credited day for each
+source separately. Deploy PV first. During rollout the old sign-in request can still echo `utc_day` for freshness. PV computes both credit dates from its own clock and never reopens an earlier date.
 
 On HTTP 200, use the returned `{"prev":40,"cur":60}` balance pair for
 `ret_data.reward.user.vip_exp`. If already credited, the balances are equal.
@@ -304,4 +310,4 @@ invalid credentials (401), unauthorized worlds (403) and malformed input
 (400). On a timeout or service failure, roll back local items and retry
 the same day's claim. If PV committed first, retrying returns the current
 balance without another 20 XP. Never move a delayed request to a new date.
-World resets preserve these records. PV account deletion removes both.
+World resets preserve both daily markers and the balance. PV deletes all three with the account.

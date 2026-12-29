@@ -73,7 +73,10 @@ func (s *SQLite) ensureSocialSchema() error {
 		`CREATE INDEX IF NOT EXISTS social_ids_high ON social_ids(high)`,
 		`CREATE TABLE IF NOT EXISTS social_totals(pvid INTEGER PRIMARY KEY REFERENCES accounts(pvid) ON DELETE CASCADE,
  likes INTEGER NOT NULL DEFAULT 0 CHECK(likes BETWEEN 0 AND 4294967295))`,
-		// Keep only the latest credited UTC day. Worlds and save resets share it.
+		// Keep the historical column name. Each source stores its latest local reward day across worlds and resets.
+		`CREATE TABLE IF NOT EXISTS veteran_goals(
+   pvid INTEGER PRIMARY KEY REFERENCES accounts(pvid) ON DELETE CASCADE,
+   utc_day TEXT NOT NULL)`,
 		`CREATE TABLE IF NOT EXISTS veteran_daily(
    pvid INTEGER PRIMARY KEY REFERENCES accounts(pvid) ON DELETE CASCADE,
    utc_day TEXT NOT NULL)`,

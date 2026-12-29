@@ -3,15 +3,17 @@ package player
 
 import (
 	"blustone-platformv/internal/accounts"
+	"blustone-platformv/internal/region"
 	"blustone-platformv/internal/registry"
 	"database/sql"
 	"errors"
 	"net/http"
+	"time"
 )
 
 // The stock daily sign-in receipt always advertises 20 points. Only PV
-// determines the amount and the UTC day. The caller echoes the day to
-// prevent a delayed retry crossing midnight from claiming tomorrow's XP.
+// determines the amount and the local day starting at 08:00. The caller echoes the day to
+// prevent a delayed retry crossing the reset from claiming tomorrow's XP.
 const dailyVeteranXP = 20
 
 type veteranReceipt struct {
@@ -21,11 +23,13 @@ type veteranReceipt struct {
 
 func (h Validator) dailyVeteran(w http.ResponseWriter, r *http.Request, body []byte) {
 	var req struct {
-		PVID uint32 `json:"pvid"`
-		OTP  string `json:"otp"`
-		Day  string `json:"utc_day"`
+		PVID   uint32 `json:"pvid"`
+		OTP    string `json:"otp"`
+		Source string `json:"source"`
+		Legacy string `json:"utc_day"`
+		Day    string `json:"reward_day"`
 	}
-	if !registry.ValidJSON(body) || decode(body, &req) != nil || req.PVID == 0 || req.OTP == "" || len(req.OTP) > 255 || len(req.Day) != 10 {
+	if !registry.ValidJSON(body) || decode(body, &req) != nil || req.PVID == 0 || req.OTP == "" || len(req.OTP) > 255 || !(len(req.Day) == 10 && req.Legacy == "" || req.Day == "" && req.Source == "" && len(req.Legacy) == 10) || (req.Source != "" && req.Source != "goals") {
 		send(w, 400, map[string]bool{"valid": false})
 		return
 	}
@@ -40,14 +44,21 @@ func (h Validator) dailyVeteran(w http.ResponseWriter, r *http.Request, body []b
 	stale := errors.New("day changed")
 	err := s.Store.Transaction(ctx, func(tx *sql.Tx) error {
 		now := s.now()
-		if req.Day != now.Format("2006-01-02") {
+		if req.Legacy != "" && req.Legacy != now.UTC().Format(time.DateOnly) {
 			return stale
 		}
 		if _, err := s.Store.ValidateGameTx(ctx, tx, s.gameApp(world), req.PVID, world, req.OTP, "", now); err != nil {
 			return err
 		}
-		var err error
-		result, err = creditDailyVeteran(tx, req.PVID, req.Day)
+		prefs, err := region.Load(ctx, tx, req.PVID, now)
+		if err != nil {
+			return err
+		}
+		day := veteranDay(now, prefs.Clock(now))
+		if req.Day != "" && req.Day != day {
+			return stale
+		}
+		result, err = creditVeteranSource(tx, req.PVID, day, req.Source == "goals")
 		return err
 	})
 	switch {
@@ -62,13 +73,28 @@ func (h Validator) dailyVeteran(w http.ResponseWriter, r *http.Request, body []b
 	}
 }
 
+func veteranDay(now time.Time, clock *region.Clock) string {
+	offset := 0
+	if clock != nil {
+		offset = clock.Offset
+	}
+	return now.UTC().Add(time.Duration(offset-8*3600) * time.Second).Format(time.DateOnly)
+}
+
 // The conditional write serializes claims even when two different worlds
 // race. A repeated claim returns the current balance with zero delta.
 func creditDailyVeteran(tx *sql.Tx, id uint32, day string) (veteranReceipt, error) {
+	return creditVeteranSource(tx, id, day, false)
+}
+func creditVeteranSource(tx *sql.Tx, id uint32, day string, goals bool) (veteranReceipt, error) {
+	table := "veteran_daily"
+	if goals {
+		table = "veteran_goals"
+	}
 	var out veteranReceipt
-	res, err := tx.Exec(`INSERT INTO veteran_daily(pvid,utc_day) VALUES(?,?)
+	res, err := tx.Exec(`INSERT INTO `+table+`(pvid,utc_day) VALUES(?,?)
  ON CONFLICT(pvid) DO UPDATE SET utc_day=excluded.utc_day
- WHERE veteran_daily.utc_day < excluded.utc_day`, id, day)
+ WHERE utc_day < excluded.utc_day`, id, day)
 	if err != nil {
 		return out, err
 	}

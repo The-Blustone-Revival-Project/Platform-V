@@ -72,7 +72,8 @@ func TestLoginBoundEquipmentProof(t *testing.T) {
 	if out["valid"] != true || data["world_id"] != float64(4) || data["vip_exp"] == nil || data["friend_vip"] != nil {
 		t.Fatal("wrong context")
 	}
-	daily := fmt.Sprintf(`"otp":%q,"utc_day":%q`, a.OTP, s.now().Format("2006-01-02"))
+	daily := fmt.Sprintf(`"otp":%q,"reward_day":%q`, a.OTP, veteranDay(s.now(), &region.Clock{Offset: 32400}))
+	request(409, "daily-veteran", fmt.Sprintf(`"otp":%q,"reward_day":"1970-01-01"`, a.OTP))
 	request(400, "daily-veteran", proof)
 	request(400, "daily-veteran", daily+`,"amount":1000`)
 	request(401, "daily-veteran", strings.Replace(daily, a.OTP, "invalid", 1))
@@ -89,6 +90,13 @@ func TestLoginBoundEquipmentProof(t *testing.T) {
 	}
 	if full["world_context"].(map[string]any)["friend_vip"] == nil {
 		t.Fatal("missing friend context")
+	}
+	request(400, "daily-veteran", daily+`,"source":"unknown"`)
+	for _, prev := range []float64{20, 40} {
+		r := request(200, "daily-veteran", daily+`,"source":"goals"`)
+		if r["prev"] != prev || r["cur"] != 40.0 {
+			t.Fatal(r)
+		}
 	}
 	for _, extra := range []string{proof + `,"otp":null`, proof + `,"otp":""`, proof + `,"otp":"invalid"`, strings.Replace(proof, promote, "/gym/RankUp", 1), `"session":"short"`} {
 		request(400, "resolve-player-context", extra)
@@ -217,7 +225,7 @@ func TestVeteranDailyAccountWide(t *testing.T) {
 		if e != nil {
 			return e
 		}
-		if data["vip_exp"] != uint32(40) || data["last_veteran_sign_in_utc"] != "2027-01-01" {
+		if data["vip_exp"] != uint32(40) || data["last_veteran_sign_in_day"] != "2027-01-01" {
 			t.Error("missing Veteran data in export")
 		}
 		return nil
@@ -225,4 +233,12 @@ func TestVeteranDailyAccountWide(t *testing.T) {
 		t.Fatal(err)
 	}
 
+}
+
+func TestVeteranLocalReset(t *testing.T) {
+	boundary := time.Date(2027, 1, 1, 23, 0, 0, 0, time.UTC)
+	tokyo := &region.Clock{Offset: 9 * 3600}
+	if veteranDay(boundary.Add(-time.Second), tokyo) != "2027-01-01" || veteranDay(boundary, tokyo) != "2027-01-02" || veteranDay(boundary.Add(time.Hour), tokyo) != "2027-01-02" || veteranDay(boundary, nil) != "2027-01-01" {
+		t.Fatal("expected local 08:00")
+	}
 }

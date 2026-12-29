@@ -524,8 +524,15 @@ func socialExport(tx *sql.Tx, id uint32) (socialRow, error) {
 		edges = append(edges, socialRow{"kind": k, "target_pvid": peer, "created_at": created})
 	}
 	out := socialRow{"friends": peers, "outgoing": edges, "like_count": likes, "vip_exp": vip}
+	var goalDay string
+	if e = tx.QueryRow("SELECT coalesce((SELECT utc_day FROM veteran_goals WHERE pvid=?),'')", id).Scan(&goalDay); e != nil {
+		return nil, e
+	}
+	if goalDay != "" {
+		out["last_veteran_goals_day"] = goalDay
+	}
 	if daily != "" {
-		out["last_veteran_sign_in_utc"] = daily
+		out["last_veteran_sign_in_day"] = daily
 	}
 	return out, rows.Err()
 }

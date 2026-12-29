@@ -18,6 +18,7 @@ type WorldVisit struct {
 // Statistics describes PV registration/logins, not gameplay time or a claim
 // that a game-world login completed. The timeline uses existing visit rows.
 type Statistics struct {
+	Likes             int64         `json:"like_count"`
 	Records           []worldRecord `json:"records,omitempty"`
 	JoinedAt          time.Time     `json:"joined_at"`
 	AccountAgeDays    int64         `json:"account_age_days"`
@@ -43,7 +44,7 @@ func (s *Service) Statistics(ctx context.Context, id uint32) (Statistics, error)
 func (s *Service) statisticsTx(ctx context.Context, tx *sql.Tx, st *State, id uint32) (Statistics, error) {
 	result := Statistics{WorldTimeline: []WorldVisit{}}
 	var created int64
-	if err := tx.QueryRowContext(ctx, "SELECT created_at FROM accounts WHERE pvid=?", id).Scan(&created); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT a.created_at,coalesce(t.likes,0) FROM accounts a LEFT JOIN social_totals t ON t.pvid=a.pvid WHERE a.pvid=?", id).Scan(&created, &result.Likes); err != nil {
 		return result, err
 	}
 	now := s.now()

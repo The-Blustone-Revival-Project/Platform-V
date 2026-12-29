@@ -45,7 +45,7 @@ type recordTotals struct {
 	LastDay string            `json:"last_day"`
 }
 
-var counterName = regexp.MustCompile("^(days|longest|streak|highest_stage|dispatches|mirage_depth|(club|blitz)_(attack|defense)_(wins|losses)|support_(requested|provided)|victories|stages|areas|random|rare|gem_(daily|manda|mileage)|pull_(GC[0-9]{1,3}|daily|event|manda)|(fuel|invites|rupees|helium|manda)_(received|used))$")
+var counterName = regexp.MustCompile("^(days|longest|streak|highest_stage|dispatches|mirage_depth|(club|blitz)_(attack|defense)_(wins|losses)|support_(requested|provided)|victories|stages|areas|random|rare|gem_(daily|manda|mileage|rank_[1-5]|type_([1-9]|1[0-2])_[1-3])|pull_(GC[0-9]{1,3}|daily|event|manda)|(fuel|invites|rupees|helium|manda)_(received|used))$")
 var hunterRef = regexp.MustCompile("^[a-zA-Z0-9_-]{1,32}$")
 
 func validDay(s string) bool { _, err := time.Parse(time.DateOnly, s); return s == "" || err == nil }
@@ -71,7 +71,7 @@ func (b recordBody) valid() bool {
 				seen[ref] = true
 			}
 		}
-		if !validDay(t.LastDay) || len(t.Hunters) > 1000 || len(t.Counts) > 100 || t.Counts["rare"] > t.Counts["random"] {
+		if !validDay(t.LastDay) || len(t.Hunters) > 1000 || len(t.Counts) > 150 || t.Counts["rare"] > t.Counts["random"] {
 			return false
 		}
 		for k, v := range t.Counts {
@@ -140,6 +140,11 @@ func (s *Service) records(ctx context.Context, tx *sql.Tx, id uint32) ([]worldRe
 		if len(badges) > 0 {
 			if err = json.Unmarshal(badges, &r.Top); err != nil {
 				return nil, err
+			}
+		}
+		for k := range r.Top {
+			if unranked(k) {
+				delete(r.Top, k)
 			}
 		}
 		if social.Valid {

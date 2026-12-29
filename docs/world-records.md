@@ -59,6 +59,12 @@ also removed. Backups follow their own retention period.
   finished before cancellation. New event counters start at rollout.
 - Discovery names come from the world's hunter catalog with the next
   gameplay snapshot. Only discovered references have dates or names.
+  My Page shows the count. First discovery dates stay in storage and exports.
+- Account likes come from the global social total. Chat, fuel support and
+  jewel counts do not participate in rankings. Old cached entries are filtered.
+- Jewel totals combine all sources. New acquisitions contribute once to rarity
+  (1–5) and once to a stat family (1–12) and equipment slot (1–3). Old source
+  totals remain as unclassified acquisitions. Sold jewels still count.
 - Fight Club excludes practice results. The first ranked attack to achieve
   a better numerical place (lower is better) saves its UTC completion date,
   attack lineup and combined server power at battle start. Equal placements
@@ -104,8 +110,11 @@ on a page request. Numbers may change before the badges refresh.
 - Only authenticated My Page responses include the top five places and
   current confirmed nicknames per metric. Equal scores share a place.
   Break ties at the five-name cutoff by player ID. Omit frozen, erased,
-  unnamed and players blocked in either direction without renumbering. No raw scores,
-  balances or other players' IDs are sent. Exports omit these lists.
+  unnamed and players blocked in either direction without renumbering. For wealth alone, first place (including ties)
+  shows the net amount from the same daily calculation. Older rows have no
+  amount until refresh. The figure measures recorded inflow minus spending,
+  not a wallet balance or a verdict on cheating. No other scores, balances
+  or other players' IDs are sent. Exports omit these lists.
 - Deploy PV before enabling the updated world publisher. Older consumers
   reject unknown snapshot fields. Existing rankings refresh the next UTC day.
 

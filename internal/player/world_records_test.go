@@ -81,7 +81,7 @@ func TestWorldRecordsAndResetBoundary(t *testing.T) {
 	if jobs != 1 {
 		t.Fatal("unexpected reset jobs")
 	}
-	p := map[string]string{"type": "player.statistics.v1", "server_id": "4", "pvid": fmt.Sprint(a.PVID), "revision": "2", "snapshot": base64.RawURLEncoding.EncodeToString([]byte(`{"lifetime":{"counts":{"days":7},"hunters":{"009":"2026-12-25"}},"run":{},"resets":2}`))}
+	p := map[string]string{"type": "player.statistics.v1", "server_id": "4", "pvid": fmt.Sprint(a.PVID), "revision": "2", "snapshot": base64.RawURLEncoding.EncodeToString([]byte(`{"lifetime":{"counts":{"days":7,"gem_rank_5":2,"gem_type_12_3":2,"gem_mileage":3},"hunters":{"009":"2026-12-25"}},"run":{},"resets":2}`))}
 	if s.acceptRecord(ctx, 5, p) == nil {
 		t.Fatal("wrong publisher")
 	}
@@ -124,6 +124,10 @@ func TestWorldRecordsAndResetBoundary(t *testing.T) {
 	stats, e := s.Statistics(ctx, a.PVID)
 	if e != nil || len(stats.Records) != 1 || stats.Records[0].Snapshot.Lifetime.Counts["days"] != 7 || !stats.Records[0].Honor {
 		t.Fatal(stats, e)
+	}
+	life := stats.Records[0].Snapshot.Lifetime
+	if life.Hunters["009"] != "2026-12-25" || life.Counts["gem_rank_5"] != 2 || life.Counts["gem_type_12_3"] != 2 || life.Counts["gem_mileage"] != 3 {
+		t.Fatal(life)
 	}
 	sqlRun("DELETE FROM account_visits WHERE pvid=?")
 	sqlRun("DELETE FROM world_records WHERE pvid=?")

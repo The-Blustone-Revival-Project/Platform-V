@@ -56,6 +56,16 @@ func (s *SQLite) ensurePlayerSchema() error {
 			return e
 		}
 	}
+	// Older published standings have no net amount until the next daily refresh.
+	var hasAmount bool
+	if err := s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('world_leaders') WHERE name='net_amount')").Scan(&hasAmount); err != nil {
+		return err
+	}
+	if !hasAmount {
+		if _, err := s.db.Exec("ALTER TABLE world_leaders ADD COLUMN net_amount INTEGER"); err != nil {
+			return err
+		}
+	}
 	return s.ensureSocialSchema()
 }
 func recordVisit(ctx context.Context, tx *sql.Tx, id uint32, at time.Time) error {

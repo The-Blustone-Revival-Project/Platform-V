@@ -115,7 +115,7 @@ body[data-page="account"] input { background: #fff; }
 .rank-badge.gold { color:#734400; background:#ffe496; }
 .rank-badge.silver { color:#354d65; background:#e3ecf5; }
 .rank-badge.bronze { color:#873f21; background:#ffe1c9; }
-@media(max-width:540px) { .record-result { flex-direction:column; align-items:flex-end; } }
+
 
 #quick-link {
   margin-left:auto;
@@ -179,3 +179,25 @@ button.rank-badge { border:1px solid currentColor; min-height:2rem; }
 .club-team { display:flex; gap:2%; margin-top:.55rem; }
 .club-team:empty { display:none; }
 .club-team img { width:18%; max-width:66px; aspect-ratio:1; object-fit:cover; object-position:center top; border-radius:50%; background:#fff; border:2px solid white; box-shadow:0 2px 6px #28487b22; }
+
+body[data-page="account"] .stats { grid-template-columns:repeat(4,minmax(0,1fr)); }
+body[data-page="account"] .stat:nth-child(4) { background:linear-gradient(130deg,#f7f1ff,#fff); }
+body[data-page="account"] .stat:nth-child(4) strong { color:#7552b3; }
+.record-line { align-items:center; font-variant-numeric:tabular-nums; }
+.record-result { flex:0 0 auto; max-width:65%; }
+.record-leaders div { display:flex; align-items:baseline; justify-content:space-between; gap:.5rem; }
+.record-leaders div strong { color:#315993; }
+.jewel-stats { margin-top:1rem; width:100%; table-layout:fixed; border-collapse:collapse; font-size:.9rem; }
+.jewel-stats th,.jewel-stats td { padding:.4rem .2rem; text-align:right; border-bottom:1px solid #e2edfa; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.jewel-stats th:first-child { width:35%; text-align:left; }
+.jewel-stats thead { background:#edf5ff; color:#315993; }
+@media(max-width:760px) {
+  body[data-page="account"] .stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .record-line { font-size:.875rem; gap:.35rem; line-height:1.3; }
+  .record-line.honor { padding:.55rem; }
+  .record-result { gap:.4rem; max-width:72%; }
+  .record-ratio .record-result { font-size:.8rem; }
+  .records h3 { font-size:1rem; line-height:1.35; }
+  button.rank-badge { font-size:.75rem; padding:.25rem .4rem; }
+  .jewel-stats { font-size:.78rem; }
+}

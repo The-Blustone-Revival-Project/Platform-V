@@ -21,6 +21,12 @@ func TestStatisticsTallyTimelineAndExport(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := guest.Account.PVID
+	if err = s.Store.Transaction(ctx, func(tx *sql.Tx) error {
+		_, e := tx.Exec("INSERT INTO social_totals(pvid,likes) VALUES(?,42)", id)
+		return e
+	}); err != nil {
+		t.Fatal(err)
+	}
 	check := func(days int64, worlds int) Statistics {
 		t.Helper()
 		stats, err := s.Statistics(ctx, id)
@@ -33,6 +39,9 @@ func TestStatisticsTallyTimelineAndExport(t *testing.T) {
 		return stats
 	}
 	stats := check(1, 1)
+	if stats.Likes != 42 {
+		t.Fatal(stats.Likes)
+	}
 	if stats.PreviousLogin != nil || stats.DiscordLinkedAt != nil || !stats.WorldHistorySinceCreation {
 		t.Fatal(stats)
 	}

@@ -31,7 +31,7 @@
     function draw() {
       const record = records[world.selectedIndex], snapshot = record.snapshot;
       const totals = snapshot[run.value], c = totals.counts || {}, names = snapshot.hunter_names || {};
-      const hunters = Object.entries(totals.hunters || {}).filter(([ref]) => typeof names[ref] === 'string');
+      const hunters = Object.keys(totals.hunters || {});
       data.replaceChildren();
       function add(tag, text, parent = data) {
         const el = document.createElement(tag);
@@ -41,13 +41,13 @@
       const top = lifetime ? record.top || {} : {};
       function row(key, value, parent = data, metric = key) {
         const line = add('div', '', parent);
-        line.className = 'record-line';
+        line.className = metric === 'ratio' ? 'record-line record-ratio' : 'record-line';
         add('span', labels[key] || key, line);
         const result = add('div', '', line);
         result.className = 'record-result';
         add('strong', value, result);
-        const pct = top[metric];
-        const leaders = lifetime && record.leaders && record.leaders[metric];
+        const pct = metric && top[metric];
+        const leaders = metric && lifetime && record.leaders && record.leaders[metric];
         const ranked = Number.isInteger(pct) && pct > 0 && pct < 100;
         if (ranked || (leaders && leaders.length)) {
           const tier = pct === 1 ? 'gold' : pct <= 5 ? 'silver' : pct <= 10 ? 'bronze' : '';
@@ -67,7 +67,11 @@
             if (panel.childElementCount) return;
             add('strong', labels.leaders, panel);
             if (!leaders || !leaders.length) add('p', labels.noLeaders, panel);
-            else leaders.forEach(entry => add('div', '#' + number(entry.place) + '  ' + entry.name, panel));
+            else leaders.forEach(entry => {
+              const player = add('div', '#' + number(entry.place) + '  ' + entry.name, panel);
+              if (metric.endsWith('_wealth') && entry.place === 1 && Number.isSafeInteger(entry.amount))
+                add('strong', number(entry.amount), player);
+            });
           };
         }
         return line;
@@ -79,12 +83,6 @@
       }
       ['days','longest','highest_stage','dispatches','mirage_depth'].forEach(k => row(k, number(c[k] || 0)));
       row('hunters', number(hunters.length));
-      if (hunters.length) {
-        const list = add('details', '');
-        add('summary', labels.first, list);
-        hunters.sort((a,b) => (a[1] || 'z').localeCompare(b[1] || 'z'));
-        hunters.forEach(([ref, day]) => row(names[ref], day || '—', list, null));
-      }
       for (const mode of ['club','blitz']) {
         add('h3', labels[mode]);
         if (mode === 'club') {
@@ -122,9 +120,9 @@
       }
       add('h3', labels.chat);
       if (lifetime) {
-        ['Social', 'Guild', 'Days', 'Best'].forEach(k => row('chat' + k, number((record.chat || {})[k] || 0)));
+        ['Social', 'Guild', 'Days', 'Best'].forEach(k => row('chat' + k, number((record.chat || {})[k] || 0), data, null));
       }
-      ['support_requested','support_provided'].forEach(k => row(k, number(c[k] || 0)));
+      ['support_requested','support_provided'].forEach(k => row(k, number(c[k] || 0), data, null));
       add('h3', labels.money);
       ['fuel','rupees','helium','invites','manda'].forEach(k => {
         for (const direction of ['received','used','wealth']) {
@@ -137,10 +135,31 @@
       ['manda','daily','event'].forEach(k => row(k, number(c['pull_'+k] || 0), data, 'pull_'+k));
       Object.keys(c).filter(k => k.startsWith('pull_GC')).sort().forEach(k =>
         row(labels[k.slice(5)] || labels.ticket, number(c[k]), data, k));
-      row('ratio', c.random ? number(c.rare || 0) + ' / ' + number(c.random) + ' (' +
+      row('ratio', c.random ? number(c.rare || 0) + '/' + number(c.random) + ' (' +
         new Intl.NumberFormat(locale, {style:'percent',maximumFractionDigits:1}).format((c.rare || 0)/c.random) + ')' : '—');
+      add('p', labels.ratioNote).className = 'fine';
       add('h3', labels.gems);
-      ['daily','manda','mileage'].forEach(k => row(k === 'daily' ? 'gem_daily' : k, number(c['gem_'+k] || 0), data, 'gem_'+k));
+      // Existing saves have source totals only. Never infer rarity from a purchase.
+      const legacy = (c.gem_daily || 0) + (c.gem_manda || 0) + (c.gem_mileage || 0);
+      const ranks = [1,2,3,4,5].map(n => c['gem_rank_' + n] || 0);
+      row('acquired', number(legacy + ranks.reduce((a,b) => a+b, 0)), data, null);
+      if (legacy) row('unclassified', number(legacy), data, null);
+      function breakdown(title, headers, rows) {
+        const table = add('table', '');
+        table.className = 'jewel-stats';
+        const header = table.createTHead().insertRow();
+        [title, ...headers].forEach(text => { add('th', text, header).scope = 'col'; });
+        const body = table.createTBody();
+        rows.forEach(([name, values]) => {
+          const tr = body.insertRow();
+          add('th', name, tr).scope = 'row';
+          values.forEach(value => add('td', number(value), tr));
+        });
+      }
+      breakdown(labels.rarity, ranks.map((_,i) => (i+1)+'★'), [[labels.acquired, ranks]]);
+      const types = labels.types.split('|').map((type,i) => [type,
+        [1,2,3].map(slot => c['gem_type_' + (i+1) + '_' + slot] || 0)]);
+      breakdown(labels.type, [1,2,3].map(slot => labels.slot.replace('{n}',slot)), types);
     }
     world.onchange = run.onchange = draw;
     draw();
@@ -291,6 +310,7 @@
     $('joined-date').textContent=m('joined',{date:date(s.joined_at)});
     $('days-adventuring').textContent=number(s.days_adventuring);
     $('world-count').textContent=number(s.worlds_visited);
+    $('like-count').textContent=number(s.like_count || 0);
     renderRecords(s.records || []);
     $('world-timeline').replaceChildren();
     s.world_timeline.forEach(v => {

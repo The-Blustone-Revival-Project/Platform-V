@@ -37,7 +37,16 @@ const wealthOffset int64 = 9_000_000_000_000_001
 
 // Also suppress old cached leaderboards before the next daily calculation.
 func unranked(k string) bool {
-	return strings.HasPrefix(k, "chat") || strings.HasPrefix(k, "support_") || strings.HasPrefix(k, "gem_")
+	return k == "invites_week" || strings.HasPrefix(k, "chat") || strings.HasPrefix(k, "support_") || strings.HasPrefix(k, "gem_")
+}
+
+func showLeaderAmount(metric string) bool {
+	switch metric {
+	case "fuel_wealth", "rupees_wealth", "helium_wealth", "invites_wealth", "manda_wealth",
+		"invites_held", "invites_week_used", "invites_best_week":
+		return true
+	}
+	return false
 }
 
 type leader struct {
@@ -126,8 +135,11 @@ func (t *standings) badges() map[uint32]map[string]int {
 			// first in a field of 100 all receive Top 10%, never Top 1%.
 			for i := start; i < min(5, end); i++ {
 				v := leader{metric: key, place: start + 1, player: list[i].player}
-				if start == 0 && strings.HasSuffix(key, "_wealth") {
-					amount := int64(list[i].value) - wealthOffset
+				if start == 0 && showLeaderAmount(key) {
+					amount := int64(list[i].value)
+					if strings.HasSuffix(key, "_wealth") {
+						amount -= wealthOffset
+					}
 					v.amount = &amount
 				}
 				t.leaders = append(t.leaders, v)
@@ -150,7 +162,8 @@ func (t *standings) badges() map[uint32]map[string]int {
 // PV shares one SQLite connection with gameplay. Release it between
 // batches and do all JSON decoding and sorting outside transactions.
 func (s *Service) rankWorld(ctx context.Context, world int32) error {
-	day := s.now().Format(time.DateOnly)
+	now := s.now().UTC()
+	day := now.Format(time.DateOnly)
 	var done bool
 	err := s.Store.Transaction(ctx, func(tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM ranking_days WHERE server_id=? AND day>=?)", world, day).Scan(&done)
@@ -213,6 +226,7 @@ func (s *Service) rankWorld(ctx context.Context, world int32) error {
 			if err = json.Unmarshal(r.body, &b); err != nil {
 				return err
 			}
+			b.forLeague(leagueWeek(now))
 			t.add(r.id, b, world == s.HonorWorld)
 			cursor = r.id
 		}
@@ -288,8 +302,9 @@ func (r *worldRecord) loadLeaders(ctx context.Context, tx *sql.Tx, viewer uint32
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT l.metric,l.place,a.nickname,l.net_amount FROM world_leaders l JOIN accounts a ON a.pvid=l.pvid
  WHERE l.server_id=? AND l.day=? AND a.account_kind='player' AND a.frozen=0 AND a.nickname_confirmed=1 AND a.nickname<>'' AND `+noBlock+`
+ AND EXISTS(SELECT 1 FROM account_visits WHERE pvid=? AND server_id=l.server_id)
  AND EXISTS(SELECT 1 FROM world_records w JOIN accounts p ON p.pvid=w.pvid WHERE w.server_id=? AND p.account_kind='player' LIMIT 1 OFFSET ?)
- ORDER BY l.metric,l.place,l.pvid`, r.World, r.RankedOn, viewer, viewer, r.World, minPlayers-1)
+ ORDER BY l.metric,l.place,l.pvid`, r.World, r.RankedOn, viewer, viewer, viewer, r.World, minPlayers-1)
 	if err != nil {
 		return err
 	}
@@ -301,10 +316,10 @@ func (r *worldRecord) loadLeaders(ctx context.Context, tx *sql.Tx, viewer uint32
 		if err = rows.Scan(&key, &v.Place, &v.Name, &v.Amount); err != nil {
 			return err
 		}
-		if unranked(key) {
+		if unranked(key) || (key == "invites_week_used" && r.staleLeague) {
 			continue
 		}
-		if v.Place != 1 || !strings.HasSuffix(key, "_wealth") {
+		if v.Place != 1 || !showLeaderAmount(key) {
 			v.Amount = nil
 		}
 		r.Leaders[key] = append(r.Leaders[key], v)

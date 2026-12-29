@@ -62,7 +62,7 @@ func TestDailyWorldRankingPublication(t *testing.T) {
 	exec("WITH RECURSIVE ids(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM ids WHERE i<101) INSERT INTO reserved_pvids SELECT i FROM ids")
 	exec(`INSERT INTO accounts(pvid,app_code,nickname,created_at,vs_hash,otp_cipher,account_kind)
  SELECT pvid,'test','',1,randomblob(32),X'',CASE WHEN pvid=101 THEN 'synthetic' ELSE 'player' END FROM reserved_pvids`)
-	exec(`INSERT INTO world_records SELECT pvid,1,1,'Test',json_object('resets',pvid,'lifetime',json_object('counts',json_object('days',pvid,'fuel_received',pvid,'fuel_used',101,'gem_daily',pvid,'support_requested',pvid))) FROM accounts`)
+	exec(`INSERT INTO world_records SELECT pvid,1,1,'Test',json_object('resets',pvid,'lifetime',json_object('counts',json_object('invites_held',pvid,'invites_week',?,'invites_week_used',pvid,'invites_best_week',pvid,'days',pvid,'fuel_received',pvid,'fuel_used',101,'gem_daily',pvid,'support_requested',pvid))) FROM accounts`, leagueWeek(day))
 	exec(`INSERT INTO world_records SELECT pvid,2,1,'Other',body FROM world_records WHERE server_id=1 AND pvid<=10`)
 	rank := func(id int32) {
 		t.Helper()
@@ -95,6 +95,22 @@ func TestDailyWorldRankingPublication(t *testing.T) {
 		}
 		return r.Leaders
 	}
+	exec("INSERT INTO account_visits VALUES(1,2,1,1)")
+	if len(leaders()) != 0 {
+		t.Fatal("cross-world visibility")
+	}
+	exec("INSERT INTO account_visits VALUES(1,1,1,1)")
+	for _, metric := range []string{"invites_held", "invites_week_used", "invites_best_week"} {
+		rows := leaders()[metric]
+		if len(rows) != 5 || rows[0].Amount == nil || *rows[0].Amount != 100 || rows[1].Amount != nil {
+			t.Fatal(metric, rows)
+		}
+	}
+	day = day.AddDate(0, 0, 3)
+	if len(leaders()["invites_week_used"]) != 0 || get(100)[0].Snapshot.Lifetime.Counts["invites_week_used"] != 0 || get(100)[0].Top["invites_week_used"] != 0 {
+		t.Fatal("previous league visible")
+	}
+	day = day.AddDate(0, 0, -3)
 	if rows := leaders()["days"]; len(rows) != 5 || rows[0].Name != "Player100" || rows[0].Place != 1 || get(100)[0].Top["chatSocial"] != 0 {
 		t.Fatal(rows)
 	}

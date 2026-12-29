@@ -110,11 +110,18 @@ on a page request. Numbers may change before the badges refresh.
 - Only authenticated My Page responses include the top five places and
   current confirmed nicknames per metric. Equal scores share a place.
   Break ties at the five-name cutoff by player ID. Omit frozen, erased,
-  unnamed and players blocked in either direction without renumbering. For wealth alone, first place (including ties)
-  shows the net amount from the same daily calculation. Older rows have no
-  amount until refresh. The figure measures recorded inflow minus spending,
-  not a wallet balance or a verdict on cheating. No other scores, balances
-  or other players' IDs are sent. Exports omit these lists.
+  unnamed and players blocked in either direction without renumbering.
+  Require a recorded visit to the same world before returning names or amounts.
+  First place (including ties) shows the daily net amount for fuel, rupees,
+  helium, invitations and free Manda. Net is recorded inflow minus spending.
+  Paid Manda is excluded. Exports omit other players' leaderboard entries.
+- Fight Club also shows first-place amounts for invitations last observed,
+  spent in this league and most spent in a league. Held can include grants
+  and regeneration, and may lag gameplay. Count a spend only on a charged
+  start. The week follows Game Server `clubSeason` (Monday 00:00 UTC).
+  Suppress stale weekly rankings until the new daily calculation. Lifetime
+  usage survives resets. Held clears until the next observation. No backfill.
+  A high total alone does not establish misconduct.
 - Deploy PV before enabling the updated world publisher. Older consumers
   reject unknown snapshot fields. Existing rankings refresh the next UTC day.
 

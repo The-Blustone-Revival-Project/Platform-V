@@ -15,14 +15,15 @@ import (
 )
 
 type worldRecord struct {
-	Leaders  map[string][]leaderName `json:"leaders,omitempty"`
-	Chat     *chatCounters           `json:"chat,omitempty"`
-	World    int32                   `json:"server_id"`
-	Name     string                  `json:"name"`
-	Honor    bool                    `json:"honor"`
-	RankedOn string                  `json:"ranked_on,omitempty"`
-	Top      map[string]int          `json:"top,omitempty"`
-	Snapshot recordBody              `json:"snapshot"`
+	staleLeague bool
+	Leaders     map[string][]leaderName `json:"leaders,omitempty"`
+	Chat        *chatCounters           `json:"chat,omitempty"`
+	World       int32                   `json:"server_id"`
+	Name        string                  `json:"name"`
+	Honor       bool                    `json:"honor"`
+	RankedOn    string                  `json:"ranked_on,omitempty"`
+	Top         map[string]int          `json:"top,omitempty"`
+	Snapshot    recordBody              `json:"snapshot"`
 }
 type recordBody struct {
 	Names    map[string]string `json:"hunter_names,omitempty"`
@@ -45,7 +46,7 @@ type recordTotals struct {
 	LastDay string            `json:"last_day"`
 }
 
-var counterName = regexp.MustCompile("^(days|longest|streak|highest_stage|dispatches|mirage_depth|(club|blitz)_(attack|defense)_(wins|losses)|support_(requested|provided)|victories|stages|areas|random|rare|gem_(daily|manda|mileage|rank_[1-5]|type_([1-9]|1[0-2])_[1-3])|pull_(GC[0-9]{1,3}|daily|event|manda)|(fuel|invites|rupees|helium|manda)_(received|used))$")
+var counterName = regexp.MustCompile("^(days|longest|streak|highest_stage|dispatches|mirage_depth|(club|blitz)_(attack|defense)_(wins|losses)|support_(requested|provided)|victories|stages|areas|random|rare|gem_(daily|manda|mileage|rank_[1-5]|type_([1-9]|1[0-2])_[1-3])|pull_(GC[0-9]{1,3}|daily|event|manda)|invites_(held|week|week_used|best_week)|(fuel|invites|rupees|helium|manda)_(received|used))$")
 var hunterRef = regexp.MustCompile("^[a-zA-Z0-9_-]{1,32}$")
 
 func validDay(s string) bool { _, err := time.Parse(time.DateOnly, s); return s == "" || err == nil }
@@ -125,6 +126,7 @@ func (s *Service) records(ctx context.Context, tx *sql.Tx, id uint32) ([]worldRe
 		return nil, err
 	}
 	defer rows.Close()
+	week := leagueWeek(s.now())
 	var result []worldRecord
 	for rows.Next() {
 		var r worldRecord
@@ -137,13 +139,16 @@ func (s *Service) records(ctx context.Context, tx *sql.Tx, id uint32) ([]worldRe
 			return nil, err
 		}
 		r.Snapshot.upgrade()
+		r.Snapshot.forLeague(week)
+		ranked, err := time.Parse(time.DateOnly, r.RankedOn)
+		r.staleLeague = err != nil || leagueWeek(ranked) != week
 		if len(badges) > 0 {
 			if err = json.Unmarshal(badges, &r.Top); err != nil {
 				return nil, err
 			}
 		}
 		for k := range r.Top {
-			if unranked(k) {
+			if unranked(k) || (k == "invites_week_used" && r.staleLeague) {
 				delete(r.Top, k)
 			}
 		}
@@ -216,6 +221,19 @@ func (s *Service) acceptRecord(ctx context.Context, world int32, p map[string]st
 }
 
 // Older worlds recorded the high water mark of sequentially cleared stages.
+// Matches Game Server clubSeason, with Monday 00:00 UTC rollover.
+func leagueWeek(now time.Time) int64 { return (now.Unix()/86400 + 3) / 7 }
+
+// Dormant players may have no new snapshot after a league ends.
+func (b *recordBody) forLeague(week int64) {
+	for _, c := range []map[string]int64{b.Lifetime.Counts, b.Run.Counts} {
+		if _, ok := c["invites_week_used"]; ok && c["invites_week"] != week {
+			c["invites_week_used"] = 0
+		}
+		delete(c, "invites_week")
+	}
+}
+
 func (b *recordBody) upgrade() {
 	for _, t := range []*recordTotals{&b.Lifetime, &b.Run} {
 		c := t.Counts

@@ -69,7 +69,7 @@
             if (!leaders || !leaders.length) add('p', labels.noLeaders, panel);
             else leaders.forEach(entry => {
               const player = add('div', '#' + number(entry.place) + '  ' + entry.name, panel);
-              if (metric.endsWith('_wealth') && entry.place === 1 && Number.isSafeInteger(entry.amount))
+              if ((metric.endsWith('_wealth') || invitationMetrics.includes(metric)) && entry.place === 1 && Number.isSafeInteger(entry.amount))
                 add('strong', number(entry.amount), player);
             });
           };
@@ -82,10 +82,12 @@
         add('p', labels.ranked.replace('{date}', ranked), data).className = 'fine rank-date';
       }
       ['days','longest','highest_stage','dispatches','mirage_depth'].forEach(k => row(k, number(c[k] || 0)));
+      const invitationMetrics = ['invites_held','invites_week_used','invites_best_week'];
       row('hunters', number(hunters.length));
       for (const mode of ['club','blitz']) {
         add('h3', labels[mode]);
         if (mode === 'club') {
+          for (const key of invitationMetrics) row(key, c[key] == null ? '—' : number(c[key]));
           const best = totals.club_best;
           row('club_best', best ? '#' + number(best.rank) : '—');
           if (best) {
@@ -128,7 +130,7 @@
         for (const direction of ['received','used','wealth']) {
           const metric = k + '_' + direction;
           const value = direction === 'wealth' ? (c[k+'_received'] || 0) - (c[k+'_used'] || 0) : c[metric] || 0;
-          row(labels[k] + ' · ' + labels[direction], number(value), data, metric);
+          row((k === 'manda' ? labels.freeManda : labels[k]) + ' · ' + labels[direction], number(value), data, metric);
         }
       });
       add('h3', labels.pulls);

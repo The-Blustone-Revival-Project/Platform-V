@@ -70,9 +70,17 @@ apply to every account. Empty entries never match. Literal matching does not
 add regex, transliteration or fuzzy rules. Natara may override this content
 filter after its own contextual review.
 
-The staff prefixes `[DEV]`, `[ADMIN]`, `[MOD]` and `[GM]` are reserved at the start
-of a nickname regardless of case. Natara cannot override them. Other square
-brackets are allowed by PV. `Stinger` follows the ordinary availability rules.
+Square brackets are reserved anywhere in player-chosen names, including a
+single unmatched bracket, fullwidth and vertical forms, and the Unicode
+square-bracket symbols in `internal/nicknames/reserved-characters.txt`.
+This covers all staff tags. Natara cannot override the rule. Existing names
+remain unchanged. `Stinger` follows the ordinary availability rules.
+
+Set `NICKNAME_RESERVED_CHARACTERS` to additional literal characters, for
+example `#★` to reserve either character anywhere. Each Unicode code point
+is independent. No separators or pattern syntax are needed. Restart PV
+after changes. The setting cannot remove the bundled square-bracket rules.
+Compatibility normalization for brackets does not change nickname uniqueness.
 
 The separately maintained reserved list matches **exactly** after normalization.
 It is mandatory even for approved Natara assignments. The initial bundled list

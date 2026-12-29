@@ -3,7 +3,7 @@
 These items record requested future work, not authorization to implement every
 item immediately.
 
-- [ ] Reserve both square brackets (`[` and `]`) anywhere in a player-chosen
+- [x] Reserve both square brackets (`[` and `]`) anywhere in a player-chosen
   nickname, including a single unmatched bracket. Cover new names and renames,
   preserve existing names and authorized staff naming, and update the policy
   tests, documentation and Natara's guidance.

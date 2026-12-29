@@ -129,7 +129,7 @@ func TestAtomicNicknameClaimsAndOTP(t *testing.T) {
 	}
 }
 
-func TestGrandfatheredNicknameRetry(t *testing.T) {
+func TestExistingNicknameRetry(t *testing.T) {
 	ctx := context.Background()
 	s, e := Open(filepath.Join(t.TempDir(), "legacy.db"), bytes.Repeat([]byte{4}, 32))
 	if e != nil {
@@ -137,7 +137,7 @@ func TestGrandfatheredNicknameRetry(t *testing.T) {
 	}
 	defer s.Close()
 	svc := accounts.Service{Repo: s}
-	for _, old := range []string{"Z", "Old Name", "LongerThanTwelve"} {
+	for _, old := range []string{"Z", "Old Name", "LongerThanTwelve", "[DEV] Nick Stinger", "［Old］", "F]ox"} {
 		a, e := svc.Register(ctx, "_SR")
 		if e != nil {
 			t.Fatal(e)

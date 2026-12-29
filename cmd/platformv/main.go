@@ -113,6 +113,7 @@ func main() {
 		}
 	}
 	h.Nicknames = nicknames.Default(reserved)
+	h.Nicknames.ExtraReservedCharacters = os.Getenv("NICKNAME_RESERVED_CHARACTERS")
 	h.ConfirmName = store.ConfirmNickname
 	h.NameConfirmed = store.NicknameConfirmed
 	h.GameOptions = func(ctx context.Context, id uint32, otp string, patch []pushoptions.Option, writing bool) ([]pushoptions.Option, error) {

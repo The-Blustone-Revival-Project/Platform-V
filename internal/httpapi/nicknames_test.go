@@ -50,7 +50,7 @@ func TestNativeConfirmNicknameContract(t *testing.T) {
 	if code := post(a.Account.PVID, a.OTP, "BoneHunter"); code != 2011 {
 		t.Fatal(code)
 	}
-	for name, want := range map[string]int{"X": 2011, "abcdefghijklm": 2012, "Two Names": 2025, "Hidden\u200b": 2026} {
+	for name, want := range map[string]int{"X": 2011, "abcdefghijklm": 2012, "Two Names": 2025, "Hidden\u200b": 2026, "Fox]": 2017, "F［ox": 2017} {
 		if code := post(a.Account.PVID, a.OTP, name); code != want {
 			t.Fatalf("%q got %d want %d", name, code, want)
 		}

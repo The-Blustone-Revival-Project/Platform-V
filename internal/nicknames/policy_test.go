@@ -79,18 +79,43 @@ func TestNewNicknameBounds(t *testing.T) {
 	}
 }
 
-func TestStaffPrefixesAndReleasedAlias(t *testing.T) {
+func TestReservedCharactersAndReleasedAlias(t *testing.T) {
 	p := Default(nil)
+	p.ExtraReservedCharacters = "#★"
 	for _, approved := range []bool{false, true} {
-		for _, name := range []string{"[DEV]", "[dev]Aster", "[AdMiN]Fox", "[mOd]雪", "[GM]", "[gM]Fox", "nickstinger"} {
+		for _, name := range []string{"[DEV]", "[dev]Aster", "[AdMiN]Fox", "[mOd]雪", "[GM]", "[gM]Fox", "nickstinger",
+			"[XYZ]雪", "A[DEV]", "[Devon]", "A#B", "A★", "［GM］Nick", "﹇DEV﹈"} {
 			if _, err := p.Check(name, approved); err != ErrReserved {
 				t.Errorf("%q approved=%v: %v", name, approved, err)
 			}
 		}
-		for _, name := range []string{"Stinger", "STINGER", "[XYZ]雪", "A[DEV]", "[Devon]"} {
+		for _, name := range []string{"Stinger", "STINGER", "Fox(2)", "Fox-2"} {
 			if got, err := p.Check(name, approved); err != nil || got != name {
 				t.Errorf("%q approved=%v: %v", name, approved, err)
 			}
 		}
+	}
+}
+
+func TestUnmatchedSquareBracketsAnywhere(t *testing.T) {
+	p := New(nil, nil)
+	// Invisible TAG LEFT/RIGHT SQUARE BRACKET are already forbidden format controls.
+	for _, name := range []string{"F\U000e005box", "Fox\U000e005d"} {
+		if _, err := p.Check(name, true); err != ErrInvalid {
+			t.Fatalf("tag bracket in %q: %v", name, err)
+		}
+	}
+	for _, r := range "[]［］﹇﹈⁅⁆⟦⟧〚〛⦋⦌⦍⦎⦏⦐⹕⹖⹗⹘⎡⎢⎣⎤⎥⎦⎴⎵⎶\u1ac5" {
+		b := string(r)
+		for _, name := range []string{b + "Fox", "F" + b + "ox", "Fox" + b} {
+			for _, approved := range []bool{false, true} {
+				if _, err := p.Check(name, approved); err != ErrReserved {
+					t.Errorf("%q approved=%v: %v", name, approved, err)
+				}
+			}
+		}
+	}
+	if Key("Ａ") == Key("A") {
+		t.Fatal("bracket policy changed existing name keys")
 	}
 }

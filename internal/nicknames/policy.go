@@ -16,6 +16,9 @@ import (
 //go:embed badwords.json reserved.json
 var data embed.FS
 
+//go:embed reserved-characters.txt
+var squareBrackets string
+
 const (
 	MinLength = 2
 	MaxLength = 12
@@ -34,6 +37,8 @@ var (
 type Policy struct {
 	bad      []string
 	reserved map[string]bool
+	// ExtraReservedCharacters adds literal code points to the mandatory set.
+	ExtraReservedCharacters string
 }
 
 // Key preserves canonical Unicode equivalence without equating lookalike scripts.
@@ -90,9 +95,11 @@ func (p *Policy) Check(name string, approved bool) (string, error) {
 		return "", ErrLength
 	}
 	key := Key(name)
-	// Staff tags reserve a prefix. Other bracketed names follow the usual rules.
-	if p.reserved[key] || strings.HasPrefix(key, "[dev]") || strings.HasPrefix(key, "[gm]") ||
-		strings.HasPrefix(key, "[admin]") || strings.HasPrefix(key, "[mod]") {
+	// Compatibility folding is limited to the bracket check. Never change
+	// stored spelling, the uniqueness key or the exact-name matching rules.
+	if p.reserved[key] || strings.ContainsAny(name, squareBrackets) ||
+		strings.ContainsAny(norm.NFKC.String(name), "[]") ||
+		strings.ContainsAny(name, p.ExtraReservedCharacters) {
 		return "", ErrReserved
 	}
 	if !approved {

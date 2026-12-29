@@ -548,7 +548,10 @@ identity with the acting owner and an Idempotency-Key.
 For everyone use audience "all" and omit nickname. Use "login" without
 nickname for a login event. Times are UTC Unix seconds. Omit starts_at
 for immediate availability or set a future opening for any audience.
-Only login events require ends_at, an exclusive deadline after the start.
+For "all", optional ends_at is a shared exclusive claim deadline that
+overrides the default period. Only saves existing at opening qualify.
+For "login", ends_at is required and closes enrollment only. For "player",
+omit ends_at. Any deadline must be in the future and after the start.
 Natara accepts RFC 3339 timestamps with an explicit offset and shows
 the preview in Discord local time. An optional message replaces the
 default "World supplies" title. Use up to 48 printable characters on one
@@ -568,7 +571,7 @@ A 409 needs a new preview. A 503 may mean submission is uncertain.
 
 A successful submission returns data.job_id and data.state "submitted".
 The worker must install the offer within five minutes. The world sets
-claim_seconds (default seven days). The clock starts at the distribution
+claim_seconds (default seven days) unless a shared deadline overrides it. The clock starts at the distribution
 opening for ordinary offers or at each player's first qualifying lobby
 entry for an event. The player claims once in the Supply Inbox. There is no recall.
 The world needs a matching owner and summary_url in MAIL_GRANTS_FILE,

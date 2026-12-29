@@ -31,7 +31,7 @@ type supplyRequest struct {
 }
 
 func (v supplyRequest) valid(now int64) bool {
-	if v.Start < 0 || v.Start > 2147483647 || v.End > 2147483647 || (v.Start != 0 && v.Start <= now) || (v.Audience != "login" && v.End != 0) {
+	if v.Start < 0 || v.Start > 2147483647 || v.End > 2147483647 || (v.Start != 0 && v.Start <= now) || (v.End != 0 && v.End <= max(v.Start, now)) {
 		return false
 	}
 	if !validSupplyMessage(v.Message) || v.World <= 0 || v.Fuel < 0 || v.Fuel > 100000 || v.Free < 0 || v.Free > 100000 || v.Fuel+v.Free == 0 {
@@ -43,7 +43,7 @@ func (v supplyRequest) valid(now int64) bool {
 	case "all":
 		return v.Name == ""
 	case "player":
-		return len(v.Name) <= 256 && nicknames.Key(v.Name) != ""
+		return v.End == 0 && len(v.Name) <= 256 && nicknames.Key(v.Name) != ""
 	}
 	return false
 }
@@ -87,7 +87,7 @@ func (h Handler) worldSupplies(w http.ResponseWriter, r *http.Request, actor, ke
 		fail(404, "save_unavailable")
 		return
 	}
-	if max(v.Start, v.End) > 2147483647-lifetime {
+	if !(v.Audience == "all" && v.End != 0) && max(v.Start, v.End) > 2147483647-lifetime {
 		fail(422, "invalid_supply")
 		return
 	}

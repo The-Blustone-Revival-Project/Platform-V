@@ -103,18 +103,13 @@ body[data-page="account"] input { background: #fff; }
 .records[hidden] { display:none; }
 .record-filters { display:flex; flex-wrap:wrap; gap:.65rem; margin:1rem 0; }
 .record-filters select { max-width:100%; min-width:0; padding:.65rem; border-radius:.8rem; color:#263454; background:#edf6ff; border:1px solid #bedafb; font:inherit; }
-.record-line { display:flex; justify-content:space-between; gap:.6rem; padding:.55rem 0; border-bottom:1px solid #e2edfa; overflow-wrap:anywhere; }
+.record-line { display:flex; width:100%; min-height:44px; text-align:left; border:0; color:inherit; background:transparent; font:inherit; justify-content:space-between; gap:.6rem; padding:.55rem 0; border-bottom:1px solid #e2edfa; overflow-wrap:anywhere; }
 .record-line strong { text-align:right; color:#315993; }
-.record-line.honor { padding:.9rem; font-weight:700; border-radius:.8rem; background:#fff3cb; color:#905912; }
+.record-line.honor { padding:.9rem 0 .9rem .9rem; font-weight:700; border-radius:.8rem; background:#fff3cb; color:#905912; }
 .records details { max-height:16rem; overflow:auto; }
 .records summary { cursor:pointer; padding:.75rem 0; color:#305798; }
 .records h3 { color:#a13864; margin:1.5rem 0 .25rem; }
 
-.record-result { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:.35rem .65rem; text-align:right; }
-.rank-badge { font-size:.8rem; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; border-radius:1rem; padding:.24rem .6rem; background:#eaf1ff; color:#385386; }
-.rank-badge.gold { color:#734400; background:#ffe496; }
-.rank-badge.silver { color:#354d65; background:#e3ecf5; }
-.rank-badge.bronze { color:#873f21; background:#ffe1c9; }
 
 
 #quick-link {
@@ -169,9 +164,6 @@ body[data-page="account"] .identity { flex-wrap:wrap; }
 
 #flag-picker .actions { margin-top:14px; }
 
-button.rank-badge { border:1px solid currentColor; min-height:2rem; }
-.rank-badge::after { content:" ▾"; }
-.rank-badge[aria-expanded=true]::after { content:" ▴"; }
 .record-leaders { background:#f1f6ff; padding:.7rem 1rem; border-radius:.8rem; font-size:.9rem; overflow-wrap:anywhere; }
 .record-leaders div { padding:.16rem 0; font-variant-numeric:tabular-nums; white-space:pre-wrap; }
 
@@ -184,7 +176,6 @@ body[data-page="account"] .stats { grid-template-columns:repeat(4,minmax(0,1fr))
 body[data-page="account"] .stat:nth-child(4) { background:linear-gradient(130deg,#f7f1ff,#fff); }
 body[data-page="account"] .stat:nth-child(4) strong { color:#7552b3; }
 .record-line { align-items:center; font-variant-numeric:tabular-nums; }
-.record-result { flex:0 0 auto; max-width:65%; }
 .record-leaders div { display:flex; align-items:baseline; justify-content:space-between; gap:.5rem; }
 .record-leaders div strong { color:#315993; }
 .jewel-stats { margin-top:1rem; width:100%; table-layout:fixed; border-collapse:collapse; font-size:.9rem; }
@@ -194,10 +185,14 @@ body[data-page="account"] .stat:nth-child(4) strong { color:#7552b3; }
 @media(max-width:760px) {
   body[data-page="account"] .stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .record-line { font-size:.875rem; gap:.35rem; line-height:1.3; }
-  .record-line.honor { padding:.55rem; }
-  .record-result { gap:.4rem; max-width:72%; }
+  .record-line.honor { padding:.55rem 0 .55rem .55rem; }
   .record-ratio .record-result { font-size:.8rem; }
   .records h3 { font-size:1rem; line-height:1.35; }
-  button.rank-badge { font-size:.75rem; padding:.25rem .4rem; }
   .jewel-stats { font-size:.78rem; }
 }
+
+button.record-line { cursor:pointer; }
+button.record-line:hover, button.record-line[aria-expanded=true] { background:#edf5ff; color:#27487a; }
+button.record-line:focus-visible { outline:2px solid #365dcc; outline-offset:2px; }
+.record-result { display:grid; grid-template-columns:minmax(0,1fr) 2rem; align-items:center; gap:.4rem; flex:0 0 auto; max-width:70%; }
+.rank-badge { text-align:center; font-size:1.2rem; line-height:1; }

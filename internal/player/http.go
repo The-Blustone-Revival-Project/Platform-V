@@ -545,6 +545,7 @@ func (h Handler) get(w http.ResponseWriter, r *http.Request, actor, path string)
 			return
 		}
 		stats, e := h.Service.Statistics(r.Context(), v.PVID)
+		stats.omitPullHistory()
 		if e != nil {
 			failure(w, e)
 			return

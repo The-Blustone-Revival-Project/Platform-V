@@ -81,7 +81,7 @@ func TestWorldRecordsAndResetBoundary(t *testing.T) {
 	if jobs != 1 {
 		t.Fatal("unexpected reset jobs")
 	}
-	p := map[string]string{"type": "player.statistics.v1", "server_id": "4", "pvid": fmt.Sprint(a.PVID), "revision": "2", "snapshot": base64.RawURLEncoding.EncodeToString([]byte(`{"lifetime":{"counts":{"days":7,"gem_rank_5":2,"gem_type_12_3":2,"gem_mileage":3},"hunters":{"009":"2026-12-25"}},"run":{},"resets":2}`))}
+	p := map[string]string{"type": "player.statistics.v1", "server_id": "4", "pvid": fmt.Sprint(a.PVID), "revision": "2", "snapshot": base64.RawURLEncoding.EncodeToString([]byte(`{"lifetime":{"counts":{"days":7,"gem_rank_5":2,"gem_type_12_3":2,"gem_mileage":3},"hunter_pulls":{"009":12},"hunters":{"009":"2026-12-25"}},"run":{},"resets":2}`))}
 	if s.acceptRecord(ctx, 5, p) == nil {
 		t.Fatal("wrong publisher")
 	}
@@ -126,6 +126,13 @@ func TestWorldRecordsAndResetBoundary(t *testing.T) {
 		t.Fatal(stats, e)
 	}
 	life := stats.Records[0].Snapshot.Lifetime
+	if life.HunterPulls["009"] != 12 {
+		t.Fatal("pull history lost")
+	}
+	stats.omitPullHistory()
+	if body, e := json.Marshal(stats); e != nil || strings.Contains(string(body), "hunter_pulls") {
+		t.Fatal("private pulls in profile", e)
+	}
 	if life.Hunters["009"] != "2026-12-25" || life.Counts["gem_rank_5"] != 2 || life.Counts["gem_type_12_3"] != 2 || life.Counts["gem_mileage"] != 3 {
 		t.Fatal(life)
 	}

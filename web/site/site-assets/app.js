@@ -40,32 +40,35 @@
       const lifetime = run.value === 'lifetime';
       const top = lifetime ? record.top || {} : {};
       function row(key, value, parent = data, metric = key) {
-        const line = add('div', '', parent);
-        line.className = metric === 'ratio' ? 'record-line record-ratio' : 'record-line';
-        add('span', labels[key] || key, line);
-        const result = add('div', '', line);
-        result.className = 'record-result';
-        add('strong', value, result);
         const pct = metric && top[metric];
         const leaders = metric && lifetime && record.leaders && record.leaders[metric];
         const ranked = Number.isInteger(pct) && pct > 0 && pct < 100;
-        if (ranked || (leaders && leaders.length)) {
-          const tier = pct === 1 ? 'gold' : pct <= 5 ? 'silver' : pct <= 10 ? 'bronze' : '';
-          const medal = {gold:'🥇 ', silver:'🥈 ', bronze:'🥉 '}[tier] || '';
-          const text = ranked ? medal + labels.top.replace('{n}', number(pct)) : labels.leaders;
-          const badge = add('button', text, result);
-          badge.type = 'button';
+        const interactive = ranked || (leaders && leaders.length);
+        const line = add(interactive ? 'button' : 'div', '', parent);
+        line.className = metric === 'ratio' ? 'record-line record-ratio' : 'record-line';
+        const label = labels[key] || key;
+        add('span', label, line);
+        const result = add('span', '', line);
+        result.className = 'record-result';
+        add('strong', value, result);
+        if (interactive) {
+          const tier = !ranked ? '' : pct === 1 ? 'gold' : pct <= 5 ? 'silver' : pct <= 10 ? 'bronze' : '';
+          const medal = {gold:'🥇', silver:'🥈', bronze:'🥉'}[tier] || '🏅';
+          const text = ranked ? labels.top.replace('{n}', number(pct)) : '';
+          const badge = add('span', medal, result);
           badge.className = 'rank-badge ' + tier;
-          badge.setAttribute('aria-expanded', 'false');
-          badge.setAttribute('aria-label', (labels[key] || key) + ' · ' + text + (ranked ? ' · ' + labels.leaders : ''));
+          badge.setAttribute('aria-hidden', 'true');
+          line.type = 'button';
+          line.setAttribute('aria-expanded', 'false');
+          line.setAttribute('aria-label', [label, value, text, labels.leaders].filter(Boolean).join(' · '));
           const panel = add('div', '', parent);
           panel.className = 'record-leaders';
           panel.hidden = true;
-          badge.onclick = () => {
+          line.onclick = () => {
             panel.hidden = !panel.hidden;
-            badge.setAttribute('aria-expanded', String(!panel.hidden));
+            line.setAttribute('aria-expanded', String(!panel.hidden));
             if (panel.childElementCount) return;
-            add('strong', labels.leaders, panel);
+            add('strong', [labels.leaders, text].filter(Boolean).join(' · '), panel);
             if (!leaders || !leaders.length) add('p', labels.noLeaders, panel);
             else leaders.forEach(entry => {
               const player = add('div', '#' + number(entry.place) + '  ' + entry.name, panel);
@@ -134,9 +137,14 @@
         }
       });
       add('h3', labels.pulls);
-      ['manda','daily','event'].forEach(k => row(k, number(c['pull_'+k] || 0), data, 'pull_'+k));
-      Object.keys(c).filter(k => k.startsWith('pull_GC')).sort().forEach(k =>
-        row(labels[k.slice(5)] || labels.ticket, number(c[k]), data, k));
+      const recruits = Object.keys(c).filter(k => k.startsWith('pull_')).reduce((sum,k) => sum+c[k], 0);
+      const stars = [1,2,3,4];
+      if (c.recruit_rank_5) stars.push(5);
+      const recruited = stars.map(n => c['recruit_rank_'+n] || 0);
+      const earlier = recruits - recruited.reduce((sum,n) => sum+n, 0);
+      row('acquired', number(recruits), data, 'recruits');
+      if (earlier > 0) row('unclassified', number(earlier), data, null);
+      breakdown(labels.rarity, stars.map(n => n+'★'), [[labels.acquired, recruited]]);
       row('ratio', c.random ? number(c.rare || 0) + '/' + number(c.random) + ' (' +
         new Intl.NumberFormat(locale, {style:'percent',maximumFractionDigits:1}).format((c.rare || 0)/c.random) + ')' : '—');
       add('p', labels.ratioNote).className = 'fine';

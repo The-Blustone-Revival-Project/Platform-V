@@ -62,7 +62,7 @@ func TestDailyWorldRankingPublication(t *testing.T) {
 	exec("WITH RECURSIVE ids(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM ids WHERE i<101) INSERT INTO reserved_pvids SELECT i FROM ids")
 	exec(`INSERT INTO accounts(pvid,app_code,nickname,created_at,vs_hash,otp_cipher,account_kind)
  SELECT pvid,'test','',1,randomblob(32),X'',CASE WHEN pvid=101 THEN 'synthetic' ELSE 'player' END FROM reserved_pvids`)
-	exec(`INSERT INTO world_records SELECT pvid,1,1,'Test',json_object('resets',pvid,'lifetime',json_object('counts',json_object('invites_held',pvid,'invites_week',?,'invites_week_used',pvid,'invites_best_week',pvid,'days',pvid,'fuel_received',pvid,'fuel_used',101,'gem_daily',pvid,'support_requested',pvid))) FROM accounts`, leagueWeek(day))
+	exec(`INSERT INTO world_records SELECT pvid,1,1,'Test',json_object('resets',pvid,'lifetime',json_object('counts',json_object('invites_held',pvid,'invites_week',?,'invites_week_used',pvid,'invites_best_week',pvid,'days',pvid,'pull_daily',pvid,'pull_GC2',1,'recruit_rank_1',pvid,'fuel_received',pvid,'fuel_used',101,'gem_daily',pvid,'support_requested',pvid))) FROM accounts`, leagueWeek(day))
 	exec(`INSERT INTO world_records SELECT pvid,2,1,'Other',body FROM world_records WHERE server_id=1 AND pvid<=10`)
 	rank := func(id int32) {
 		t.Helper()
@@ -115,6 +115,9 @@ func TestDailyWorldRankingPublication(t *testing.T) {
 		t.Fatal(rows)
 	}
 	l := leaders()
+	if len(l["recruits"]) != 5 || len(l["pull_daily"])+len(l["recruit_rank_1"]) != 0 {
+		t.Fatal("recruit rankings", l)
+	}
 	if len(l["chatSocial"])+len(l["gem_daily"])+len(l["support_requested"]) != 0 {
 		t.Fatal("unexpected rankings")
 	}

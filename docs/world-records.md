@@ -83,6 +83,13 @@ also removed. Backups follow their own retention period.
 - Count each hunter or jewel, including bonus slots. The personal 4-star
   or better ratio uses regular Manda and GC2/GC10 ticket draws, excluding
   the guaranteed eleventh slot, selections, tutorial, daily and event draws.
+  My Page combines all recruitment sources into one ranked total. Show
+  rarity at draw time separately. Older source counts without rarity stay
+  unclassified. Only the total and the qualifying ratio have rankings.
+  Private `hunter_pulls` counts each granted recruitment slot by hunter
+  reference, including duplicates, tutorial, selection and guaranteed draws.
+  It excludes non-recruitment grants and has no historical backfill. Lifetime
+  totals survive resets. Only the owner export includes this breakdown.
   This describes observed outcomes and does not predict the next draw.
 
 ## Lifetime rankings
@@ -99,7 +106,7 @@ on a page request. Numbers may change before the badges refresh.
   population and round the percentage up. Two players tied for first among
   100 both get Top 2%. No one gets Top 1% before 100 players qualify.
 - Hide zero results and Top 100%. Award gold for Top 1%, silver through
-  Top 5% and bronze through Top 10%. Other ranks use a plain badge.
+  Top 5% and bronze through Top 10%. Other ranking controls use a neutral medal. Tap the row for details.
 - Rank received and spent amounts separately. Wealth is received minus
   spent, including negative and zero net results for players with activity
   in that currency. Require ten such players per currency. For the recruitment rate,

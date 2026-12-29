@@ -40,13 +40,14 @@ type clubRecord struct {
 	} `json:"team"`
 }
 type recordTotals struct {
-	Best    *clubRecord       `json:"club_best,omitempty"`
-	Counts  map[string]int64  `json:"counts"`
-	Hunters map[string]string `json:"hunters"`
-	LastDay string            `json:"last_day"`
+	Best        *clubRecord       `json:"club_best,omitempty"`
+	Counts      map[string]int64  `json:"counts"`
+	Hunters     map[string]string `json:"hunters"`
+	HunterPulls map[string]int64  `json:"hunter_pulls,omitempty"`
+	LastDay     string            `json:"last_day"`
 }
 
-var counterName = regexp.MustCompile("^(days|longest|streak|highest_stage|dispatches|mirage_depth|(club|blitz)_(attack|defense)_(wins|losses)|support_(requested|provided)|victories|stages|areas|random|rare|gem_(daily|manda|mileage|rank_[1-5]|type_([1-9]|1[0-2])_[1-3])|pull_(GC[0-9]{1,3}|daily|event|manda)|invites_(held|week|week_used|best_week)|(fuel|invites|rupees|helium|manda)_(received|used))$")
+var counterName = regexp.MustCompile("^(days|longest|streak|highest_stage|dispatches|mirage_depth|(club|blitz)_(attack|defense)_(wins|losses)|support_(requested|provided)|victories|stages|areas|random|rare|gem_(daily|manda|mileage|rank_[1-5]|type_([1-9]|1[0-2])_[1-3])|recruit_rank_[1-5]|pull_(GC[0-9]{1,3}|daily|event|manda)|invites_(held|week|week_used|best_week)|(fuel|invites|rupees|helium|manda)_(received|used))$")
 var hunterRef = regexp.MustCompile("^[a-zA-Z0-9_-]{1,32}$")
 
 func validDay(s string) bool { _, err := time.Parse(time.DateOnly, s); return s == "" || err == nil }
@@ -70,6 +71,14 @@ func (b recordBody) valid() bool {
 					return false
 				}
 				seen[ref] = true
+			}
+		}
+		if len(t.HunterPulls) > 1000 {
+			return false
+		}
+		for ref, n := range t.HunterPulls {
+			if !hunterRef.MatchString(ref) || n <= 0 || n > 9e15 {
+				return false
 			}
 		}
 		if !validDay(t.LastDay) || len(t.Hunters) > 1000 || len(t.Counts) > 150 || t.Counts["rare"] > t.Counts["random"] {
@@ -220,7 +229,6 @@ func (s *Service) acceptRecord(ctx context.Context, world int32, p map[string]st
 	})
 }
 
-// Older worlds recorded the high water mark of sequentially cleared stages.
 // Matches Game Server clubSeason, with Monday 00:00 UTC rollover.
 func leagueWeek(now time.Time) int64 { return (now.Unix()/86400 + 3) / 7 }
 
@@ -234,6 +242,7 @@ func (b *recordBody) forLeague(week int64) {
 	}
 }
 
+// Older worlds recorded the high water mark of sequentially cleared stages.
 func (b *recordBody) upgrade() {
 	for _, t := range []*recordTotals{&b.Lifetime, &b.Run} {
 		c := t.Counts

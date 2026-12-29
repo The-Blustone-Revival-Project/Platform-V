@@ -37,7 +37,7 @@ const wealthOffset int64 = 9_000_000_000_000_001
 
 // Also suppress old cached leaderboards before the next daily calculation.
 func unranked(k string) bool {
-	return k == "invites_week" || strings.HasPrefix(k, "chat") || strings.HasPrefix(k, "support_") || strings.HasPrefix(k, "gem_")
+	return k == "invites_week" || strings.HasPrefix(k, "pull_") || strings.HasPrefix(k, "recruit_rank_") || strings.HasPrefix(k, "chat") || strings.HasPrefix(k, "support_") || strings.HasPrefix(k, "gem_")
 }
 
 func showLeaderAmount(metric string) bool {
@@ -83,7 +83,11 @@ func (t *standings) add(id uint32, record recordBody, honor bool) {
 	}
 	add("hunters", int64(len(record.Lifetime.Hunters)), 1)
 	c := record.Lifetime.Counts
+	var recruits int64
 	for k, n := range c {
+		if strings.HasPrefix(k, "pull_") {
+			recruits += n
+		}
 		if unranked(k) {
 			continue
 		}
@@ -93,6 +97,7 @@ func (t *standings) add(id uint32, record recordBody, honor bool) {
 		}
 		add(k, n, 1)
 	}
+	add("recruits", recruits, 1)
 	// Shift signed net flows into the positive score range without changing order.
 	for _, key := range []string{"fuel", "rupees", "helium", "invites", "manda"} {
 		received, spent := c[key+"_received"], c[key+"_used"]

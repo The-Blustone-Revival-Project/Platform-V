@@ -317,6 +317,7 @@ func (p Public) browserAPI(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return err
 			}
+			stats.omitPullHistory()
 			for i := range stats.Records {
 				if err := stats.Records[i].loadLeaders(r.Context(), tx, session.PVID); err != nil {
 					return err

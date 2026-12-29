@@ -31,6 +31,14 @@ type Statistics struct {
 	WorldHistorySinceCreation bool         `json:"world_history_since_creation"`
 }
 
+// Keep per-hunter pulls in the owner export only, outside profile responses.
+func (s *Statistics) omitPullHistory() {
+	for i := range s.Records {
+		s.Records[i].Snapshot.Lifetime.HunterPulls = nil
+		s.Records[i].Snapshot.Run.HunterPulls = nil
+	}
+}
+
 func (s *Service) Statistics(ctx context.Context, id uint32) (Statistics, error) {
 	var result Statistics
 	err := s.change(ctx, func(st *State, tx *sql.Tx) error {

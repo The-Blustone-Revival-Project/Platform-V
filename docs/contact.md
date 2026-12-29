@@ -18,7 +18,7 @@ changing an account. Never ask for passwords, tokens or recovery codes.
   Host the five localized contact pages and shared assets at the account site.
   The optional `lang` parameter selects the redirect language. Use HTTPS.
 - Keep the form unpublished until email delivery is staffed and tested. The
-  email worker is a separate future component. A Discord alert alone cannot
+  Mail worker runs independently through Queue. A Discord alert alone cannot
   be used to read or answer a request.
 
 ## Submission
@@ -42,7 +42,7 @@ input, 403 for origin mismatch, 429 for throttling and 503 for unavailable intak
 
 PV submits `pv.support.email.v1` to `pv-support-email` with string fields
 `reference`, `received_at` (UTC), `reply_to` and `message`. Only PV publishes.
-The future email worker needs its own consume-only certificate. Use a fixed
+The Mail worker needs its own consume-only certificate. Use a fixed
 operator mailbox and sender, validate Reply-To again, send the message as
 plain text, deduplicate on reference and acknowledge only after acceptance.
 Never send to a destination supplied by the player. Recheck expiry before

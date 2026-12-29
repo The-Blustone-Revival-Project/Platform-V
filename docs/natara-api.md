@@ -545,6 +545,16 @@ identity with the acting owner and an Idempotency-Key.
 {"server_id":4,"audience":"player","nickname":"Example","fuel":45,"free_manda":20}
 ~~~
 
+To list available inventory, POST `{"server_id":4,"audience":"catalog"}`
+to the same endpoint. The owner receives `data.items`, a map of world item IDs
+to display names. This does not queue a distribution. Fuel and Manda have
+dedicated fields. Include up to 20 other exact IDs in `items`, each with
+quantity 1–100000. The preview binds the quantities and IDs across confirmation.
+
+~~~json
+{"server_id":4,"audience":"all","items":{"GC2":3,"AIRSHIP_TICKET":10},"fuel":500,"free_manda":25}
+~~~
+
 For everyone use audience "all" and omit nickname. Use "login" without
 nickname for a login event. Times are UTC Unix seconds. Omit starts_at
 for immediate availability or set a future opening for any audience.

@@ -7,6 +7,8 @@ import (
 	"database/sql"
 	"fmt"
 	"net/http"
+	"regexp"
+	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -18,23 +20,29 @@ func supplyAuthority(world int32, owner string) string {
 	return digest(fmt.Sprintf("world-supplies/%d/%s", world, owner))
 }
 
+var supplyRef = regexp.MustCompile("^[A-Za-z0-9_-]{1,64}$")
+
 type supplyRequest struct {
-	Message  string `json:"message"`
-	World    int32  `json:"server_id"`
-	Audience string `json:"audience"`
-	Name     string `json:"nickname"`
-	Fuel     int    `json:"fuel"`
-	Free     int    `json:"free_manda"`
-	Start    int64  `json:"starts_at"`
-	End      int64  `json:"ends_at"`
-	Confirm  string `json:"confirm"`
+	Items    map[string]int `json:"items,omitempty"`
+	Message  string         `json:"message"`
+	World    int32          `json:"server_id"`
+	Audience string         `json:"audience"`
+	Name     string         `json:"nickname"`
+	Fuel     int            `json:"fuel"`
+	Free     int            `json:"free_manda"`
+	Start    int64          `json:"starts_at"`
+	End      int64          `json:"ends_at"`
+	Confirm  string         `json:"confirm"`
 }
 
 func (v supplyRequest) valid(now int64) bool {
+	if v.Audience == "catalog" {
+		return v.World > 0 && v.Confirm == "" && v.Name == "" && v.Message == "" && v.Fuel == 0 && v.Free == 0 && len(v.Items) == 0 && v.Start == 0 && v.End == 0
+	}
 	if v.Start < 0 || v.Start > 2147483647 || v.End > 2147483647 || (v.Start != 0 && v.Start <= now) || (v.End != 0 && v.End <= max(v.Start, now)) {
 		return false
 	}
-	if !validSupplyMessage(v.Message) || v.World <= 0 || v.Fuel < 0 || v.Fuel > 100000 || v.Free < 0 || v.Free > 100000 || v.Fuel+v.Free == 0 {
+	if !validSupplyMessage(v.Message) || v.World <= 0 || v.Fuel < 0 || v.Fuel > 100000 || v.Free < 0 || v.Free > 100000 || (v.Fuel+v.Free == 0 && len(v.Items) == 0) || len(v.Items) > 20 {
 		return false
 	}
 	switch v.Audience {
@@ -78,11 +86,25 @@ func (h Handler) worldSupplies(w http.ResponseWriter, r *http.Request, actor, ke
 			return
 		}
 	}
-	exists, lifetime, err := s.Mail.SupplyPreview(ctx, v.World, actor, pid)
+	exists, lifetime, catalog, err := s.Mail.SupplyPreview(ctx, v.World, actor, pid)
 	if err != nil {
 		fail(503, "supply_unavailable")
 		return
 	}
+	if v.Audience == "catalog" {
+		send(w, 200, map[string]any{"data": map[string]any{"items": catalog}})
+		return
+	}
+	var pairs []string
+	for id, n := range v.Items {
+		if !supplyRef.MatchString(id) || catalog[id] == "" || n < 1 || n > 100000 {
+			fail(422, "invalid_supply_item")
+			return
+		}
+		pairs = append(pairs, fmt.Sprintf("%s:%d", id, n))
+	}
+	sort.Strings(pairs)
+	items := strings.Join(pairs, ",")
 	if pid != 0 && !exists {
 		fail(404, "save_unavailable")
 		return
@@ -93,7 +115,7 @@ func (h Handler) worldSupplies(w http.ResponseWriter, r *http.Request, actor, ke
 	}
 	// Bind confirmation to the resolved account, including across a name change.
 	authority := supplyAuthority(v.World, actor)
-	proof := digest(v.Message + "\x00" + fmt.Sprintf("%s/%s/%d/%d/%d/%d/%d/%d", authority, v.Audience, pid, v.Fuel, v.Free, v.Start, v.End, lifetime))
+	proof := digest(items + "\x00" + v.Message + "\x00" + fmt.Sprintf("%s/%s/%d/%d/%d/%d/%d/%d", authority, v.Audience, pid, v.Fuel, v.Free, v.Start, v.End, lifetime))
 	if v.Confirm == "" {
 		send(w, 200, map[string]any{"data": map[string]any{"confirm": proof, "claim_seconds": lifetime}})
 		return
@@ -106,7 +128,7 @@ func (h Handler) worldSupplies(w http.ResponseWriter, r *http.Request, actor, ke
 		fail(403, "owner_required")
 		return
 	}
-	job, err := s.submitSupply(ctx, v, pid, authority, key, lifetime)
+	job, err := s.submitSupply(ctx, v, pid, authority, key, lifetime, items)
 	if err != nil {
 		fail(503, "submission_unconfirmed")
 		return
@@ -114,10 +136,13 @@ func (h Handler) worldSupplies(w http.ResponseWriter, r *http.Request, actor, ke
 	send(w, 200, map[string]any{"data": map[string]string{"job_id": job.ID, "state": "submitted"}})
 }
 
-func (s *Service) submitSupply(ctx context.Context, v supplyRequest, pid uint32, authority, key string, lifetime int64) (queueReply, error) {
+func (s *Service) submitSupply(ctx context.Context, v supplyRequest, pid uint32, authority, key string, lifetime int64, items string) (queueReply, error) {
 	world := fmt.Sprint(v.World)
 	p := map[string]string{"message": v.Message, "type": "world.supply.v1", "server_id": world, "authority": authority, "audience": v.Audience,
 		"starts_at": fmt.Sprint(v.Start), "ends_at": fmt.Sprint(v.End), "claim_seconds": fmt.Sprint(lifetime), "fuel": fmt.Sprint(v.Fuel), "free_manda": fmt.Sprint(v.Free), "pvid": fmt.Sprint(pid)}
+	if items != "" {
+		p["items"] = items
+	}
 	return s.Privacy.producer.call(ctx, "supply-world-"+world+"/submit", digest(authority+"/"+key), map[string]any{"payload": p, "ttl_seconds": 300, "max_attempts": 10})
 }
 

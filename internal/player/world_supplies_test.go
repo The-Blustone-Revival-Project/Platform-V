@@ -17,8 +17,8 @@ import (
 type supplyTestWorld struct{ mailbox.Destination }
 
 func (supplyTestWorld) OwnerID() string { return "2001" }
-func (supplyTestWorld) CheckSupply(context.Context, int32, uint32) (bool, int64, error) {
-	return true, 604800, nil
+func (supplyTestWorld) CheckSupply(context.Context, int32, uint32) (bool, int64, map[string]string, error) {
+	return true, 604800, map[string]string{"GC2": "Recruitment Request", "AIRSHIP_TICKET": "Helium"}, nil
 }
 func TestOwnerSupplies(t *testing.T) {
 	s := fixture(t)
@@ -38,7 +38,7 @@ func TestOwnerSupplies(t *testing.T) {
 			Payload map[string]string
 			TTL     int `json:"ttl_seconds"`
 		}
-		if json.NewDecoder(r.Body).Decode(&b) != nil || r.URL.Path != "/supply-world-4/submit" || len(b.Payload) != 11 || b.Payload["message"] != "Thanks!" || b.Payload["pvid"] != fmt.Sprint(v.PVID) || b.Payload["authority"] != supplyAuthority(4, "2001") || b.TTL != 300 {
+		if json.NewDecoder(r.Body).Decode(&b) != nil || r.URL.Path != "/supply-world-4/submit" || len(b.Payload) != 12 || b.Payload["items"] != "AIRSHIP_TICKET:2,GC2:3" || b.Payload["message"] != "Thanks!" || b.Payload["pvid"] != fmt.Sprint(v.PVID) || b.Payload["authority"] != supplyAuthority(4, "2001") || b.TTL != 300 {
 			t.Error(b)
 		}
 		jobs++
@@ -57,10 +57,15 @@ func TestOwnerSupplies(t *testing.T) {
 		}
 		var out struct{ Data map[string]any }
 		json.Unmarshal(w.Body.Bytes(), &out)
+		if strings.Contains(body, `"audience":"catalog"`) && want == 200 && !strings.Contains(w.Body.String(), `"GC2":"Recruitment Request"`) {
+			t.Fatal("missing catalog")
+		}
 		proof, _ := out.Data["confirm"].(string)
 		return proof
 	}
-	body := `{"server_id":4,"audience":"player","nickname":"moonrider","message":"Thanks!","fuel":45,"free_manda":20}`
+	body := `{"server_id":4,"audience":"player","nickname":"moonrider","items":{"GC2":3,"AIRSHIP_TICKET":2},"message":"Thanks!","fuel":45,"free_manda":20}`
+	call("2001", `{"server_id":4,"audience":"catalog"}`, 200)
+	call("1001", `{"server_id":4,"audience":"catalog"}`, 403)
 	call("1001", body, 403)
 	call("3001", body, 403)
 	call("2001", `{"server_id":4,"audience":"logins","fuel":1}`, 422)
@@ -77,8 +82,12 @@ func TestOwnerSupplies(t *testing.T) {
 	call("2001", fmt.Sprintf(`{"server_id":4,"audience":"login","ends_at":%d,"fuel":1,"confirm":"%s"}`, now+3600, token), 409)
 	call("2001", fmt.Sprintf(`{"server_id":4,"audience":"login","ends_at":%d,"fuel":1}`, now), 422)
 	call("2001", `{"server_id":4,"audience":"all","ends_at":123,"fuel":1}`, 422)
+	call("2001", `{"server_id":4,"audience":"all","items":{"GC2":2}}`, 200)
+	call("2001", `{"server_id":4,"audience":"all","items":{"unknown":2}}`, 422)
+	call("2001", `{"server_id":4,"audience":"all","items":{"GC2":0}}`, 422)
 	proof := call("2001", body, 200)
 	confirmed := strings.TrimSuffix(body, "}") + `,"confirm":"` + proof + `"}`
+	call("2001", strings.Replace(confirmed, "GC2\":3", "GC2\":4", 1), 409)
 	call("2001", strings.Replace(confirmed, "45", "46", 1), 409)
 	call("2001", strings.Replace(confirmed, "Thanks!", "Other", 1), 409)
 	call("2001", strings.Replace(body, "Thanks!", "<markup>", 1), 422)

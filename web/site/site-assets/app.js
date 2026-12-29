@@ -141,9 +141,7 @@
       const stars = [1,2,3,4];
       if (c.recruit_rank_5) stars.push(5);
       const recruited = stars.map(n => c['recruit_rank_'+n] || 0);
-      const earlier = recruits - recruited.reduce((sum,n) => sum+n, 0);
       row('acquired', number(recruits), data, 'recruits');
-      if (earlier > 0) row('unclassified', number(earlier), data, null);
       breakdown(labels.rarity, stars.map(n => n+'★'), [[labels.acquired, recruited]]);
       row('ratio', c.random ? number(c.rare || 0) + '/' + number(c.random) + ' (' +
         new Intl.NumberFormat(locale, {style:'percent',maximumFractionDigits:1}).format((c.rare || 0)/c.random) + ')' : '—');
@@ -153,7 +151,6 @@
       const legacy = (c.gem_daily || 0) + (c.gem_manda || 0) + (c.gem_mileage || 0);
       const ranks = [1,2,3,4,5].map(n => c['gem_rank_' + n] || 0);
       row('acquired', number(legacy + ranks.reduce((a,b) => a+b, 0)), data, null);
-      if (legacy) row('unclassified', number(legacy), data, null);
       function breakdown(title, headers, rows) {
         const table = add('table', '');
         table.className = 'jewel-stats';
@@ -167,9 +164,6 @@
         });
       }
       breakdown(labels.rarity, ranks.map((_,i) => (i+1)+'★'), [[labels.acquired, ranks]]);
-      const types = labels.types.split('|').map((type,i) => [type,
-        [1,2,3].map(slot => c['gem_type_' + (i+1) + '_' + slot] || 0)]);
-      breakdown(labels.type, [1,2,3].map(slot => labels.slot.replace('{n}',slot)), types);
     }
     world.onchange = run.onchange = draw;
     draw();

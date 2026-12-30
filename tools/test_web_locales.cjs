@@ -27,12 +27,12 @@ const stats={like_count:128,records:[{name:'Test',server_id:1,chat:{Social:372,G
    const faces=path.resolve(__dirname,'../web/site/site-assets/hunters');
    if(!require('node:fs').existsSync(faces)) await page.route('**/site-assets/hunters/*',route=>
      route.fulfill({path:path.resolve(__dirname,'../web/site/profiles/default-v1.png')}));
-   let meLocale;
+   let meLocale, linked=false;
    await page.route('**/web-api/**',route=>{
     const name=new URL(route.request().url()).pathname;let data={};
     if(name.endsWith('/me')){meLocale=route.request().headers()['x-page-language'];data={deletion_grace_seconds:604800,pvid:123456789,display_name:'Aster',profile_url:'',discord_linked:false,statistics:stats,csrf_token:'test-csrf'};}
     if(name.endsWith('/support'))data={support_contact:'mailto:support@example.invalid'};
-    if(name.endsWith('/complete'))data={result_code:1,action_type:1,ret_data:{pvid:123456789,vs_token:'synthetic'}};
+    if(name.endsWith('/complete'))data=linked?{result_code:1,action_type:7,ret_data:{}}:{result_code:1,action_type:1,ret_data:{pvid:123456789,vs_token:'synthetic'}};
     return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});
    });
    for(const width of [390,1280]){
@@ -106,6 +106,20 @@ const stats={like_count:128,records:[{name:'Test',server_id:1,chat:{Social:372,G
       const elapsed=Math.floor((Date.now()-Date.parse('2023-07-07T00:00:00Z'))/86400000);assert(Math.abs(Number(await page.locator('#days').innerText())-elapsed)<=1);
      }
      if(width===390||name==='account')await page.screenshot({path:path.join(out,locale+'-'+name+'-'+width+'.png'),fullPage:true});
+    }
+   }
+   await page.setViewportSize({width:360,height:640});
+   for(const outcome of ['login','linked','cancelled']){
+    await page.goto('about:blank');
+    linked=outcome==='linked';
+    await page.goto(base+'/'+locale+'/complete.html#'+outcome);
+    await page.locator('#return-game:enabled').waitFor();
+    assert.equal(await page.locator('#linked-instructions').isVisible(),linked);
+    if(linked){
+     assert.match(await page.locator('#completion-heading').innerText(),/Discord/);
+     assert.equal(await page.locator('#linked-instructions strong').count(),2);
+     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth &&
+       document.querySelector('#linked-instructions').getBoundingClientRect().bottom<=document.querySelector('#return-game').getBoundingClientRect().top));
     }
    }
    assert.deepEqual(errors,[],locale);await context.close();console.log('PASS '+locale+': six static pages, no-JS headings/maintenance, phone/desktop layout, date formatting and local error messages.');

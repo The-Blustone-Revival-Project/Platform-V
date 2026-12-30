@@ -418,7 +418,16 @@
         $('completion-message').textContent=m(reason==='cancelled' ? 'completion_cancelled_message' : 'completion_error_message');
         status(''); completionPayload={result_code:1,action_type:0,ret_data:{}};
       } else {
-        await loadMe(); completionPayload=await api('/complete',{}); status(m(reason==='linked' ? 'link_complete' : 'login_complete'));
+        await loadMe(); completionPayload=await api('/complete',{});
+        if (completionPayload.result_code===1 && completionPayload.action_type===7) {
+          $('completion-heading').textContent=m('link_complete');
+          $('completion-message').textContent=m('link_safe');
+          $('completion-ready').hidden=true;
+          $('linked-instructions').hidden=false;
+          status('');
+        } else {
+          status(m('login_complete'));
+        }
       }
       $('return-game').disabled=false;
       wire('return-game',() => { if (closeBridge(completionPayload)) completionPayload=null; });

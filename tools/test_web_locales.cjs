@@ -27,10 +27,17 @@ const stats={like_count:128,records:[{name:'Test',server_id:1,chat:{Social:372,G
    const faces=path.resolve(__dirname,'../web/site/site-assets/hunters');
    if(!require('node:fs').existsSync(faces)) await page.route('**/site-assets/hunters/*',route=>
      route.fulfill({path:path.resolve(__dirname,'../web/site/profiles/default-v1.png')}));
-   let meLocale, linked=false;
+   let meLocale, linked=false, logoutCount=0, failLogout=false;
    await page.route('**/web-api/**',route=>{
     const name=new URL(route.request().url()).pathname;let data={};
-    if(name.endsWith('/me')){meLocale=route.request().headers()['x-page-language'];data={deletion_grace_seconds:604800,pvid:123456789,display_name:'Aster',profile_url:'',discord_linked:false,statistics:stats,csrf_token:'test-csrf'};}
+    if(name.endsWith('/me')){meLocale=route.request().headers()['x-page-language'];data={deletion_grace_seconds:604800,pvid:123456789,display_name:'Aster',profile_url:'',discord_linked:linked,statistics:stats,csrf_token:'test-csrf'};}
+    if(name.endsWith('/logout')){
+     assert.equal(route.request().method(),'POST');
+     assert.equal(route.request().headers()['x-csrf-token'],'test-csrf');
+     logoutCount++;
+     if(failLogout)return route.fulfill({status:503,json:{error:'service_unavailable'}});
+     data={signed_out:true};
+    }
     if(name.endsWith('/support'))data={support_contact:'mailto:support@example.invalid'};
     if(name.endsWith('/complete'))data=linked?{result_code:1,action_type:7,ret_data:{}}:{result_code:1,action_type:1,ret_data:{pvid:123456789,vs_token:'synthetic'}};
     return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});
@@ -42,6 +49,7 @@ const stats={like_count:128,records:[{name:'Test',server_id:1,chat:{Social:372,G
      assert.equal(await page.locator('html').getAttribute('lang'),locale);
      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'overflow '+locale+' '+name+' '+width);
      if(name==='account'){
+      assert(await page.locator('#game-switch').isHidden());
       await page.locator('#account-content').waitFor({state:'visible'});assert.equal(meLocale,locale);
       assert((await page.locator('#record-data').innerText()).includes('372'),'chat statistics');assert.equal(await page.locator('.record-line.honor strong').innerText(),'3');
       assert.equal(await page.locator('.record-line strong').nth(1).innerText(),'17');
@@ -109,6 +117,32 @@ const stats={like_count:128,records:[{name:'Test',server_id:1,chat:{Social:372,G
     }
    }
    await page.setViewportSize({width:360,height:640});
+   await page.addInitScript(()=>{
+    window.calls=[];
+    window.VSWebViewBridge={SetData:value=>window.calls.push(JSON.parse(value)),CloseView:()=>window.calls.push('closed')};
+   });
+   for(const hasDiscord of [false,true]){
+    linked=hasDiscord;
+    const count=logoutCount;
+    await page.goto(base+'/'+locale+'/account.html');
+    await page.click('#switch-account');
+    assert.equal(await page.isVisible('#switch-guest'),!hasDiscord);
+    assert.equal(await page.isVisible('#switch-linked'),hasDiscord);
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await page.click('#cancel-switch');
+    assert(await page.isHidden('#switch-panel'));
+    assert.equal(logoutCount,count);
+    await page.click('#switch-account');
+    failLogout=true;
+    await page.click('#confirm-switch');
+    await page.waitForSelector('#switch-error');
+    assert.deepEqual(await page.evaluate(()=>window.calls),[]);
+    failLogout=false;
+    await page.click('#confirm-switch');
+    await page.waitForFunction(()=>window.calls.length===2);
+    assert.deepEqual(await page.evaluate(()=>window.calls),[{result_code:1,action_type:7,ret_data:{}},'closed']);
+    assert.equal(logoutCount,count+2);
+   }
    for(const outcome of ['login','linked','cancelled']){
     await page.goto('about:blank');
     linked=outcome==='linked';

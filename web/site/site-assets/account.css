@@ -144,6 +144,10 @@ body[data-page="account"] input { background: #fff; }
 #export-code { display:block; width:100%; max-width:32rem; font-family:monospace; }
 
 body[data-page="account"] .identity { flex-wrap:wrap; }
+#game-switch { flex:1 0 100%; grid-column:1/-1; min-width:0; }
+#game-switch[hidden], #game-switch [hidden] { display:none; }
+#switch-panel { overflow-wrap:anywhere; }
+#switch-guest, #switch-error { color:var(--danger); }
 #flag-panel {
   flex:1 0 100%; grid-column:1/-1; min-width:0;
   border-top:1px solid #d5e1f0; padding-top:12px; overflow-wrap:anywhere;

@@ -208,14 +208,50 @@
       try { await fn(); } catch (e) { status(failure(e),true); } finally { this.disabled=false; }
     });
   }
+  function gameBridgeAvailable() {
+    const bridge=window.VSWebViewBridge;
+    return !!bridge && typeof bridge.SetData==='function' && typeof bridge.CloseView==='function';
+  }
   function closeBridge(payload) {
     const bridge=window.VSWebViewBridge;
-    if (!bridge || typeof bridge.SetData!=='function' || typeof bridge.CloseView!=='function') {
+    if (!gameBridgeAvailable()) {
       status(m('bridge_manual')); return false;
     }
     // Credentials are used only in this one-use, in-memory native completion.
     // Never put them in URLs, browser storage, page text, analytics or console.
     bridge.SetData(JSON.stringify(payload)); bridge.CloseView(); return true;
+  }
+  function setupAccountSwitch() {
+    if (!$('game-switch') || !gameBridgeAvailable()) return;
+    $('game-switch').hidden=false;
+    $('switch-guest').hidden=!!me.discord_linked;
+    $('switch-linked').hidden=!me.discord_linked;
+    function show(open) {
+      $('switch-panel').hidden=!open;
+      $('switch-account').setAttribute('aria-expanded',String(open));
+      $('switch-error').hidden=true;
+      if (!open) $('switch-account').focus();
+    }
+    wire('switch-account',()=>show($('switch-panel').hidden));
+    wire('cancel-switch',()=>show(false));
+    wire('confirm-switch',async ()=>{
+      $('switch-account').disabled=$('cancel-switch').disabled=true;
+      $('switch-error').hidden=true;
+      try {
+        if (!gameBridgeAvailable()) throw new Error(m('bridge_manual'));
+        const result=await api('/logout',{});
+        if (!result.signed_out) throw new Error(m('generic_error'));
+        $('account-content').hidden=true;
+        status(m('web_closed'));
+        closeBridge({result_code:1,action_type:7,ret_data:{}});
+      } catch (error) {
+        if ($('account-content').hidden) throw error;
+        $('switch-error').textContent=failure(error);
+        $('switch-error').hidden=false;
+      } finally {
+        $('switch-account').disabled=$('cancel-switch').disabled=false;
+      }
+    });
   }
   async function loadMe() { me=await api('/me'); return me; }
   function setupFlag() {
@@ -349,7 +385,7 @@
     }
     wire('discord-login',() => { location.assign('/oauth/discord/start?lang='+encodeURIComponent(locale)); });
     if (page==='account') {
-      await loadMe(); showAccount(); setupFlag();
+      await loadMe(); showAccount(); setupFlag(); setupAccountSwitch();
       const restrict=() => {
         ['flag-edit','flag-picker','quick-link','link-card','combined-export','prepare-export','show-delete','delete-panel']
           .forEach(id => { if ($(id)) $(id).hidden=true; });

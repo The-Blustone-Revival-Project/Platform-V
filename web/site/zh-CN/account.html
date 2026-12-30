@@ -4,6 +4,15 @@
 <nav class="languages" aria-label="显示语言"><a href="../en/account.html" lang="en">English</a><a href="../ko/account.html" lang="ko">한국어</a><a href="../ja/account.html" lang="ja">日本語</a><a href="account.html" lang="zh-CN" aria-current="page">简体中文</a><a href="../zh-TW/account.html" lang="zh-TW">繁體中文</a></nav><main id="main"><section class="page-heading"><p class="eyebrow">你的冒险小天地</p><h1>我的信息<span class="dot">.</span></h1><p class="lede">记录走过的路，迎接更多故事。</p></section><p id="status" class="status" role="status" aria-live="polite">正在读取账号信息…</p>
 <section id="deletion-receipt" class="card" hidden><h2>预约删除</h2><p id="deadline"></p><p id="discord-cancel">请在 Discord 中选择 /account → Cancel deletion。</p><div id="guest-code"><p>离开前请保存此私密代码。在账号支持页面输入即可取消删除。切勿向他人透露。</p><label>私密取消码<input readonly id="recovery-code" autocomplete="off"></label><a href="support.html" target="_blank" rel="noreferrer">取消删除游客账号</a></div><button class="primary" id="leave-account">返回游戏</button></section>
 <div id="account-content" hidden><section class="card identity"><div id="avatar-fallback" class="avatar">✧</div><img id="avatar" class="avatar" alt="你的头像" hidden><div><span id="account-kind" class="pill">游客冒险者</span><h2 id="display-name"></h2><p class="fine">玩家ID <span id="pvid" class="mono"></span></p></div><button type="button" id="quick-link" class="primary" hidden><svg width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l2-2"/></svg>绑定Discord</button>
+<div id="game-switch" hidden>
+<button id="switch-account" class="secondary" aria-expanded="false" aria-controls="switch-panel">切换账号</button>
+<div id="switch-panel" hidden>
+<p id="switch-guest"><strong>此游客账号尚未绑定 Discord。退出后，你可能无法找回当前进度。如需保留，请先绑定账号。</strong></p>
+<p id="switch-linked" hidden>要返回当前账号，你需要使用已绑定的 Discord 账号。</p>
+<p>游戏提示关闭时，请点击「确定」。重新打开 Blustone，选择「邮箱登录」并使用 Discord 登录。选择游客会创建新账号。</p>
+<div class="actions"><button id="cancel-switch" class="secondary">取消</button><button id="confirm-switch" class="danger">退出游戏账号</button></div>
+<p id="switch-error" role="alert" hidden></p>
+</div></div>
 <div id="flag-panel" hidden>
 <div class="flag-line"><strong>个人资料旗帜</strong><span id="flag-current"></span><span class="fine" id="flag-left"></span><button type="button" id="flag-edit" class="secondary" aria-expanded="false" aria-controls="flag-picker">选择旗帜</button></div>
 <div id="flag-picker" hidden>

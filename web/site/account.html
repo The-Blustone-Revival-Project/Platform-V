@@ -4,6 +4,15 @@
 <nav class="languages" aria-label="Language"><a href="en/account.html" lang="en" aria-current="page">English</a><a href="ko/account.html" lang="ko">한국어</a><a href="ja/account.html" lang="ja">日本語</a><a href="zh-CN/account.html" lang="zh-CN">简体中文</a><a href="zh-TW/account.html" lang="zh-TW">繁體中文</a></nav><main id="main"><section class="page-heading"><p class="eyebrow">YOUR CORNER OF BLUSTONE</p><h1>My Info<span class="dot">.</span></h1><p class="lede">A little history. A lot of adventures still to come.</p></section><p id="status" class="status" role="status" aria-live="polite">Opening your account…</p>
 <section id="deletion-receipt" class="card" hidden><h2>Schedule deletion</h2><p id="deadline"></p><p id="discord-cancel">Use /account → Cancel deletion in Discord.</p><div id="guest-code"><p>Save this private code before leaving. Enter it on the account support page to cancel deletion. Never send it to anyone.</p><label>Private cancellation code<input readonly id="recovery-code" autocomplete="off"></label><a href="support.html" target="_blank" rel="noreferrer">Cancel guest account deletion</a></div><button class="primary" id="leave-account">Return to game</button></section>
 <div id="account-content" hidden><section class="card identity"><div id="avatar-fallback" class="avatar">✧</div><img id="avatar" class="avatar" alt="Your profile picture" hidden><div><span id="account-kind" class="pill">Guest adventurer</span><h2 id="display-name"></h2><p class="fine">Player ID <span id="pvid" class="mono"></span></p></div><button type="button" id="quick-link" class="primary" hidden><svg width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l2-2"/></svg>Link Discord</button>
+<div id="game-switch" hidden>
+<button id="switch-account" class="secondary" aria-expanded="false" aria-controls="switch-panel">Switch Account</button>
+<div id="switch-panel" hidden>
+<p id="switch-guest"><strong>This guest account isn’t linked to Discord. If you sign out, you may lose access to this progress. Link it first if you want to keep it.</strong></p>
+<p id="switch-linked" hidden>You’ll need the Discord account linked to this save to return to it.</p>
+<p>Tap Okay when the game asks to close. Reopen Blustone and choose Email Sign In to use Discord. Choosing Guest starts a new account.</p>
+<div class="actions"><button id="cancel-switch" class="secondary">Stay signed in</button><button id="confirm-switch" class="danger">Sign out of game</button></div>
+<p id="switch-error" role="alert" hidden></p>
+</div></div>
 <div id="flag-panel" hidden>
 <div class="flag-line"><strong>Profile flag</strong><span id="flag-current"></span><span class="fine" id="flag-left"></span><button type="button" id="flag-edit" class="secondary" aria-expanded="false" aria-controls="flag-picker">Choose flag</button></div>
 <div id="flag-picker" hidden>

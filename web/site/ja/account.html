@@ -4,6 +4,15 @@
 <nav class="languages" aria-label="表示言語"><a href="../en/account.html" lang="en">English</a><a href="../ko/account.html" lang="ko">한국어</a><a href="account.html" lang="ja" aria-current="page">日本語</a><a href="../zh-CN/account.html" lang="zh-CN">简体中文</a><a href="../zh-TW/account.html" lang="zh-TW">繁體中文</a></nav><main id="main"><section class="page-heading"><p class="eyebrow">あなたの冒険の記録</p><h1>マイページ<span class="dot">.</span></h1><p class="lede">これまでの足跡と、これからの物語。</p></section><p id="status" class="status" role="status" aria-live="polite">アカウントを確認しています…</p>
 <section id="deletion-receipt" class="card" hidden><h2>削除を予約</h2><p id="deadline"></p><p id="discord-cancel">Discord で /account → Cancel deletion を選択してください。</p><div id="guest-code"><p>閉じる前にこの秘密のコードを保存してください。アカウントサポートで入力すると削除を取り消せます。誰にも教えないでください。</p><label>非公開の取消コード<input readonly id="recovery-code" autocomplete="off"></label><a href="support.html" target="_blank" rel="noreferrer">ゲストアカウントの削除を取り消す</a></div><button class="primary" id="leave-account">ゲームに戻る</button></section>
 <div id="account-content" hidden><section class="card identity"><div id="avatar-fallback" class="avatar">✧</div><img id="avatar" class="avatar" alt="プロフィール画像" hidden><div><span id="account-kind" class="pill">ゲストの冒険者</span><h2 id="display-name"></h2><p class="fine">プレイヤーID <span id="pvid" class="mono"></span></p></div><button type="button" id="quick-link" class="primary" hidden><svg width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l2-2"/></svg>Discordと連携する</button>
+<div id="game-switch" hidden>
+<button id="switch-account" class="secondary" aria-expanded="false" aria-controls="switch-panel">アカウント切り替え</button>
+<div id="switch-panel" hidden>
+<p id="switch-guest"><strong>このゲストアカウントはDiscordと連携されていません。ログアウトすると、今のデータに戻れなくなる可能性があります。残したい場合は先に連携してください。</strong></p>
+<p id="switch-linked" hidden>このデータに戻るには、連携済みのDiscordアカウントが必要です。</p>
+<p>終了の確認画面で「OK」をタップしてください。Blustoneを再起動し、「メールでログイン」からDiscordでログインしてください。ゲストを選ぶと新しいアカウントが作成されます。</p>
+<div class="actions"><button id="cancel-switch" class="secondary">キャンセル</button><button id="confirm-switch" class="danger">ゲームからログアウト</button></div>
+<p id="switch-error" role="alert" hidden></p>
+</div></div>
 <div id="flag-panel" hidden>
 <div class="flag-line"><strong>プロフィールの旗</strong><span id="flag-current"></span><span class="fine" id="flag-left"></span><button type="button" id="flag-edit" class="secondary" aria-expanded="false" aria-controls="flag-picker">旗を選ぶ</button></div>
 <div id="flag-picker" hidden>

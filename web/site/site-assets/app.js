@@ -455,7 +455,7 @@
         status(''); completionPayload={result_code:1,action_type:0,ret_data:{}};
       } else {
         await loadMe(); completionPayload=await api('/complete',{});
-        if (completionPayload.result_code===1 && completionPayload.action_type===7) {
+        if (reason==='linked' && completionPayload.result_code===1 && completionPayload.action_type===0) {
           $('completion-heading').textContent=m('link_complete');
           $('completion-message').textContent=m('link_safe');
           $('completion-ready').hidden=true;

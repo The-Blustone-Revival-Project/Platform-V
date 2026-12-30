@@ -28,10 +28,11 @@ func TestAccountGrowthCountsOnlyCommittedTransitions(t *testing.T) {
 		{"returning user", "10001", Attempt{}, false, 0, 0},
 		{"stale guest link", "10002", Attempt{LinkPVID: guest.Account.PVID, LinkEpoch: -1}, true, 0, 0},
 		{"guest upgrade", "10002", link, false, 0, 1},
-		{"replayed link", "10002", link, true, 0, 0},
-		{"fresh proof of same link", "10002", Attempt{LinkPVID: guest.Account.PVID, LinkEpoch: 1}, false, 0, 0},
-		{"return after upgrade", "10002", Attempt{}, false, 0, 0},
+		{"same binding before sign-in", "10002", link, false, 0, 0},
 		{"conflict", "10003", link, true, 0, 0},
+		{"return after upgrade", "10002", Attempt{}, false, 0, 0},
+		{"stale proof after sign-in", "10002", link, true, 0, 0},
+		{"fresh proof of same link", "10002", Attempt{LinkPVID: guest.Account.PVID, LinkEpoch: 1}, false, 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var logs bytes.Buffer

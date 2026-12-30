@@ -293,16 +293,15 @@ func (p Public) callback(w http.ResponseWriter, r *http.Request) {
 		_ = p.Service.RefreshPhoto(r.Context(), user.ID, user.Avatar, p.PhotoClient)
 	}
 	payload := map[string]any{"result_code": 1, "action_type": 1, "ret_data": map[string]any{"sns_type": 0, "pvid": identity.PVID, "vs_token": identity.Token, "email": "", "sns_id": user.ID, "sns_email": ""}}
-	// My Info guest linking rotates credentials. Ask the native client to log
-	// out using its existing My Info action instead of retaining stale vs_token.
+	// My Info only closes the WebView. The installation keeps its existing login.
 	if a.LinkPVID != 0 {
-		payload = map[string]any{"result_code": 1, "action_type": 7, "ret_data": map[string]any{}}
+		payload = map[string]any{"result_code": 1, "action_type": 0, "ret_data": map[string]any{}}
 	}
 	if a.LinkPVID != 0 && p.Service.loginOrigin() != p.Service.PublicURL {
 		p.finishLinkedHandoff(w, r, a, identity.PVID, payload)
 		return
 	}
-	if e = p.newBrowserSession(w, r, identity.PVID, payload, a.Locale); e != nil {
+	if e = p.newBrowserSession(w, r, identity.PVID, payload, a.Locale, a.ReturnBrowser); e != nil {
 		webFailure(w, r, "unavailable", a.Locale)
 		return
 	}
@@ -405,7 +404,9 @@ func (s *Service) Complete(ctx context.Context, a Attempt, user DiscordUser) (Id
 		if frozen && (!resume.Valid || s.now().Unix() < resume.Int64) {
 			return accounts.ErrFrozen
 		}
-		if v.StoredToken == "" {
+		// A link proves ownership without signing in. Keep the guest hash and
+		// live sessions until the first Discord sign-in or explicit revocation.
+		if a.LinkPVID == 0 && v.StoredToken == "" {
 			raw := make([]byte, 32)
 			if _, e := rand.Read(raw); e != nil {
 				return e
@@ -433,7 +434,9 @@ func (s *Service) Complete(ctx context.Context, a Attempt, user DiscordUser) (Id
 		st.Links[user.ID] = v
 		result = v
 		result.Initial = initial
-		result.Token = v.StoredToken
+		if a.LinkPVID == 0 {
+			result.Token = v.StoredToken
+		}
 		result.StoredToken = ""
 		return nil
 	})

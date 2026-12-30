@@ -85,7 +85,7 @@ Transport verifies a secure, host-only device cookie on reuse. PV stores the log
 
 All POSTs require an exact `Origin: PLAYER_PUBLIC_URL`. Session-authenticated POSTs also require `X-CSRF-Token` from `/me`; use JSON content type. Export redemption is instead authorized by its opaque capability. There is no CORS allowlist or third-party cookie dependency. Successful JSON data is returned directly, without the native envelope. Errors have `{ "error": "code" }` and appropriate HTTP status (400/401/403/404/405/409/410/503). No query parameters are accepted on browser API routes. Apply infrastructure request limits to public routes, especially OAuth and capability redemption.
 
-Initial Discord sign-in completes with native action 1. Guest linking preserves the PVID/history, rotates the guest credential once, then completes with **My Info action 7 (logout)**. The page explains that the player must return to title and sign in using Discord. This avoids leaving the client with an invalid old credential. Do not replace this with action 2: the recovered My Info handler can skip updating credentials when PVID is unchanged. Real APK acceptance of the new page/bridge flow is still required.
+Discord sign-in uses native action 1. Linking from My Info keeps the current credential and game session, then returns **action 0 (close only)** with empty ret_data. The first later Discord sign-in replaces the guest credential. A copied guest credential remains usable until then unless the player revokes it with Sign Out All Devices. Switch Account uses action 7 to sign out locally. Verify both flows on the stock client after deployment.
 
 Deletion requires two steps. Open the destructive panel, then type the PVID and submit. The API independently validates confirmation and account ownership. Last-PV-owner deletion is blocked. Access stops immediately. See [deletion grace and recovery](player-services.md#deletion-grace-period) for deadline, cancellation and downstream dispatch.
 
@@ -186,7 +186,7 @@ origin as well as the credential epoch. My Info POST `/web-api/link` returns an
 login origin. OAuth runs there with a one-use guest-identity handoff. Its callback
 returns through PLAYER_PUBLIC_URL `/web/return` with a 60-second one-use capability
 bound to the original My Info cookie. That endpoint establishes a fresh host-only
-account session and preserves native action_type 7 after guest linking. It never
+account session and preserves native action_type 0 after guest linking. It never
 puts credentials into the handoff URL or shares cookies across subdomains.
 
 The shared static config.json may set `accountOrigin` to PLAYER_PUBLIC_URL. On login

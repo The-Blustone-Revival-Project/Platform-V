@@ -39,7 +39,7 @@ const stats={like_count:128,records:[{name:'Test',server_id:1,chat:{Social:372,G
      data={signed_out:true};
     }
     if(name.endsWith('/support'))data={support_contact:'mailto:support@example.invalid'};
-    if(name.endsWith('/complete'))data=linked?{result_code:1,action_type:7,ret_data:{}}:{result_code:1,action_type:1,ret_data:{pvid:123456789,vs_token:'synthetic'}};
+    if(name.endsWith('/complete'))data=linked?{result_code:1,action_type:0,ret_data:{}}:{result_code:1,action_type:1,ret_data:{pvid:123456789,vs_token:'synthetic'}};
     return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});
    });
    for(const width of [390,1280]){
@@ -151,10 +151,13 @@ const stats={like_count:128,records:[{name:'Test',server_id:1,chat:{Social:372,G
     assert.equal(await page.locator('#linked-instructions').isVisible(),linked);
     if(linked){
      assert.match(await page.locator('#completion-heading').innerText(),/Discord/);
-     assert.equal(await page.locator('#linked-instructions strong').count(),2);
+     assert.equal(await page.locator('#linked-instructions strong').count(),1);
      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth &&
        document.querySelector('#linked-instructions').getBoundingClientRect().bottom<=document.querySelector('#return-game').getBoundingClientRect().top));
     }
+    await page.click('#return-game');
+    assert.equal(await page.evaluate(()=>window.calls[0].action_type),outcome==='login'?1:0);
+    if(linked)assert.deepEqual(await page.evaluate(()=>window.calls),[{result_code:1,action_type:0,ret_data:{}},'closed']);
    }
    assert.deepEqual(errors,[],locale);await context.close();console.log('PASS '+locale+': six static pages, no-JS headings/maintenance, phone/desktop layout, date formatting and local error messages.');
   }

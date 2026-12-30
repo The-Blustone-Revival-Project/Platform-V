@@ -138,7 +138,7 @@ func setBrowserCookie(w http.ResponseWriter, value string, clearAlias bool) {
 func setAccountCookie(w http.ResponseWriter, value string, seconds int) {
 	http.SetCookie(w, &http.Cookie{Name: browserCookie, Value: value, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode, MaxAge: seconds})
 }
-func (p Public) newBrowserSession(w http.ResponseWriter, r *http.Request, id uint32, payload any, locale string) error {
+func (p Public) newBrowserSession(w http.ResponseWriter, r *http.Request, id uint32, payload any, locale, replaceBrowser string) error {
 	raw, err := token()
 	if err != nil {
 		return err
@@ -148,6 +148,10 @@ func (p Public) newBrowserSession(w http.ResponseWriter, r *http.Request, id uin
 		return err
 	}
 	err = p.browserChange(r.Context(), func(_ *State, tx *sql.Tx, b *browserState) error {
+		// Retire the initiating My Info cookie without revoking the game session.
+		if replaceBrowser != "" {
+			delete(b.Sessions, replaceBrowser)
+		}
 		return p.putBrowser(r.Context(), tx, b, id, payload, raw, csrf, locale, p.browserOrigin(r))
 	})
 	if err == nil {

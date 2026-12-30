@@ -95,7 +95,12 @@ func TestNativeAndNataraShareGuestPreferencesAfterLinking(t *testing.T) {
 	body := `{"server_id":4,"options":[{"id":"hot_deal","is_active":0},{"id":"friend_request","is_active":1}]}`
 	callBot("PATCH", body, "2001", "game-preferences-change", 200)
 	callBot("PATCH", body, "2001", "game-preferences-change", 200)
-	callNative("/push/GetOption", 3) // Linking revoked the old guest credential.
+	callNative("/push/GetOption", 1) // Linking preserves the active game OTP.
+	v, err = s.Complete(ctx, Attempt{}, DiscordUser{ID: "2001"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	callNative("/push/GetOption", 3) // First Discord sign-in replaces the guest credential.
 	fresh, err := s.Accounts.Authenticate(ctx, "_SR", v.PVID, v.Token)
 	if err != nil {
 		t.Fatal(err)

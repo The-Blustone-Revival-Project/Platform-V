@@ -108,6 +108,34 @@ func TestFreezePreservesVSRevokesOTPAndResumes(t *testing.T) {
 		t.Fatal("fresh OTP rejected after resume", e)
 	}
 }
+func TestSignOutAllAfterGuestLink(t *testing.T) {
+	s := fixture(t)
+	ctx := accounts.WithServerSelection(context.Background(), 9)
+	guest, err := s.Accounts.Register(ctx, "_SR")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := guest.Account.PVID
+	if _, err = s.Complete(ctx, Attempt{LinkPVID: id}, DiscordUser{ID: "2001"}); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.change(ctx, func(st *State, tx *sql.Tx) error {
+		return s.Revoke(ctx, tx, st, "2001")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(s.Accounts.ValidateLogin(ctx, "_SR", id, guest.VSToken), accounts.ErrCredentials) {
+		t.Fatal("guest access survived sign-out-all")
+	}
+	if _, err = s.WebToken(ctx, id, guest.OTP); err == nil {
+		t.Fatal("guest OTP survived sign-out-all")
+	}
+	v, err := s.Complete(ctx, Attempt{}, DiscordUser{ID: "2001"})
+	if err != nil || v.PVID != id || s.Accounts.ValidateLogin(ctx, "_SR", id, v.Token) != nil {
+		t.Fatal("Discord recovery failed after sign-out-all", err)
+	}
+}
+
 func TestGuestLinkRequiresLiveOTPAndKeepsPVIDHistory(t *testing.T) {
 	s := fixture(t)
 	ctx := accounts.WithServerSelection(context.Background(), 9)
@@ -128,8 +156,15 @@ func TestGuestLinkRequiresLiveOTPAndKeepsPVIDHistory(t *testing.T) {
 	if e != nil || v.PVID != guest.Account.PVID {
 		t.Fatal(v, e)
 	}
+	if v.Token != "" || s.Accounts.ValidateLogin(ctx, "_SR", v.PVID, guest.VSToken) != nil {
+		t.Fatal("link must preserve guest access and return no credential")
+	}
+	v, e = s.Complete(ctx, Attempt{}, DiscordUser{ID: "2001"})
+	if e != nil || v.PVID != guest.Account.PVID || v.Token == "" {
+		t.Fatal("first Discord sign-in must issue a credential for the original account", e)
+	}
 	if _, e = s.Accounts.Authenticate(ctx, "_SR", v.PVID, guest.VSToken); !errors.Is(e, accounts.ErrCredentials) {
-		t.Fatal("old guest credential survived linking", e)
+		t.Fatal("old guest credential survived Discord sign-in", e)
 	}
 	if _, e = s.Accounts.Authenticate(ctx, "_SR", v.PVID, v.Token); e != nil {
 		t.Fatal(e)

@@ -199,7 +199,7 @@ func TestBrowserExpiryRevokeAndNativeLinkCompletion(t *testing.T) {
 		t.Fatal(finished.Code, finished.Body.String())
 	}
 	if browserRequest(h, "GET", "/web-api/me", nil, cookie, "", s.PublicURL).Code != 401 {
-		t.Fatal("old guest session survived credential rotation")
+		t.Fatal("initiating My Info cookie survived handoff")
 	}
 	var current *http.Cookie
 	for _, c := range finished.Result().Cookies() {
@@ -213,7 +213,7 @@ func TestBrowserExpiryRevokeAndNativeLinkCompletion(t *testing.T) {
 	}
 	_ = json.Unmarshal(me.Body.Bytes(), &data)
 	result := browserRequest(h, "POST", "/web-api/complete", map[string]any{}, current, data.CSRF, s.PublicURL)
-	if result.Code != 200 || !strings.Contains(result.Body.String(), `"action_type":7`) || strings.Contains(result.Body.String(), "vs_token") {
+	if result.Code != 200 || !strings.Contains(result.Body.String(), `"action_type":0`) || strings.Contains(result.Body.String(), "vs_token") {
 		t.Fatal(result.Code, result.Body.String())
 	}
 	if browserRequest(h, "POST", "/web-api/complete", map[string]any{}, current, data.CSRF, s.PublicURL).Code != 410 {
@@ -393,7 +393,7 @@ func TestLinkedBrowserCountryOrigin(t *testing.T) {
 	s.LoginURL = "https://login.example"
 	for _, origin := range []string{s.LoginURL, s.PublicURL} {
 		w := httptest.NewRecorder()
-		if err := h.newBrowserSession(w, httptest.NewRequest("GET", origin+"/", nil), id, nil, "en"); err != nil {
+		if err := h.newBrowserSession(w, httptest.NewRequest("GET", origin+"/", nil), id, nil, "en", ""); err != nil {
 			t.Fatal(err)
 		}
 		cookie := w.Result().Cookies()[0]

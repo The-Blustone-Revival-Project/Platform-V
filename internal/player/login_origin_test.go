@@ -70,7 +70,7 @@ func TestSplitOriginGuestLinkReturnsOnlyToOriginalBrowser(t *testing.T) {
 		t.Fatal("guest identity lost", me.Code, me.Body.String())
 	}
 	completed := browserRequest(h, "POST", "/web-api/complete", map[string]any{}, cookies[0], summary.CSRF, h.Service.PublicURL)
-	if completed.Code != 200 || !strings.Contains(completed.Body.String(), `"action_type":7`) || strings.Contains(completed.Body.String(), "vs_token") {
+	if completed.Code != 200 || !strings.Contains(completed.Body.String(), `"action_type":0`) || strings.Contains(completed.Body.String(), "vs_token") {
 		t.Fatal("native link completion lost", completed.Code, completed.Body.String())
 	}
 	// Even a copied cookie cannot be used on the other public origin.

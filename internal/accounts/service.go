@@ -20,7 +20,9 @@ var (
 	ErrConflict    = errors.New("identity reservation conflict")
 	ErrNotFound    = errors.New("account unavailable")
 	ErrCredentials = errors.New("invalid account credentials")
-	ErrFrozen      = errors.New("account frozen")
+	// ErrInvalidVSToken distinguishes rejected saved logins from session admission failures.
+	ErrInvalidVSToken = fmt.Errorf("saved login: %w", ErrCredentials)
+	ErrFrozen         = errors.New("account frozen")
 )
 
 // OTPLifetime is an absolute lifetime, not extended by validation or activity.
@@ -220,14 +222,14 @@ func (s Service) ValidateLogin(ctx context.Context, app string, id uint32, token
 func (s Service) verifiedLogin(ctx context.Context, app string, id uint32, token string) (Record, error) {
 	record, err := s.lookup(ctx, app, id)
 	if errors.Is(err, ErrNotFound) {
-		return Record{}, ErrCredentials
+		return Record{}, ErrInvalidVSToken
 	}
 	if err != nil {
 		return Record{}, err
 	}
 	hash := sha256.Sum256([]byte(token))
 	if record.Account.AppCode != app || subtle.ConstantTimeCompare(hash[:], record.VSHash[:]) != 1 {
-		return Record{}, ErrCredentials
+		return Record{}, ErrInvalidVSToken
 	}
 	if record.Frozen && (record.ResumeAt == nil || s.now().Before(*record.ResumeAt)) {
 		return Record{}, ErrFrozen

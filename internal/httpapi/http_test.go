@@ -97,7 +97,7 @@ func TestRegistrationLoginFormsAndCredentialRedaction(t *testing.T) {
 	}
 	form.Set("vs_token", "bad")
 	failed := post("/v2/account/Login", form)
-	if failed["result_code"] != float64(3) {
+	if failed["result_code"] != float64(2028) {
 		t.Fatal("wrong credential accepted")
 	}
 	form.Set("vs_token", vs)
@@ -144,7 +144,7 @@ func (r *failureRepo) RotateOTP(ctx context.Context, v accounts.Record) error {
 	return r.Repository.RotateOTP(ctx, v)
 }
 func TestAccountFailureContracts(t *testing.T) {
-	for _, name := range []string{"unavailable_register", "unavailable_login", "registry_failure", "registration_storage", "login_storage", "frozen", "wrong_credential", "malformed_identity", "duplicate_credential", "profile_failure", "sns_failure"} {
+	for _, name := range []string{"unavailable_register", "unavailable_login", "registry_failure", "registration_storage", "login_storage", "frozen", "wrong_credential", "cold_wrong_credential", "malformed_identity", "duplicate_credential", "profile_failure", "sns_failure"} {
 		t.Run(name, func(t *testing.T) {
 			store, e := storage.Open(filepath.Join(t.TempDir(), "accounts.db"), bytes.Repeat([]byte{4}, 32))
 			if e != nil {
@@ -185,7 +185,15 @@ func TestAccountFailureContracts(t *testing.T) {
 				repo.lookupErr = errors.New("offline")
 			case "frozen":
 				repo.frozen = true
-			case "wrong_credential":
+			case "wrong_credential", "cold_wrong_credential":
+				want = 2028
+				if name == "cold_wrong_credential" {
+					form.Set("srv_id", "0")
+					h.ColdWorld = func(context.Context, uint32, string) (int32, error) {
+						t.Fatal("invalid saved credential reached world selection")
+						return 0, nil
+					}
+				}
 				form.Set("vs_token", "wrong")
 			case "malformed_identity":
 				want = 2

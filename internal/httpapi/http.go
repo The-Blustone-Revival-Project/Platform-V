@@ -127,6 +127,10 @@ func reply(w http.ResponseWriter, code int, data any) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"result_code": code, "ret_data": data})
 }
 
+// The stock client can leave auto-login for the sign-in screen on 2028.
+// Code 3 instead displays local error 2005 and exits with the saved login intact.
+const invalidSavedLogin = 2028
+
 // invalidClientOTP cannot be issued by secret(), whose output is standard Base64.
 // A nonempty value replaces stale client state if a callback parses denial data.
 const invalidClientOTP = "PV-FROZEN-NO-OTP"
@@ -285,7 +289,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// rechecks credentials after admission and remains the only OTP issuer here.
 		if _, e := h.Service.VerifyCredential(r.Context(), app, uint32(pvid), r.PostForm.Get("vs_token")); e != nil {
 			if errors.Is(e, accounts.ErrNotFound) || errors.Is(e, accounts.ErrCredentials) {
-				fail(3)
+				fail(invalidSavedLogin)
 			} else {
 				fail(14)
 			}
@@ -337,7 +341,9 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var free uint32
 	if route == "/v2/account/Login" && h.Mail != nil && h.Mail.HasSummary(server.ID) {
 		if e := h.Service.ValidateLogin(ctx, app, uint32(pvid), r.PostForm.Get("vs_token")); e != nil {
-			if errors.Is(e, accounts.ErrCredentials) || errors.Is(e, accounts.ErrFrozen) {
+			if errors.Is(e, accounts.ErrInvalidVSToken) {
+				fail(invalidSavedLogin)
+			} else if errors.Is(e, accounts.ErrCredentials) || errors.Is(e, accounts.ErrFrozen) {
 				fail(3)
 			} else {
 				fail(14)
@@ -372,6 +378,10 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	} else {
 		token := r.PostForm.Get("vs_token")
 		result, err = h.Service.Authenticate(ctx, app, uint32(pvid), token)
+	}
+	if errors.Is(err, accounts.ErrInvalidVSToken) {
+		fail(invalidSavedLogin)
+		return
 	}
 	if errors.Is(err, accounts.ErrFrozen) {
 		fail(3)

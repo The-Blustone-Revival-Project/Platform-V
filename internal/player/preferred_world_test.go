@@ -113,7 +113,7 @@ func TestPreferredWorldLogin(t *testing.T) {
 			t.Fatal(e, result)
 		}
 	}
-	login("0", "bad-token", 3, 0)
+	login("0", "bad-token", 2028, 0)
 	login("duplicate", a.Token, 2, 0)
 	login("123", a.Token, 3, 0)
 	login("7", a.Token, 1, 7)

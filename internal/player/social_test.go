@@ -8,9 +8,67 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"testing"
 )
+
+func TestFriendListLastSeen(t *testing.T) {
+	s := fixture(t)
+	ctx := accounts.WithServerSelection(t.Context(), 4)
+	viewer, err := s.Accounts.Register(ctx, "_SR")
+	if err != nil {
+		t.Fatal(err)
+	}
+	me := viewer.Account.PVID
+	now := s.now().Unix()
+	var friends [3]uint32
+	for i := range friends {
+		friend, err := s.Accounts.Register(ctx, "_SR")
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := friend.Account.PVID
+		friends[i] = id
+		req, err := s.relate(ctx, me, viewer.OTP, "FriendRequest", url.Values{"target_pvid": {fmt.Sprint(id)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		accept := url.Values{"target_friend_id": {fmt.Sprint(req.(socialRow)["friend_id"])}}
+		if _, err := s.relate(ctx, id, friend.OTP, "FriendReqAccept", accept); err != nil {
+			t.Fatal(err)
+		}
+	}
+	visit := now - 8*86400
+	if err := s.Store.Transaction(ctx, func(tx *sql.Tx) error {
+		_, err := tx.Exec("UPDATE account_visits SET last_at=? WHERE server_id=4 AND pvid IN (?,?,?)", visit, friends[0], friends[1], friends[2])
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	chat := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"%d":%d,"%d":%d}`, friends[0], now, friends[1], now-3600)
+	}))
+	defer chat.Close()
+	s.Chat = &GameChat{backend: chat.URL, client: chat.Client()}
+	result, err := s.relate(ctx, me, viewer.OTP, "GetList", url.Values{"type": {"1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[uint32]int64{friends[0]: now, friends[1]: now - 3600, friends[2]: visit}
+	for _, row := range result.(socialRow)["list"].([]socialRow) {
+		id := row["pvid"].(uint32)
+		seen, ok := want[id]
+		if !ok || row["utc"] != seen || row["tick"] != seen*1000 {
+			t.Errorf("friend %d: utc=%v tick=%v, want last seen %d seconds", id, row["utc"], row["tick"], seen)
+		}
+		delete(want, id)
+	}
+	if len(want) != 0 {
+		t.Fatal("missing friends", want)
+	}
+}
 
 func TestGlobalFriendsWorldContextAndPermanentLike(t *testing.T) {
 	s := fixture(t)

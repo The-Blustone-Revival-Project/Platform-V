@@ -194,7 +194,9 @@ func (m socialTx) profile(id uint32) (socialRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	return socialRow{"pvid": id, "target_pvid": id, "friend_id": fid, "type": kind, "reg_utc": created, "utc": m.presence.lastSeen(id, visit), "tick": m.now * 1000, "received_dtm": received,
+	// The Friends tab uses tick (Unix milliseconds) to calculate time since last activity.
+	lastSeen := m.presence.lastSeen(id, visit)
+	return socialRow{"pvid": id, "target_pvid": id, "friend_id": fid, "type": kind, "reg_utc": created, "utc": lastSeen, "tick": lastSeen * 1000, "received_dtm": received,
 		"nick_name": name, "nickname": name, "country_code": country, "profile_url": m.photo(id), "profile_status": "", "like_cnt": likes, "is_like": liked}, nil
 }
 func (m socialTx) run(op string, f url.Values, cleared bool) (any, error) {

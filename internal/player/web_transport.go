@@ -13,6 +13,8 @@ import (
 )
 
 type WebPolicy struct {
+	EventURL, EventKey          string
+	EventWorld                  int32
 	Enabled                     bool
 	Lifetime, Elevated, Browser time.Duration
 }
@@ -48,7 +50,7 @@ func (s *Service) ConfigureWeb(get func(string) string) error {
 	if s.DeletionGrace%time.Minute != 0 || s.Web.Elevated > s.Web.Lifetime || s.Web.Elevated > time.Hour || s.Web.Browser > time.Hour || s.Web.Browser > s.Web.Lifetime {
 		return bad
 	}
-	return nil
+	return s.configureEvent(get)
 }
 
 // Called exclusively by the authenticated platform adapter listener. A header

@@ -228,7 +228,7 @@ func main() {
 					r = r.WithContext(ctx)
 				}
 				players.TokenHandler(w, r)
-			} else if players.Web.Enabled && (r.URL.Path == "/web/account" || strings.HasPrefix(r.URL.Path, "/web-api/")) {
+			} else if players.Web.Enabled && (r.URL.Path == "/web/account" || r.URL.Path == "/web/fight-club" || strings.HasPrefix(r.URL.Path, "/web-api/")) {
 				if !httpapi.TransportIdentity(r, config.TransportIdentities) {
 					w.WriteHeader(403)
 					return

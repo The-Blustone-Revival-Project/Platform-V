@@ -102,7 +102,7 @@ func (p Public) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if p.Log != nil {
 			route := "unmatched"
 			switch r.URL.Path {
-			case "/web/login", "/web/account", "/web/return", "/oauth/discord/start", "/oauth/discord/callback", "/web-api/me", "/web-api/country", "/web-api/complete", "/web-api/link", "/web-api/delete", "/web-api/cancel-deletion", "/web-api/export", "/web-api/export/redeem", "/web-api/logout", "/web-api/support", "/web-api/contact", "/contact", "/exports/signing-key", "/support":
+			case "/web/fight-club", "/web-api/fight-club", "/web-api/fight-club/claim", "/web/login", "/web/account", "/web/return", "/oauth/discord/start", "/oauth/discord/callback", "/web-api/me", "/web-api/country", "/web-api/complete", "/web-api/link", "/web-api/delete", "/web-api/cancel-deletion", "/web-api/export", "/web-api/export/redeem", "/web-api/logout", "/web-api/support", "/web-api/contact", "/contact", "/exports/signing-key", "/support":
 				route = r.URL.Path
 			}
 			if strings.HasPrefix(r.URL.Path, "/profiles/") {
@@ -116,6 +116,10 @@ func (p Public) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	if strings.HasPrefix(r.URL.Path, "/web/") || strings.HasPrefix(r.URL.Path, "/web-api/") || strings.HasPrefix(r.URL.Path, "/oauth/") {
 		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	}
+	if r.URL.Path == "/web/fight-club" || r.URL.Path == "/web-api/fight-club" || r.URL.Path == "/web-api/fight-club/claim" {
+		p.Service.event(w, r)
+		return
 	}
 	if strings.HasPrefix(r.URL.Path, "/web-api/") {
 		p.browserAPI(w, r)

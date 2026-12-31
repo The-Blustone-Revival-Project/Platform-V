@@ -78,7 +78,7 @@ func resetHealth(h Health) Health {
 }
 
 func (s *Service) Create(ctx context.Context, c Command, f Fields) (Reply, error) {
-	return s.Repo.Change(ctx, c, func(st *State) (any, error) {
+	return s.changeForOwner(ctx, c, c.Actor, 0, func(st *State) (any, error) {
 		if len(f.ChatURLs) > 0 {
 			if err := pv(st, c.Actor); err != nil {
 				return nil, err
@@ -168,7 +168,7 @@ func (s *Service) disable(ctx context.Context, c Command, id int32) (Reply, erro
 	})
 }
 func (s *Service) Transfer(ctx context.Context, c Command, id int32, owner string) (Reply, error) {
-	return s.Repo.Change(ctx, c, func(st *State) (any, error) {
+	return s.changeForOwner(ctx, c, owner, 0, func(st *State) (any, error) {
 		if e := pv(st, c.Actor); e != nil {
 			return nil, e
 		}
@@ -439,21 +439,6 @@ func (s *Service) Catalog(ctx context.Context, lang string) (Catalog, uint64, er
 	if e != nil {
 		return Catalog{}, 0, e
 	}
-	if s.OwnerAvailable != nil {
-		for id, v := range st.Servers {
-			if v.Disabled || v.Owner == "" {
-				continue
-			}
-			allowed, err := s.OwnerAvailable(ctx, v.Owner)
-			if err != nil {
-				return Catalog{}, 0, err
-			}
-			if !allowed {
-				v.Disabled = true
-				st.Servers[id] = v
-			}
-		}
-	}
 	c, e := project(st, lang, s.now())
 	return c, st.Revision, e
 }
@@ -463,15 +448,6 @@ func (s *Service) Resolve(ctx context.Context, id int32) (Server, bool, error) {
 		return Server{}, false, e
 	}
 	v, ok := st.Servers[id]
-	if ok && !v.Disabled && s.OwnerAvailable != nil {
-		allowed, err := s.OwnerAvailable(ctx, v.Owner)
-		if err != nil {
-			return Server{}, false, err
-		}
-		if !allowed {
-			return v, false, nil
-		}
-	}
 	return v, ok && !v.Disabled && agreementClientState(st, v, s.now()) != 5, nil
 }
 
@@ -514,7 +490,7 @@ func (s *Service) SetDisabled(ctx context.Context, c Command, id int32, disabled
 	if disabled {
 		return s.disable(ctx, c, id)
 	}
-	return s.Repo.Change(ctx, c, func(st *State) (any, error) {
+	return s.changeForOwner(ctx, c, "", id, func(st *State) (any, error) {
 		v, e := owned(st, c.Actor, id)
 		if e != nil {
 			return nil, e

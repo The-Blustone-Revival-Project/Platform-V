@@ -599,6 +599,16 @@ func (s *Service) dataRequestIdentity(ctx context.Context, tx *sql.Tx, st *State
 			}
 		}
 	}
+	// Keep account -> registry lock order. A registry failure aborts the
+	// request. If the separate account commit fails, worlds stay disabled.
+	if kind == "deletion" && actor != "" {
+		if s.Registry == nil {
+			return r, errors.New("registry_required")
+		}
+		if e = s.Registry.DisableOwner(ctx, actor); e != nil {
+			return r, e
+		}
+	}
 	if !snapshotOnly {
 		stored := r
 		if len(stored.SignedExport) != 0 {
@@ -711,18 +721,61 @@ func (s *Service) SNSList(ctx context.Context, id uint32) (map[string]string, er
 	return result, e
 }
 
-// A pending cross-store deletion is durable and hides the owner's worlds until
-// erasure succeeds; a registry outage must not leave them publicly advertised.
+// Read only deletion metadata for administration and startup. Export
+// payloads, credentials and profile records need no decoding or rewrite.
+func (s *Service) pendingOwners(ctx context.Context, tx *sql.Tx) (map[string]bool, error) {
+	raw, err := s.Store.ReadDocument(ctx, tx, "players-v1")
+	if err != nil || len(raw) == 0 {
+		return nil, err
+	}
+	var doc struct {
+		Requests map[string]struct {
+			Owner  string
+			Kind   string
+			Status string `json:"pv_status"`
+		}
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil, err
+	}
+	owners := map[string]bool{}
+	for _, r := range doc.Requests {
+		if r.Owner != "" && r.Kind == "deletion" && (r.Status == "pending" || r.Status == "scheduled") {
+			owners[r.Owner] = true
+		}
+	}
+	return owners, nil
+}
+
 func (s *Service) OwnerAvailable(ctx context.Context, owner string) (bool, error) {
-	available := true
-	e := s.change(ctx, func(st *State, _ *sql.Tx) error {
-		for _, r := range st.Requests {
-			if r.Kind == "deletion" && (r.PVStatus == "scheduled" || r.PVStatus == "pending") && r.Owner == owner {
-				available = false
-				break
+	var available bool
+	err := s.Store.Transaction(ctx, func(tx *sql.Tx) error {
+		pending, err := s.pendingOwners(ctx, tx)
+		available = !pending[owner]
+		return err
+	})
+	return available && err == nil, err
+}
+
+// Migrate pre-upgrade requests before serving the first discovery request.
+func (s *Service) DisablePendingWorlds(ctx context.Context) error {
+	return s.Store.Transaction(ctx, func(tx *sql.Tx) error {
+		pending, err := s.pendingOwners(ctx, tx)
+		if err != nil || len(pending) == 0 {
+			return err
+		}
+		servers, err := s.Servers(ctx)
+		if err != nil {
+			return err
+		}
+		for _, v := range servers.Servers {
+			if pending[v.Owner] && !v.Disabled {
+				if err := s.Registry.DisableOwner(ctx, v.Owner); err != nil {
+					return err
+				}
+				delete(pending, v.Owner)
 			}
 		}
 		return nil
 	})
-	return available, e
 }

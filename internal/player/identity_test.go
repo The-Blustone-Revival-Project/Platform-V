@@ -158,3 +158,77 @@ func TestLastPlatformOwnerNeedsTransferBeforeDeletion(t *testing.T) {
 		t.Fatal("last owner can erase itself")
 	}
 }
+
+func TestOwnerDeletionDisablesUntilManualEnable(t *testing.T) {
+	s := fixture(t)
+	s.DeletionGrace = 7 * 24 * time.Hour
+	s.Registry.OwnerAvailable = s.OwnerAvailable
+	ctx := context.Background()
+	v := link(t, s, "2001")
+	if err := s.Registry.Repo.System(ctx, func(st *registry.State) error {
+		st.Roles["2001"] = registry.ServerOwner
+		for id, owner := range map[int32]string{1: "2001", 2: "2001", 3: "1001"} {
+			st.Servers[id] = registry.Server{ID: id, Owner: owner, Fields: registry.Fields{Languages: []string{"en"}}}
+		}
+		st.NextID = 4
+		id := int32(1)
+		st.Settings.Fallback = &id
+		st.Settings.Preferred["en"] = 2
+		st.Settings.ServerOrder["en"] = []int32{1, 2, 3}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	servers, _ := s.Servers(ctx)
+	if err := s.change(ctx, func(st *State, tx *sql.Tx) error {
+		_, err := s.DataRequest(ctx, tx, st, "2001", "deletion", v.PVID, servers)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	check := func() registry.State {
+		t.Helper()
+		st, err := s.Servers(ctx)
+		if err != nil || !st.Servers[1].Disabled || !st.Servers[2].Disabled || st.Servers[1].Owner != "2001" || st.Servers[3].Disabled || st.Settings.Fallback != nil || len(st.Settings.Preferred) != 0 || len(st.Settings.ServerOrder["en"]) != 1 || st.Settings.ServerOrder["en"][0] != 3 {
+			t.Fatal("incorrect world disable or routing", err)
+		}
+		return st
+	}
+	st := check()
+	c := registry.Command{Actor: "1001", Action: "server.enable", Key: "enable", Target: "1", Now: s.now(), Expected: st.Revision}
+	if _, err := s.Registry.SetDisabled(ctx, c, 1, false); err == nil {
+		t.Fatal("admin enabled during deletion")
+	}
+	c.Action = "server.transfer"
+	c.Target = "3"
+	if _, err := s.Registry.Transfer(ctx, c, 3, "2001"); err == nil {
+		t.Fatal("transfer to pending owner")
+	}
+	// Simulate a pre-upgrade registry with a scheduled request.
+	if err := s.Registry.Repo.System(ctx, func(st *registry.State) error {
+		v := st.Servers[1]
+		v.Disabled = false
+		st.Servers[1] = v
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DisablePendingWorlds(ctx); err != nil {
+		t.Fatal(err)
+	}
+	st = check()
+	if err := s.change(ctx, func(st *State, tx *sql.Tx) error { return s.cancelDeletion(ctx, tx, st, "2001", "") }); err != nil {
+		t.Fatal(err)
+	}
+	check()
+	c.Action = "server.enable"
+	c.Target = "1"
+	c.Expected = st.Revision
+	if _, err := s.Registry.SetDisabled(ctx, c, 1, false); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := s.Servers(ctx)
+	if after.Servers[1].Disabled || !after.Servers[2].Disabled {
+		t.Fatal("manual enable scope")
+	}
+}

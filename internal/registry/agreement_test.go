@@ -105,3 +105,54 @@ func TestAgreementReadScopesAndValidation(t *testing.T) {
 		f.expect("1001", "PUT", "settings", settings, 422)
 	}
 }
+
+func TestWorldReadsUseRegistryOnly(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	f.role("2002")
+	id := f.create("2002", fields(1, "en"))
+	f.acceptAgreement("2002", id, f.configureAgreement())
+	f.service.OwnerAvailable = func(context.Context, string) (bool, error) {
+		t.Fatal("unexpected player lookup")
+		return false, nil
+	}
+	if _, _, err := f.service.Catalog(ctx, "en"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.service.Resolve(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.AuthorizeValidator(ctx, id, "2002"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.DisableOwner(ctx, "2002"); err != nil {
+		t.Fatal(err)
+	}
+	if c, _, err := f.service.Catalog(ctx, "en"); err != nil || len(c.Rows) != 0 {
+		t.Fatal("disabled world still advertised", err)
+	}
+	if _, ok, err := f.service.Resolve(ctx, id); err != nil || ok {
+		t.Fatal("disabled world resolved", err)
+	}
+	if err := f.service.AuthorizeValidator(ctx, id, "2002"); err == nil {
+		t.Fatal("disabled validator allowed")
+	}
+}
+
+func TestOwnerDisableWinsConcurrentEnable(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	f.role("2002")
+	id := f.create("2002", fields(1, "en"))
+	if err := f.service.DisableOwner(ctx, "2002"); err != nil {
+		t.Fatal(err)
+	}
+	cmd := Command{Actor: "1001", Key: "enable", Action: "server.disable", Target: target(id), Expected: f.state().Revision, Now: f.now}
+	f.service.OwnerAvailable = func(ctx context.Context, owner string) (bool, error) {
+		// A deletion lands after eligibility was read and before the write.
+		return true, f.service.DisableOwner(ctx, owner)
+	}
+	if _, err := f.service.SetDisabled(ctx, cmd, id, false); err == nil || !f.state().Servers[id].Disabled {
+		t.Fatal("concurrent deletion lost to stale enable")
+	}
+}

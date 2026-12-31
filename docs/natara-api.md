@@ -59,6 +59,14 @@ Registration is directory configuration: it does not deploy a game server, issue
 
 Role removal does not delete owned servers; those users lose management access until elevated again or records are reassigned. The last PV Owner cannot be demoted. Changing bootstrap environment variables on a later restart does not restore roles removed through the API.
 
+Requesting account deletion immediately disables all owned servers and removes
+them from preferred, fallback and ordered discovery lists. Cancellation restores
+account access subject to moderation restrictions. Servers stay disabled until
+an authorized administrator explicitly enables them with a fresh request to
+`PUT /internal/natara/v1/servers/{id}/disabled`. Review routing preferences
+separately. During deletion, creation, transfer to the pending owner and
+re-enabling their servers are blocked. Final erasure retains numeric tombstones.
+
 Natara should call `/me` to build its UI, but must still handle 403 on every operation: permissions can change between UI display and submission. Escape owner-supplied names/descriptions when rendering Discord messages and disable unintended mentions.
 
 ## Requests, revisions and retries

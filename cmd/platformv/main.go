@@ -203,6 +203,10 @@ func main() {
 	}
 	var playerDone chan struct{}
 	if players != nil && mode.api {
+		if err := players.DisablePendingWorlds(ctx); err != nil {
+			log.Error("configuration_error", "code", "pending_owner_worlds")
+			os.Exit(1)
+		}
 		players.PlatformMandaEnabled = os.Getenv("PLATFORM_MANDA_ENABLED") == "true"
 		h.Mail = players.Mail
 		h.ColdWorld = players.ColdWorld

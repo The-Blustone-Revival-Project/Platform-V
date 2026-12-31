@@ -24,15 +24,6 @@ func (s *Service) AuthorizeValidator(ctx context.Context, id int32, owner string
 		(st.Roles[owner] != ServerOwner && st.Roles[owner] != PVOwner) || !agreementAccepted(st, v) {
 		return fail(403, "validator_inactive", "Game service access requires current-owner agreement acceptance")
 	}
-	if s.OwnerAvailable != nil {
-		available, err := s.OwnerAvailable(ctx, owner)
-		if err != nil {
-			return err
-		}
-		if !available {
-			return fail(403, "validator_inactive", "Game service owner is unavailable")
-		}
-	}
 	return nil
 }
 

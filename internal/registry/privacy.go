@@ -4,6 +4,7 @@ package registry
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strconv"
 	"strings"
 	"time"
@@ -148,4 +149,84 @@ func (s *SQLite) EraseOwner(ctx context.Context, actor string, now time.Time) er
 		}
 	}
 	return tx.Commit()
+}
+
+// DisableOwner removes owned worlds from discovery without erasing ownership,
+// agreements or configuration. Cancellation deliberately leaves them offline.
+func (s *Service) DisableOwner(ctx context.Context, actor string) error {
+	if actor == "" {
+		return nil
+	}
+	unchanged := errors.New("no registry ownership")
+	err := s.Repo.System(ctx, func(st *State) error {
+		now := s.now()
+		// Invalidate concurrent creates/transfers even if the owner has
+		// no worlds yet, and enables even if they are already disabled.
+		changed := st.Roles[actor] != ""
+		for id, v := range st.Servers {
+			if v.Owner != actor {
+				continue
+			}
+			changed = true
+			if !v.Disabled {
+				v.Disabled = true
+				v.UpdatedAt = now
+				v.Health = resetHealth(v.Health)
+				st.Servers[id] = v
+			}
+		}
+		if !changed {
+			return unchanged
+		}
+		for lang, id := range st.Settings.Preferred {
+			if st.Servers[id].Owner == actor {
+				delete(st.Settings.Preferred, lang)
+			}
+		}
+		if id := st.Settings.Fallback; id != nil && st.Servers[*id].Owner == actor {
+			st.Settings.Fallback = nil
+		}
+		cleanOrder(st)
+		st.Revision++
+		return nil
+	})
+	if errors.Is(err, unchanged) {
+		return nil
+	}
+	return err
+}
+
+// Check the target owner only on administrative writes that can make a
+// world available. Never acquire the account store inside a registry write.
+// Bind the check to the observed revision so a concurrent disable wins.
+func (s *Service) changeForOwner(ctx context.Context, c Command, owner string, enableID int32, change func(*State) (any, error)) (Reply, error) {
+	if s.OwnerAvailable == nil {
+		return s.Repo.Change(ctx, c, change)
+	}
+	before, err := s.Repo.Read(ctx)
+	if err != nil {
+		return Reply{}, err
+	}
+	if enableID != 0 {
+		v, err := owned(&before, c.Actor, enableID)
+		if err != nil {
+			return Reply{}, err
+		}
+		owner = v.Owner
+	}
+	if enableID != 0 || (before.Roles[owner] != "" && (owner == c.Actor || before.Roles[c.Actor] == PVOwner)) {
+		ok, err := s.OwnerAvailable(ctx, owner)
+		if err != nil {
+			return Reply{}, err
+		}
+		if !ok {
+			return Reply{}, fail(409, "account_deletion_pending", "The server owner has a pending deletion")
+		}
+	}
+	return s.Repo.Change(ctx, c, func(st *State) (any, error) {
+		if before.Revision != st.Revision {
+			return nil, fail(412, "revision_conflict", "Reload the registry revision and review the change")
+		}
+		return change(st)
+	})
 }

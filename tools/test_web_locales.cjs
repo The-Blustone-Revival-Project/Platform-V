@@ -6,7 +6,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||require.resolve('playwri
 const base=process.env.WEB_TEST_URL||'http://127.0.0.1:18088';
 const out=process.env.WEB_SCREENSHOTS||path.resolve(__dirname,'../.tools/web-preview');fs.mkdirSync(out,{recursive:true});
 const locales={en:['A familiar world.','My Info'],ko:['익숙한 세계에서,','내 정보'],ja:['懐かしい世界で、','マイページ'],'zh-CN':['熟悉的世界，','我的信息'],'zh-TW':['熟悉的世界，','我的資訊']};
-const stats={like_count:128,records:[{name:'Test',server_id:1,chat:{Social:372,Guild:88,Days:26,Best:14},honor:true,ranked_on:'2026-12-25',top:{resets:1,days:5,ratio:10,fuel_used:15,recruits:16,chatSocial:1,support_requested:9,gem_daily:18,fuel_wealth:7},leaders:{fuel_wealth:[{place:1,name:'Sora',amount:47820},{place:2,name:'Echo'}],days:[{place:1,name:'<b>Scout</b>'}]},snapshot:{hunter_names:{'009':'Akasha','008':'Undiscovered'},resets:3,lifetime:{club_best:{rank:2,date:"2027-01-15",team:{refs:["009","004_1"],power:12345}},counts:{days:17,longest:12,highest_stage:83,dispatches:81,mirage_depth:143,club_attack_wins:74,blitz_attack_losses:51,support_requested:62,support_provided:70,pull_GC11:9,random:100,rare:20,fuel_received:1700,fuel_used:1450,rupees_received:67000,rupees_used:55000,helium_received:50,helium_used:36,invites_held:256,invites_week_used:37,invites_best_week:112,invites_received:80,invites_used:42,manda_received:4200,manda_used:3000,recruit_rank_1:87,recruit_rank_2:28,recruit_rank_3:5,recruit_rank_4:20,pull_manda:120,pull_daily:6,pull_GC2:15,gem_daily:2,gem_rank_3:23,gem_type_12_3:23},hunters:{"009":"2026-11-02"}},run:{counts:{days:1}}}},
+const stats={like_count:128,records:[{name:'Test',server_id:1,chat:{Social:372,Guild:88,Days:26,Best:14},honor:true,ranked_on:'2026-12-25',top:{resets:1,days:5,ratio:10,fuel_used:15,recruits:16,chatSocial:1,support_requested:9,gem_daily:18,fuel_wealth:7},leaders:{invites_held:[1250,990,990,200,10].map((amount,i)=>({place:[1,2,2,4,5][i],name:'Scout'+i,amount})),fuel_wealth:[{place:1,name:'Sora',amount:47820},{place:2,name:'Echo',amount:100}],days:[{place:1,name:'<b>Scout</b>'}]},snapshot:{hunter_names:{'009':'Akasha','008':'Undiscovered'},resets:3,lifetime:{club_best:{rank:2,date:"2027-01-15",team:{refs:["009","004_1"],power:12345}},counts:{days:17,longest:12,highest_stage:83,dispatches:81,mirage_depth:143,club_attack_wins:74,blitz_attack_losses:51,support_requested:62,support_provided:70,pull_GC11:9,random:100,rare:20,fuel_received:1700,fuel_used:1450,rupees_received:67000,rupees_used:55000,helium_received:50,helium_used:36,invites_held:256,invites_week_used:37,invites_best_week:112,invites_received:80,invites_used:42,manda_received:4200,manda_used:3000,recruit_rank_1:87,recruit_rank_2:28,recruit_rank_3:5,recruit_rank_4:20,pull_manda:120,pull_daily:6,pull_GC2:15,gem_daily:2,gem_rank_3:23,gem_type_12_3:23},hunters:{"009":"2026-11-02"}},run:{counts:{days:1}}}},
 {name:"Next",server_id:2,honor:false,snapshot:{resets:0,lifetime:{},run:{}}}],joined_at:'2026-11-02T12:00:00Z',account_age_days:42,discord_linked_at:null,discord_linked_days:null,tracking_since:'2026-11-02T12:00:00Z',days_adventuring:18,last_login_at:'2026-12-14T10:00:00Z',previous_login_at:'2026-12-12T10:00:00Z',seconds_since_previous_login:172800,worlds_visited:1,world_timeline:[{server_id:1,first_at:'2026-11-02T12:00:00Z',last_at:'2026-12-14T10:00:00Z'}],world_history_since_creation:true};
 (async()=>{
  const browser=await chromium.launch({headless:true});
@@ -53,7 +53,7 @@ const stats={like_count:128,records:[{name:'Test',server_id:1,chat:{Social:372,G
       await page.locator('#account-content').waitFor({state:'visible'});assert.equal(meLocale,locale);
       assert((await page.locator('#record-data').innerText()).includes('372'),'chat statistics');assert.equal(await page.locator('.record-line.honor strong').innerText(),'3');
       assert.equal(await page.locator('.record-line strong').nth(1).innerText(),'17');
-      assert.equal(await page.locator('.rank-badge').count(),6);
+      assert.equal(await page.locator('.rank-badge').count(),7);
       for (const tier of ['gold','silver','bronze']) assert.equal(await page.locator('.rank-badge.'+tier).count(),tier==='bronze'?2:1);
       assert.match(await page.locator('.rank-date').innerText(),/2026/);
       const records=page.locator('#record-data');
@@ -76,8 +76,13 @@ const stats={like_count:128,records:[{name:'Test',server_id:1,chat:{Social:372,G
       assert.equal(await records.locator('.jewel-stats .rank-badge').count(),0);
       const table=records.locator('.jewel-stats').first();
       assert.deepEqual(await table.locator('td').allTextContents(),['87','28','5','20']);
-      assert.equal(await records.locator('.record-line:has(.rank-badge)').count(),6);
+      assert.equal(await records.locator('.record-line:has(.rank-badge)').count(),7);
       assert(await records.locator('.rank-badge').evaluateAll(nodes=>nodes.every(n=>!n.textContent.match(/[0-9%]/))));
+      const held = records.locator('button.record-line').filter({has:page.locator('strong',{hasText:'256'})});
+      await held.click();
+      assert.deepEqual(await records.locator('.record-leaders:visible div strong').allTextContents(),
+        [1250,990,990,200,10].map(n=>new Intl.NumberFormat(locale).format(n)));
+      await held.click();
       const wealth = records.locator('button.record-line').filter({has:page.locator('.rank-badge.bronze')}).first();
       await wealth.click();
       assert.equal(await records.locator('.record-leaders:visible div strong').innerText(),new Intl.NumberFormat(locale).format(47820));

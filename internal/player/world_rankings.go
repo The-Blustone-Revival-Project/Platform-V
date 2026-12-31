@@ -40,10 +40,16 @@ func unranked(k string) bool {
 	return k == "invites_week" || strings.HasPrefix(k, "pull_") || strings.HasPrefix(k, "recruit_rank_") || strings.HasPrefix(k, "chat") || strings.HasPrefix(k, "support_") || strings.HasPrefix(k, "gem_")
 }
 
-func showLeaderAmount(metric string) bool {
+func showLeaderAmount(metric string, place int) bool {
+	if metric == "invites_held" {
+		return true
+	}
+	if place != 1 {
+		return false
+	}
 	switch metric {
 	case "fuel_wealth", "rupees_wealth", "helium_wealth", "invites_wealth", "manda_wealth",
-		"invites_held", "invites_week_used", "invites_best_week":
+		"invites_week_used", "invites_best_week":
 		return true
 	}
 	return false
@@ -140,7 +146,7 @@ func (t *standings) badges() map[uint32]map[string]int {
 			// first in a field of 100 all receive Top 10%, never Top 1%.
 			for i := start; i < min(5, end); i++ {
 				v := leader{metric: key, place: start + 1, player: list[i].player}
-				if start == 0 && showLeaderAmount(key) {
+				if showLeaderAmount(key, v.place) {
 					amount := int64(list[i].value)
 					if strings.HasSuffix(key, "_wealth") {
 						amount -= wealthOffset
@@ -324,7 +330,7 @@ func (r *worldRecord) loadLeaders(ctx context.Context, tx *sql.Tx, viewer uint32
 		if unranked(key) || (key == "invites_week_used" && r.staleLeague) {
 			continue
 		}
-		if v.Place != 1 || !showLeaderAmount(key) {
+		if !showLeaderAmount(key, v.Place) {
 			v.Amount = nil
 		}
 		r.Leaders[key] = append(r.Leaders[key], v)

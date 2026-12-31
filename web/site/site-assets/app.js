@@ -72,7 +72,9 @@
             if (!leaders || !leaders.length) add('p', labels.noLeaders, panel);
             else leaders.forEach(entry => {
               const player = add('div', '#' + number(entry.place) + '  ' + entry.name, panel);
-              if ((metric.endsWith('_wealth') || invitationMetrics.includes(metric)) && entry.place === 1 && Number.isSafeInteger(entry.amount))
+              const showAmount = metric === 'invites_held' ||
+                (entry.place === 1 && (metric.endsWith('_wealth') || invitationMetrics.includes(metric)));
+              if (showAmount && Number.isSafeInteger(entry.amount))
                 add('strong', number(entry.amount), player);
             });
           };

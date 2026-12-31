@@ -122,8 +122,9 @@ on a page request. Numbers may change before the badges refresh.
   First place (including ties) shows the daily net amount for fuel, rupees,
   helium, invitations and free Manda. Net is recorded inflow minus spending.
   Paid Manda is excluded. Exports omit other players' leaderboard entries.
-- Fight Club also shows first-place amounts for invitations last observed,
-  spent in this league and most spent in a league. Held can include grants
+- Fight Club shows the last observed invitation balance for every listed
+  holder. Spending this league and most spent in a league still show amounts
+  only for first place, including ties. Held can include grants
   and regeneration, and may lag gameplay. Count a spend only on a charged
   start. The week follows Game Server `clubSeason` (Monday 00:00 UTC).
   Suppress stale weekly rankings until the new daily calculation. Lifetime

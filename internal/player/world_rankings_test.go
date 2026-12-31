@@ -100,7 +100,16 @@ func TestDailyWorldRankingPublication(t *testing.T) {
 		t.Fatal("cross-world visibility")
 	}
 	exec("INSERT INTO account_visits VALUES(1,1,1,1)")
-	for _, metric := range []string{"invites_held", "invites_week_used", "invites_best_week"} {
+	held := leaders()["invites_held"]
+	if len(held) != 5 {
+		t.Fatal("invitation holders", held)
+	}
+	for i, row := range held {
+		if row.Place != i+1 || row.Amount == nil || *row.Amount != int64(100-i) {
+			t.Fatal("invitation balance", row)
+		}
+	}
+	for _, metric := range []string{"invites_week_used", "invites_best_week"} {
 		rows := leaders()[metric]
 		if len(rows) != 5 || rows[0].Amount == nil || *rows[0].Amount != 100 || rows[1].Amount != nil {
 			t.Fatal(metric, rows)

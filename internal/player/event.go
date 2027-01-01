@@ -70,18 +70,11 @@ func (s *Service) event(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var g webLogin
-	var b recordBody
+
 	err := s.change(ctx, func(st *State, tx *sql.Tx) error {
 		var e error
 		g, e = s.checkWeb(ctx, tx, st, alias)
-		if e != nil || open {
-			return e
-		}
-		var body []byte
-		if e = tx.QueryRowContext(ctx, "SELECT body FROM world_records WHERE pvid=? AND server_id=?", g.PVID, s.Web.EventWorld).Scan(&body); e != nil {
-			return e
-		}
-		return json.Unmarshal(body, &b)
+		return e
 	})
 	if err != nil {
 		switch {
@@ -99,7 +92,7 @@ func (s *Service) event(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/events/fight-club/", 303)
 		return
 	}
-	body, _ := json.Marshal(map[string]any{"pvid": g.PVID, "world": s.Web.EventWorld, "total": b.Lifetime.Counts["club_attack_wins"], "claim": input.Wins})
+	body, _ := json.Marshal(map[string]any{"pvid": g.PVID, "world": s.Web.EventWorld, "claim": input.Wins})
 	req, e := http.NewRequestWithContext(ctx, "POST", s.Web.EventURL, bytes.NewReader(body))
 	if e != nil {
 		w.WriteHeader(503)

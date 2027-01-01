@@ -23,7 +23,7 @@ type worldRecord struct {
 	Honor       bool                    `json:"honor"`
 	RankedOn    string                  `json:"ranked_on,omitempty"`
 	Top         map[string]int          `json:"top,omitempty"`
-	Snapshot    recordBody              `json:"snapshot"`
+	Snapshot    recordBody              `json:"projection"`
 }
 type recordBody struct {
 	Names    map[string]string `json:"hunter_names,omitempty"`
@@ -171,7 +171,7 @@ func (s *Service) records(ctx context.Context, tx *sql.Tx, id uint32) ([]worldRe
 }
 func (s *Service) collectRecords(ctx context.Context, world int32) error {
 	client := s.Privacy.producer
-	q := fmt.Sprintf("player-statistics-world-%d/", world)
+	q := fmt.Sprintf("mypage-world-%d/", world)
 	for range 16 {
 		job, e := client.call(ctx, q+"claim", "", map[string]int{"lease_seconds": 60})
 		if e != nil || job.ID == "" {
@@ -194,7 +194,22 @@ func (s *Service) collectRecords(ctx context.Context, world int32) error {
 // payload to select the world. Old deliveries cannot recreate erased records.
 func (s *Service) acceptRecord(ctx context.Context, world int32, p map[string]string) error {
 	bad := errors.New("invalid world statistics")
-	if len(p) != 5 || p["type"] != "player.statistics.v1" || p["server_id"] != fmt.Sprint(world) {
+	// The post-action projection covers all earlier revisions, including late or
+	// duplicate battle deliveries. Never increment a second time for the same win.
+	at, err := strconv.ParseInt(p["occurred_at"], 10, 64)
+	switch p["type"] {
+	case "player.progress.v1":
+		if len(p) != 6 {
+			return bad
+		}
+	case "fight_club.attack.v1":
+		if len(p) != 10 || p["battle_id"] == "" || p["season"] == "" || (p["result"] != "win" && p["result"] != "loss") || (p["revenge"] != "true" && p["revenge"] != "false") {
+			return bad
+		}
+	default:
+		return bad
+	}
+	if err != nil || at <= 0 || p["server_id"] != fmt.Sprint(world) {
 		return bad
 	}
 	id, e := strconv.ParseUint(p["pvid"], 10, 32)
@@ -205,7 +220,7 @@ func (s *Service) acceptRecord(ctx context.Context, world int32, p map[string]st
 	if e != nil || rev <= 0 {
 		return bad
 	}
-	raw, e := base64.RawURLEncoding.DecodeString(p["snapshot"])
+	raw, e := base64.RawURLEncoding.DecodeString(p["projection"])
 	var b recordBody
 	if e != nil || !json.Valid(raw) || decode(raw, &b) != nil || !b.valid() {
 		return bad

@@ -81,7 +81,7 @@ func TestWorldRecordsAndResetBoundary(t *testing.T) {
 	if jobs != 1 {
 		t.Fatal("unexpected reset jobs")
 	}
-	p := map[string]string{"type": "player.statistics.v1", "server_id": "4", "pvid": fmt.Sprint(a.PVID), "revision": "2", "snapshot": base64.RawURLEncoding.EncodeToString([]byte(`{"lifetime":{"counts":{"days":7,"gem_rank_5":2,"gem_type_12_3":2,"gem_mileage":3},"hunter_pulls":{"009":12},"hunters":{"009":"2026-12-25"}},"run":{},"resets":2}`))}
+	p := map[string]string{"type": "player.progress.v1", "server_id": "4", "pvid": fmt.Sprint(a.PVID), "revision": "2", "occurred_at": "123", "projection": base64.RawURLEncoding.EncodeToString([]byte(`{"lifetime":{"counts":{"days":7,"gem_rank_5":2,"gem_type_12_3":2,"gem_mileage":3},"hunter_pulls":{"009":12},"hunters":{"009":"2026-12-25"}},"run":{},"resets":2}`))}
 	if s.acceptRecord(ctx, 5, p) == nil {
 		t.Fatal("wrong publisher")
 	}
@@ -89,13 +89,13 @@ func TestWorldRecordsAndResetBoundary(t *testing.T) {
 	acked := false
 	feed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/player-statistics-world-4/claim":
+		case "/mypage-world-4/claim":
 			if acked {
 				w.WriteHeader(204)
 				return
 			}
 			json.NewEncoder(w).Encode(map[string]any{"id": "delivery", "lease": "token", "payload": p})
-		case "/player-statistics-world-4/jobs/delivery/ack":
+		case "/mypage-world-4/jobs/delivery/ack":
 			var ack map[string]string
 			if json.NewDecoder(r.Body).Decode(&ack) != nil || ack["lease"] != "token" {
 				t.Error("bad ack")
@@ -115,7 +115,7 @@ func TestWorldRecordsAndResetBoundary(t *testing.T) {
 	for _, rev := range []string{"2", "1"} {
 		p["revision"] = rev
 		if rev == "1" {
-			p["snapshot"] = "e30"
+			p["projection"] = "e30"
 		}
 		if e := s.acceptRecord(ctx, 4, p); e != nil {
 			t.Fatal(e)

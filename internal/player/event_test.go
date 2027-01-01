@@ -43,7 +43,7 @@ func TestEventGrant(t *testing.T) {
 			Pvid                uint32
 			World, Total, Claim int
 		}
-		if json.NewDecoder(r.Body).Decode(&data) != nil || data.Pvid != guest.Account.PVID || data.World != 4 || data.Total != 18 || data.Claim != 5 || r.Header.Get("Authorization") != "Bearer test" || len(r.Cookies()) != 0 {
+		if json.NewDecoder(r.Body).Decode(&data) != nil || data.Pvid != guest.Account.PVID || data.World != 4 || data.Total != 0 || data.Claim != 5 || r.Header.Get("Authorization") != "Bearer test" || len(r.Cookies()) != 0 {
 			t.Error("unexpected private request")
 		}
 		w.Write([]byte(`{"wins":5}`))

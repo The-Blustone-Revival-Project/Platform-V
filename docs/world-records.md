@@ -29,17 +29,29 @@ the capability. Disable it in the registry before draining outstanding jobs.
 
 Set PLAYER_STATISTICS_WORLDS to comma-separated decimal world IDs on PV
 and enable account queue credentials. Grant that PV identity consume access
-to player-statistics-world-ID and only the matching world publish access.
-Set WORLD_STATISTICS_ENABLED=1 on the world. Set PLAYER_RESET_HONOR_WORLD
+to mypage-world-ID. Only the matching world may publish to gameplay-world-ID.
+Set WORLD_GAMEPLAY_ENABLED=1 on the world. Set PLAYER_RESET_HONOR_WORLD
 to Test's ID on PV to feature the reset count above both views. Other worlds
 may offer resets without displaying the badge.
 
 A world saves counters and an increasing revision in the same local SQLite
-transaction as gameplay. The background publisher samples dirty rows every
-15 seconds and refreshes daily. PV processes bounded batches every five
-seconds and keeps only the newest snapshot for each visited world. It never
-adds snapshots together. Keep the source database and its revisions across
-upgrades. A rollback to older revisions requires reconciliation with PV.
+transaction as gameplay. Each change creates a durable gameplay event. Queue routes
+player progress and settled attacks to My Page. The attached private projection
+is a complete after-state for that revision, so reordering, duplicates and a
+late cutover baseline cannot double-count. The battle-only subscriber never
+receives this projection. There is no periodic refresh or legacy publisher.
+PV processes bounded batches and accepts only newer revisions. Keep the
+source database and its revisions across upgrades. A rollback to older
+revisions requires reconciliation with PV.
+
+Fight Club WebView requests carry the authenticated player and configured
+world to the private event service. PV sends no victory total. Only the
+independent fulfillment ledger determines event eligibility. Configure
+FIGHT_EVENT_WORLD, FIGHT_EVENT_URL (private HTTPS /internal/event) and
+FIGHT_EVENT_KEY together with WEB_TRANSPORT_ENABLED. Serve reviewed static
+assets from the account origin and route /web/fight-club and /web-api/fight-club
+including /claim through the device-bound adapter. Disable caching and URL
+logging on authenticated routes.
 
 My Info and account exports include the private records. Full deletion
 removes PV records and visits, so late deliveries cannot recreate them.

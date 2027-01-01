@@ -2,6 +2,7 @@
 package player
 
 import (
+	"blustone-platformv/internal/exportsign"
 	"blustone-platformv/internal/registry"
 	"context"
 	"crypto/tls"
@@ -9,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"time"
@@ -24,11 +26,17 @@ type MessageSubscriptions struct {
 	Identities map[string]string         `json:"identities"`
 	Services   map[string]MessageService `json:"services"`
 }
+
+// A world-service receives only requests for its configured world. Role
+// identifies the queue pair independently of certificate rotation.
+
 type MessageService struct {
-	Exports bool    `json:"exports,omitempty"`
-	Kind    string  `json:"kind"`
-	App     string  `json:"app_code"`
-	Servers []int32 `json:"server_ids"`
+	Role     string  `json:"role,omitempty"`
+	Erasures bool    `json:"erasures,omitempty"`
+	Exports  bool    `json:"exports,omitempty"`
+	Kind     string  `json:"kind"`
+	App      string  `json:"app_code"`
+	Servers  []int32 `json:"server_ids"`
 }
 
 func ParseMessageSubscriptions(raw []byte, app string) (*MessageSubscriptions, error) {
@@ -36,6 +44,7 @@ func ParseMessageSubscriptions(raw []byte, app string) (*MessageSubscriptions, e
 	if !registry.ValidJSON(raw) || decode(raw, &c) != nil || c.Identities == nil || c.Services == nil {
 		return nil, errors.New("invalid_message_subscriptions")
 	}
+	roles := map[string]bool{}
 	worlds := map[int32]bool{}
 	chats := 0
 	gameChats := 0
@@ -48,7 +57,19 @@ func ParseMessageSubscriptions(raw []byte, app string) (*MessageSubscriptions, e
 				return nil, errors.New("invalid_message_service")
 			}
 		}
+		if s.Kind != "world-service" && (s.Role != "" || s.Erasures) {
+			return nil, errors.New("unexpected_lifecycle_options")
+		}
 		switch s.Kind {
+		case "world-service":
+			if len(s.Servers) != 1 || s.Servers[0] <= 0 || !exportsign.ValidServiceRole(s.Role) || slices.Contains([]string{"game", "chat", "game-chat", "world"}, s.Role) || (!s.Exports && !s.Erasures) {
+				return nil, errors.New("invalid_lifecycle_subscription")
+			}
+			route := lifecycleRoute(s.Role, s.Servers[0])
+			if roles[route] {
+				return nil, errors.New("duplicate_lifecycle_subscription")
+			}
+			roles[route] = true
 		case "game-chat":
 			gameChats++
 			if gameChats > 1 || len(s.Servers) != 0 {
@@ -82,6 +103,20 @@ func ParseMessageSubscriptions(raw []byte, app string) (*MessageSubscriptions, e
 			return nil, errors.New("unknown_message_service")
 		}
 	}
+	for name, sub := range c.Services {
+		if sub.Kind != "world-service" {
+			continue
+		}
+		found := false
+		for _, recipient := range c.Identities {
+			if recipient == name {
+				found = true
+			}
+		}
+		if !found || !worlds[sub.Servers[0]] {
+			return nil, errors.New("unbound_lifecycle_subscription")
+		}
+	}
 	return &c, nil
 }
 func (c *MessageSubscriptions) Recipient(state *tls.ConnectionState) (string, bool) {
@@ -102,7 +137,8 @@ func (c *MessageSubscriptions) Recipient(state *tls.ConnectionState) (string, bo
 
 // Internal linkage stays encrypted in PV; it is never serialized to workers.
 type serviceMessage struct {
-	Sending bool `json:"sending,omitempty"`
+	Role    string `json:"role,omitempty"`
+	Sending bool   `json:"sending,omitempty"`
 
 	Job        string    `json:"job,omitempty"`
 	App        string    `json:"app_code"`
@@ -177,6 +213,9 @@ func (s *Service) enqueueErasures(ctx context.Context, tx *sql.Tx, r *Request, a
 			if reason != "" {
 				m.Status = "blocked"
 			}
+			if sub := subscriptions[recipient]; sub.Kind == "world-service" {
+				m.Role = sub.Role
+			}
 			q.Events[id] = m
 			return nil
 		}
@@ -210,6 +249,13 @@ func (s *Service) enqueueErasures(ctx context.Context, tx *sql.Tx, r *Request, a
 				continue
 			}
 			seen[v.ServerID] = true
+			for name, sub := range subscriptions {
+				if sub.Kind == "world-service" && sub.Erasures && sub.Servers[0] == v.ServerID {
+					if err := add(name, sub.Role+".erase.v1", strconv.FormatUint(uint64(r.PVID), 10), v.ServerID, ""); err != nil {
+						return err
+					}
+				}
+			}
 			recipient := ""
 			for id, c := range subscriptions {
 				if c.Kind == "game" {
@@ -248,6 +294,9 @@ func progress(q *messageState, request string) []ServiceProgress {
 	for _, m := range q.Events {
 		if m.RequestID == request {
 			audience := "game"
+			if m.Role != "" {
+				audience = m.Role
+			}
 			if m.Kind == gameChatErasure {
 				audience = "game-chat"
 			}
@@ -320,6 +369,9 @@ func (s *Service) messageAuthorized(recipient string, m serviceMessage) bool {
 	c := s.Messages.Services[recipient]
 	if m.App != c.App || m.App != s.AccountsApp() {
 		return false
+	}
+	if m.Role != "" || c.Kind == "world-service" {
+		return c.Kind == "world-service" && c.Erasures && c.Role == m.Role && m.Kind == m.Role+".erase.v1" && len(c.Servers) == 1 && c.Servers[0] == m.ServerID
 	}
 	if c.Kind == "chat" {
 		return m.Kind == chatErasure

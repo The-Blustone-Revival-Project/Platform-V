@@ -14,6 +14,7 @@ import (
 	"html/template"
 	"io"
 	"io/fs"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -39,7 +40,13 @@ type Entry struct {
 	Bytes  int    `json:"bytes"`
 	SHA256 string `json:"sha256"`
 }
+
+var serviceRole = regexp.MustCompile("^[a-z][a-z0-9-]{0,23}$")
+
+func ValidServiceRole(role string) bool { return serviceRole.MatchString(role) }
+
 type Contribution struct {
+	Role    string          `json:"role,omitempty"`
 	Service string          `json:"service"`
 	Server  int32           `json:"server_id,omitempty"`
 	Status  string          `json:"status"`
@@ -209,6 +216,12 @@ func (s *Signer) Archive(issuer, id string, created, generated time.Time, raw js
 				root = fmt.Sprintf("GameChat-%d", gameChats)
 			}
 			fields = map[string][]string{"Messages": {"Messages", "messages"}, "Statistics": {"Stats", "stats"}}
+		case "world-service":
+			if part.Server <= 0 || !ValidServiceRole(part.Role) {
+				return nil, badArchive
+			}
+			root = fmt.Sprintf("Worlds/%d/Service-%s", part.Server, part.Role)
+			fields = nil
 		case "world":
 			if part.Server <= 0 {
 				return nil, badArchive

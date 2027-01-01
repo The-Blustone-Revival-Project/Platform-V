@@ -2,6 +2,8 @@
 package player
 
 import (
+	"blustone-platformv/internal/registry"
+
 	"bytes"
 	"context"
 	"database/sql"
@@ -16,14 +18,50 @@ func (p *NoticePublisher) SetBroadcastEndpoint() {
 	p.endpoint = strings.TrimSuffix(p.endpoint, "/v1/notification/submit") + "/v1/broadcast/submit"
 }
 
+const (
+	broadcastInterval = 15 * time.Second
+	recoveryDelay     = 5 * time.Minute
+)
+
 // Only public world events belong here. Never project a player's entry denial
 // into a guild announcement. Keep one current transition per world on retry.
 type worldBroadcast struct {
-	Offline  bool
-	Reminder string
-	Pending  string
-	Key      string
-	Created  time.Time
+	Offline      bool      // Announced state. Keep one outage open through brief recoveries.
+	HealthySince time.Time `json:",omitzero"`
+	LastHealthy  time.Time `json:",omitzero"`
+	Incident     uint64    `json:",omitempty"`
+	Reminder     string
+	Pending      string
+	Key          string
+	Created      time.Time
+}
+
+// Delay only the public recovery. Keep the previous outage open through
+// short healthy stretches, including across a worker restart.
+func (prev worldBroadcast) observe(now time.Time, offline bool, h registry.Health, policy registry.HealthPolicy) worldBroadcast {
+	next := prev
+	next.Offline = offline
+	next.HealthySince, next.LastHealthy, next.Incident = time.Time{}, time.Time{}, 0
+	if offline || !prev.Offline {
+		return next
+	}
+	next.Offline = true
+	maxAge := time.Duration(policy.IntervalSeconds+policy.TimeoutSeconds)*time.Second + broadcastInterval
+	if h.Failures != 0 || (h.CheckedAt != nil && now.Sub(*h.CheckedAt) > maxAge) {
+		return next
+	}
+	// A worker outage or a fresh health incident between samples cannot
+	// count towards uninterrupted uptime.
+	since := prev.HealthySince
+	if since.IsZero() || h.Incident != prev.Incident || now.Before(prev.LastHealthy) || now.Sub(prev.LastHealthy) > 3*broadcastInterval {
+		since = now
+	}
+	if now.Sub(since) >= recoveryDelay {
+		next.Offline = false
+	} else {
+		next.HealthySince, next.LastHealthy, next.Incident = since, now, h.Incident
+	}
+	return next
 }
 
 func (s *Service) broadcastState(ctx context.Context, change func(map[int32]worldBroadcast) error) error {
@@ -69,10 +107,9 @@ func (s *Service) broadcastTick(ctx context.Context) error {
 			}
 			prev, known := state[id]
 			offline := v.ClientState(now) == 5
-			next := prev
-			next.Offline = offline
+			next := prev.observe(now, offline, v.Health, worlds.Settings.Health)
 			kind := ""
-			if known && prev.Offline != offline {
+			if known && prev.Offline != next.Offline {
 				kind = "maintenance_completed"
 				if offline {
 					kind = "maintenance_started"
@@ -99,10 +136,12 @@ func (s *Service) broadcastTick(ctx context.Context) error {
 				next.Pending, next.Created, next.Key = kind, now, key
 			}
 			if next.Pending != "" {
-				if now.Before(next.Created.Add(s.notificationTTL())) {
-					pending[id] = next
-				} else {
+				if !now.Before(next.Created.Add(s.notificationTTL())) {
 					next.Pending = ""
+				} else if offline || next.Pending != "maintenance_started" {
+					// Pause outage retries during recovery. Reuse the same key
+					// if the world drops again before the notice expires.
+					pending[id] = next
 				}
 			}
 			state[id] = next

@@ -140,6 +140,9 @@ func (h ServiceMessageAdminHandler) ServeHTTP(w http.ResponseWriter, r *http.Req
 				recipient := ""
 				if h.Service.Messages != nil {
 					for id, c := range h.Service.Messages.Services {
+						if m.Role != "" && h.Service.messageAuthorized(id, m) {
+							recipient = id
+						}
 						if m.App == c.App && ((m.Kind == chatErasure && c.Kind == "chat") || (m.Kind == gameChatErasure && c.Kind == "game-chat")) {
 							recipient = id
 						}

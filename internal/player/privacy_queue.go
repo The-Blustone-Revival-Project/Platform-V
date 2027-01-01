@@ -187,6 +187,9 @@ func (s *Service) relayErasure(ctx context.Context, m serviceMessage) error {
 		payload["created_at"] = m.Created.UTC().Format(time.RFC3339Nano)
 	} else {
 		name = "account-delete-world-" + strconv.Itoa(int(m.ServerID))
+		if m.Role != "" {
+			name = "account-delete-" + lifecycleRoute(m.Role, m.ServerID)
+		}
 		if m.Kind == gameChatErasure {
 			name = "account-delete-game-chat"
 		}

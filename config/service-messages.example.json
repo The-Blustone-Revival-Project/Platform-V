@@ -1,11 +1,16 @@
 {
   "identities": {
+    "spiffe://blustone.local/event-4": "event-4",
+    "spiffe://blustone.local/fulfillment-4": "fulfillment-4",
     "spiffe://blustone.local/natara": "chat",
     "spiffe://blustone.local/game/classic": "classic"
   },
   "services": {
+    "event-4": {"kind":"world-service","app_code":"_SR","server_ids":[4],"role":"event","exports":true,"erasures":true},
+    "fulfillment-4": {"kind":"world-service","app_code":"_SR","server_ids":[4],"role":"fulfillment","exports":true,"erasures":true},
     "chat": {
       "kind": "chat",
+      "exports": true,
       "app_code": "_SR",
       "server_ids": []
     },

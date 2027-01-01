@@ -171,9 +171,13 @@ Discord ID or personal preference is needed for these public world events.
 
 PV samples enabled worlds every 15 seconds. The first observation establishes
 the baseline. A scheduled window inside NOTIFICATION_REMINDER_LEAD can
-generate an immediate reminder. Changes into and out of client state 5
-generate maintenance_started and maintenance_completed, including health
-check failures and recoveries. Disabling a world drops its tracking state.
+generate an immediate reminder. Entering client state 5 immediately queues
+maintenance_started. PV waits for five minutes of continuous healthy
+observations outside maintenance before queuing maintenance_completed.
+Another outage during this wait resets the timer without repeating the
+start notice. A gap longer than 45 seconds between samples restarts the
+wait. This affects public announcements only. Players can connect as soon
+as the world opens. Disabling a world drops its tracking state.
 The latest pending transition per world survives restarts and uses
 NOTIFICATION_TTL. Superseded or expired pending events are skipped. Jobs
 already accepted by Queue cannot be recalled by cancelling a schedule.

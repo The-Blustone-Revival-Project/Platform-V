@@ -114,7 +114,7 @@ func (s *Service) RunWorkers(ctx context.Context, log *slog.Logger, concurrency 
 		log.Warn("notification_broker_unconfigured")
 	}
 	if s.BroadcastPublisher != nil {
-		every(15*time.Second, func() {
+		every(broadcastInterval, func() {
 			if err := s.broadcastTick(ctx); err != nil {
 				log.Error("maintenance_broadcast_failed")
 			}

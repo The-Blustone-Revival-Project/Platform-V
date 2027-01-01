@@ -6,6 +6,36 @@ PV service listener accepts export contributions. It cannot dispatch jobs.
 See [account workers](player-services.md#independent-account-workers) for
 the broker roles, mounted credentials and collection deadline.
 
+## World service registry
+
+PV plans export participants at request time and erasure participants when
+deletion commits after any grace period. Extend SERVICE_MESSAGES_CONFIG_FILE
+using [the example](../config/service-messages.example.json). Merge entries
+into the existing file so Chat and existing worlds keep their identities.
+
+Each world-service entry has one server_ids value, a role, an app_code,
+a stable recipient and at least one private SPIFFE identity. Enable exports
+and erasures independently. Register event and fulfillment for both. PV
+requires a matching game entry, rejects duplicate roles within a world,
+and contacts only services for distinct visited worlds. Unknown visit
+history remains visible as incomplete. A service can have no records for
+a visitor and should contribute empty lists. Registration applies to future
+plans only. Drain existing work before retiring any identity or role.
+
+Each role R on world N consumes export-R-world-N and account-delete-R-world-N.
+PV publishes R.export.v1 with part_id and pvid, or R.erase.v1 with pvid.
+Every deletion has its own durable job receipt. Completion clears the
+routing subject. Exports require an authenticated upload from the assigned
+recipient. A successful queue acknowledgement alone cannot satisfy a part.
+The signed archive stores these contributions under Worlds/N/Service-R/.
+The immediate platform-only download remains limited to platform data.
+
+PV keeps PVIDs reserved after erasure and removes live account and visit
+records. Delayed gameplay projections require an existing visit. The world
+and award services persist their own minimal deletion markers. Retain these
+markers when restoring a database and reconcile deletions since the backup
+before resuming consumers. Gameplay resets must never create markers.
+
 ## Upgrade sequence
 
 1. Back up both databases. Review pending, blocked and leased erasures in the

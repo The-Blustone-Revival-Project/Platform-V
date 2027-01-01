@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"sort"
 	"strconv"
 	"time"
 )
@@ -20,7 +21,11 @@ type Collection struct {
 	IncompleteHistory bool
 	Parts             []ExportPart
 }
+
+func lifecycleRoute(role string, id int32) string { return role + "-world-" + strconv.Itoa(int(id)) }
+
 type ExportPart struct {
+	Role                       string `json:",omitempty"`
 	GameChat                   bool
 	ID, Recipient, Job, Status string
 	World                      int32
@@ -66,6 +71,13 @@ func (s *Service) planExport(now time.Time, history []Visit, unknown bool, serve
 	}
 	if s.Messages != nil {
 		for name, sub := range s.Messages.Services {
+			if sub.Kind == "world-service" && sub.Exports && seen[sub.Servers[0]] {
+				key, err := token()
+				if err != nil {
+					return nil, err
+				}
+				c.Parts = append(c.Parts, ExportPart{Role: sub.Role, World: sub.Servers[0], Recipient: name, ID: key, Status: "pending"})
+			}
 			if sub.Kind == "game-chat" && sub.Exports {
 				key, err := token()
 				if err != nil {
@@ -75,6 +87,13 @@ func (s *Service) planExport(now time.Time, history []Visit, unknown bool, serve
 			}
 		}
 	}
+	sort.SliceStable(c.Parts, func(i, j int) bool {
+		a, b := c.Parts[i], c.Parts[j]
+		if a.Role != b.Role {
+			return a.Role < b.Role
+		}
+		return a.Role != "" && a.World < b.World
+	})
 	return c, nil
 }
 
@@ -104,6 +123,10 @@ func (s *Service) finalizeExport(st *State, r *Request) error {
 				item["service"] = "game-chat"
 			} else if p.World != 0 {
 				item["service"] = "world"
+				if p.Role != "" {
+					item["service"] = "world-service"
+					item["role"] = p.Role
+				}
 				item["server_id"] = p.World
 			}
 			if p.Status == "completed" {
@@ -226,6 +249,9 @@ func (h ServiceMessageHandler) contribute(w http.ResponseWriter, r *http.Request
 	send(w, 200, map[string]bool{"accepted": true})
 }
 func (p ExportPart) matches(sub MessageService) bool {
+	if p.Role != "" {
+		return sub.Kind == "world-service" && sub.Role == p.Role && sub.Exports && len(sub.Servers) == 1 && sub.Servers[0] == p.World
+	}
 	if p.GameChat {
 		return sub.Kind == "game-chat"
 	}
@@ -288,6 +314,9 @@ func (s *Service) collectExports(ctx context.Context) error {
 				if p.GameChat {
 					name = "export-game-chat"
 					payload = map[string]string{"type": "game_chat.export.v1", "part_id": p.ID, "pvid": strconv.FormatUint(uint64(r.PVID), 10)}
+				} else if p.Role != "" {
+					name = "export-" + lifecycleRoute(p.Role, p.World)
+					payload = map[string]string{"type": p.Role + ".export.v1", "part_id": p.ID, "pvid": strconv.FormatUint(uint64(r.PVID), 10)}
 				} else if p.World != 0 {
 					name = "export-world-" + strconv.Itoa(int(p.World))
 					payload = map[string]string{"type": "world.export.v1", "part_id": p.ID, "pvid": strconv.FormatUint(uint64(r.PVID), 10)}

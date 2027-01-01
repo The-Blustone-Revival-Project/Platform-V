@@ -23,7 +23,7 @@ type worldRecord struct {
 	Honor       bool                    `json:"honor"`
 	RankedOn    string                  `json:"ranked_on,omitempty"`
 	Top         map[string]int          `json:"top,omitempty"`
-	Snapshot    recordBody              `json:"projection"`
+	Snapshot    recordBody              `json:"snapshot"` // My Info API field, independent of the queue's projection key.
 }
 type recordBody struct {
 	Names    map[string]string `json:"hunter_names,omitempty"`

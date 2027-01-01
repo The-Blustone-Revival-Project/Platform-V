@@ -130,8 +130,19 @@ func TestWorldRecordsAndResetBoundary(t *testing.T) {
 		t.Fatal("pull history lost")
 	}
 	stats.omitPullHistory()
-	if body, e := json.Marshal(stats); e != nil || strings.Contains(string(body), "hunter_pulls") {
+	body, e := json.Marshal(stats)
+	if e != nil || strings.Contains(string(body), "hunter_pulls") {
 		t.Fatal("private pulls in profile", e)
+	}
+	// My Info reads snapshot[run.value] even though the queue calls it projection.
+	var page struct {
+		Records []struct {
+			Snapshot map[string]json.RawMessage `json:"snapshot"`
+		} `json:"records"`
+	}
+	if err := json.Unmarshal(body, &page); err != nil || len(page.Records) != 1 ||
+		page.Records[0].Snapshot["lifetime"] == nil || page.Records[0].Snapshot["run"] == nil {
+		t.Fatal("My Info requires both lifetime and run under records[].snapshot", err)
 	}
 	if life.Hunters["009"] != "2026-12-25" || life.Counts["gem_rank_5"] != 2 || life.Counts["gem_type_12_3"] != 2 || life.Counts["gem_mileage"] != 3 {
 		t.Fatal(life)

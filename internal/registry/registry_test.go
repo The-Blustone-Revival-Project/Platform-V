@@ -621,3 +621,22 @@ func TestClientHTTPAndSecureProbe(t *testing.T) {
 	}
 	check()
 }
+
+func TestCatalogExposesOnlyKnownMaintenanceFlag(t *testing.T) {
+	f := setup(t)
+	for i, flag := range []*bool{nil, new(bool), new(bool)} {
+		if i == 2 {
+			*flag = true
+		}
+		f.handler.PlatformMaintenance = func() *bool { return flag }
+		w := f.call("1001", "GET", "catalog", nil, "", 0)
+		var response struct{ Data map[string]any }
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &response) != nil {
+			t.Fatal(w.Body.String())
+		}
+		v, ok := response.Data["platform_maintenance"]
+		if (flag == nil && ok) || (flag != nil && v != *flag) {
+			t.Fatal(response.Data)
+		}
+	}
+}

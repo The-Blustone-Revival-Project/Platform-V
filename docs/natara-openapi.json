@@ -4567,7 +4567,7 @@
     },
     "/internal/natara/v1/players/me/preferred-world": {
       "get": {
-        "summary": "Read the linked player’s preferred world (null means automatic)",
+        "summary": "Read the linked player\u2019s preferred world (null means automatic)",
         "description": "Own linked Discord identity, or own retained requests after deletion. No registry If-Match header. See player-services.md.",
         "security": [
           {
@@ -5031,12 +5031,6 @@
                       "type": "array",
                       "items": {
                         "type": "object",
-                        "additionalProperties": false,
-                        "required": [
-                          "type",
-                          "id",
-                          "permission"
-                        ],
                         "properties": {
                           "type": {
                             "enum": [
@@ -5062,7 +5056,13 @@
                               "type": "string"
                             }
                           }
-                        }
+                        },
+                        "required": [
+                          "type",
+                          "id",
+                          "permission"
+                        ],
+                        "additionalProperties": false
                       }
                     },
                     "revision": {
@@ -5856,6 +5856,9 @@
       "Catalog": {
         "type": "object",
         "properties": {
+          "platform_maintenance": {
+            "type": "boolean"
+          },
           "app_srv_list": {
             "type": "array",
             "items": {

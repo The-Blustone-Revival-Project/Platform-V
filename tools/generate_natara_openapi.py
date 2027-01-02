@@ -30,10 +30,10 @@ schemas={
  'NewGrant':obj({'enabled':boolean,'expiration_mode':{'type':'string','enum':['none','default','at'],'default':'none'},'expires_at':nullable(time)},['enabled']),
  'HealthPolicy':obj({'interval_seconds':{'type':'integer','minimum':1,'maximum':86400,'default':30},'timeout_seconds':{'type':'integer','minimum':1,'maximum':300,'default':5},'failure_threshold':{'type':'integer','minimum':1,'maximum':100,'default':2},'recovery_threshold':{'type':'integer','minimum':1,'maximum':100,'default':2}},['interval_seconds','timeout_seconds','failure_threshold','recovery_threshold']),
  'Settings':obj({'language_order':{**arr(lang),'uniqueItems':True},'server_order':{'type':'object','additionalProperties':{**arr(id_schema),'uniqueItems':True}},'preferred_servers':{'type':'object','additionalProperties':id_schema},'fallback_server_id':nullable(id_schema),'default_new_ttl_seconds':nullable({'type':'integer','minimum':1,'maximum':315360000}),'health':ref('HealthPolicy')},['language_order','server_order','preferred_servers','fallback_server_id','default_new_ttl_seconds','health']),
- 'Me':obj({'discord_user_id':snowflake,'role':{'type':'string','enum':['none','server_owner','pv_owner']},'can_register_servers':boolean,'can_manage_platform':boolean},['discord_user_id','role','can_register_servers','can_manage_platform']),
+ 'Me':obj({'discord_user_id':snowflake,'role':{'type':'string','enum':['none','server_owner','pv_owner']}},['discord_user_id','role']),
  'Disabled':obj({'id':id_schema,'disabled':{'const':True}},['id','disabled']),
  'Principal':obj({'discord_user_id':snowflake,'role':{'type':'string','enum':['none','server_owner','pv_owner']}},['discord_user_id','role']),
- 'Catalog':obj({'app_srv_list':arr(obj({'srv_id':id_schema,'state':{'type':'integer','enum':[1,2,3,5]}},['srv_id','state'])),'app_srv_name_list':arr(obj({'srv_id':id_schema,'lang':lang,'name':string,'desc':string},['srv_id','lang','name','desc'])),'client_option':arr(obj({'key':{'const':'recommend_server'},'val':id_schema},['key','val'])),'recommended_server_id':nullable(id_schema)},['app_srv_list','app_srv_name_list','client_option','recommended_server_id']),
+ 'Catalog':obj({'platform_maintenance':{'type':'boolean'},'app_srv_list':arr(obj({'srv_id':id_schema,'state':{'type':'integer','enum':[1,2,3,5]}},['srv_id','state'])),'app_srv_name_list':arr(obj({'srv_id':id_schema,'lang':lang,'name':string,'desc':string},['srv_id','lang','name','desc'])),'client_option':arr(obj({'key':{'const':'recommend_server'},'val':id_schema},['key','val'])),'recommended_server_id':nullable(id_schema)},['app_srv_list','app_srv_name_list','client_option','recommended_server_id']),
  'Error':obj({'error':obj({'code':string,'message':string},['code','message'])},['error'])
 }
 actor={'name':'X-Discord-User-ID','in':'header','required':True,'schema':snowflake,'description':'Actor asserted by trusted Natara from the authenticated Discord interaction.'}
@@ -722,6 +722,12 @@ def check(value):
   for v in value.values():check(v)
  elif isinstance(value,list):
   for v in value:check(v)
+operation('get','/resources','List resources visible to the authenticated Discord actor',arr(obj({
+ 'type':{'enum':['account','platform','world']},'id':string,
+ 'permission':{'enum':['self','owner','administrator','registrar']},
+ 'names':{'type':'object','additionalProperties':string}
+},['type','id','permission'])))
+paths['/internal/natara/v1/resources']['get']['operationId']='list_resources'
 check(doc)
 (root/'docs/natara-openapi.json').write_text(json.dumps(doc,indent=2)+'\n',encoding='utf-8',newline='\n')
 print(f'Generated {len(paths)} paths, {sum(map(len,paths.values()))} operations; all schema references resolve.')

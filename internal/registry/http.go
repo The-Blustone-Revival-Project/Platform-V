@@ -36,6 +36,7 @@ func (ids Identities) scope(state *tls.ConnectionState, wanted string) bool {
 }
 
 type Handler struct {
+	PlatformMaintenance func() *bool
 	Service             *Service
 	Identities          Identities
 	Log                 *slog.Logger
@@ -175,6 +176,9 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("ETag", etag(rev))
+		if h.PlatformMaintenance != nil {
+			c.PlatformMaintenance = h.PlatformMaintenance()
+		}
 		send(w, 200, map[string]any{"data": c, "revision": rev})
 		return
 	}

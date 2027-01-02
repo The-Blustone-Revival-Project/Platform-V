@@ -351,10 +351,11 @@ type Option struct {
 	Value int32  `json:"val"`
 }
 type Catalog struct {
-	Rows        []CatalogRow  `json:"app_srv_list"`
-	Names       []CatalogName `json:"app_srv_name_list"`
-	Options     []Option      `json:"client_option"`
-	Recommended *int32        `json:"recommended_server_id"`
+	PlatformMaintenance *bool         `json:"platform_maintenance,omitempty"`
+	Rows                []CatalogRow  `json:"app_srv_list"`
+	Names               []CatalogName `json:"app_srv_name_list"`
+	Options             []Option      `json:"client_option"`
+	Recommended         *int32        `json:"recommended_server_id"`
 }
 
 func project(st State, lang string, now time.Time) (Catalog, error) {

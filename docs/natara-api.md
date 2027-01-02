@@ -67,14 +67,14 @@ an authorized administrator explicitly enables them with a fresh request to
 separately. During deletion, creation, transfer to the pending owner and
 re-enabling their servers are blocked. Final erasure retains numeric tombstones.
 
-Natara should call `/me` to build its UI, but must still handle 403 on every operation: permissions can change between UI display and submission. Escape owner-supplied names/descriptions when rendering Discord messages and disable unintended mentions.
+Natara discovers resources with `GET /resources`. The list always includes the self account route. Player actions check linkage independently. A server owner receives platform registrar access and owned worlds. A platform owner receives platform owner access and all non-erased worlds. Each world includes localized names and distinguishes owner from administrator. Discovery never authorizes a mutation. Handle 403 even after a successful read. Escape owner-supplied names/descriptions when rendering Discord messages and disable unintended mentions.
 
 ## Requests, revisions and retries
 
 Responses use ordinary JSON, **not** PV transport encryption or `result_code`/`ret_data`:
 
 ```json
-{"data":{"discord_user_id":"1001","role":"pv_owner","can_register_servers":true,"can_manage_platform":true},"revision":1}
+{"data":{"discord_user_id":"1001","role":"pv_owner"},"revision":1}
 ```
 
 The synthetic IDs in these examples are intentionally short; production uses real Discord snowflakes. Registry reads and mutations return `ETag: "N"` and the configuration `revision`; policy-link reads do not use registry revisions. Health probes and passage of time do not increment this configuration revision, so live health or effective New status can change while the revision stays the same. Responses are `Cache-Control: no-store`.
@@ -96,7 +96,8 @@ All paths below follow `/internal/natara/v1`. Every successful operation returns
 
 | Method | Path | Scope/role | Data |
 | --- | --- | --- | --- |
-| GET | `/me` | manage; any actor | Own role/capabilities. |
+| GET | `/me` | manage; any actor | Own actor identity and role. |
+| GET | `/resources` | manage, any actor | Scoped account, platform and world resources with permission levels. |
 | GET | `/principals` | manage; PV Owner | Map of Discord IDs to roles. |
 | PUT | `/principals/{discord_id}` | manage; PV Owner | Set `role` to `pv_owner`, `server_owner` or `none`. |
 | GET | `/servers` | manage; administrative actor | Own records including Disabled; PV Owner sees all. |

@@ -185,7 +185,7 @@ var routes = strings.Fields(`
 /web-api/link /web-api/delete /web-api/export /web-api/export/redeem
 /web-api/logout /web-api/support /profiles/{photo} /exports/signing-key /support
 /internal/accounts/v1/mail /internal/platform/v1/mail /internal/accounts/v1/resolve-player-context /internal/accounts/v1/daily-veteran /internal/accounts/v1/notifications /internal/natara/v1/notifications/authorize /internal/natara/v1/notifications/dm-unavailable
-/internal/natara/v1/me /internal/natara/v1/principals /internal/natara/v1/principals/{discord_id}
+/internal/natara/v1/resources /internal/natara/v1/me /internal/natara/v1/principals /internal/natara/v1/principals/{discord_id}
 /internal/natara/v1/policies/terms /internal/natara/v1/policies/privacy
 /internal/natara/v1/servers /internal/natara/v1/servers/{id}
 /internal/natara/v1/servers/{id}/disabled /internal/natara/v1/servers/{id}/owner

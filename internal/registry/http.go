@@ -283,8 +283,10 @@ func (h Handler) get(w http.ResponseWriter, r *http.Request, path string) {
 	}
 	var data any
 	switch {
+	case path == "resources":
+		data = resources(&st, id)
 	case path == "me":
-		data = map[string]any{"discord_user_id": id, "role": role, "can_register_servers": role == PVOwner || role == ServerOwner, "can_manage_platform": role == PVOwner}
+		data = map[string]any{"discord_user_id": id, "role": role}
 	case path == "settings":
 		if e = pv(&st, id); e != nil {
 			problem(w, e)

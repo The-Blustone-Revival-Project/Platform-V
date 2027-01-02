@@ -4567,7 +4567,7 @@
     },
     "/internal/natara/v1/players/me/preferred-world": {
       "get": {
-        "summary": "Read the linked player\u2019s preferred world (null means automatic)",
+        "summary": "Read the linked player’s preferred world (null means automatic)",
         "description": "Own linked Discord identity, or own retained requests after deletion. No registry If-Match header. See player-services.md.",
         "security": [
           {
@@ -4975,6 +4975,169 @@
           },
           "503": {
             "description": "Authority unavailable"
+          }
+        }
+      }
+    },
+    "/internal/natara/v1/resources": {
+      "get": {
+        "summary": "List resources visible to the authenticated Discord actor",
+        "operationId": "list_resources",
+        "description": "Requires manage certificate scope and an authorized Discord actor. Mutations require revision and durable operation ID.",
+        "security": [
+          {
+            "mutualTLS": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Discord-User-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$",
+              "description": "Canonical uint64 Discord snowflake; never convert to a JavaScript number."
+            },
+            "description": "Actor asserted by trusted Natara from the authenticated Discord interaction."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; data and configuration revision. A mutation replay returns its original snapshot.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Quoted configuration revision."
+              },
+              "Idempotency-Replayed": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "true"
+                  ]
+                },
+                "description": "Present on a cached mutation reply."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "type",
+                          "id",
+                          "permission"
+                        ],
+                        "properties": {
+                          "type": {
+                            "enum": [
+                              "account",
+                              "platform",
+                              "world"
+                            ]
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "permission": {
+                            "enum": [
+                              "self",
+                              "owner",
+                              "administrator",
+                              "registrar"
+                            ]
+                          },
+                          "names": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "revision"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid JSON/header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Service/actor forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Policy or idempotency conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -5641,19 +5804,11 @@
               "server_owner",
               "pv_owner"
             ]
-          },
-          "can_register_servers": {
-            "type": "boolean"
-          },
-          "can_manage_platform": {
-            "type": "boolean"
           }
         },
         "required": [
           "discord_user_id",
-          "role",
-          "can_register_servers",
-          "can_manage_platform"
+          "role"
         ],
         "additionalProperties": false
       },
